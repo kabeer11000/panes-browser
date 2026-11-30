@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -94,9 +95,17 @@ export function useBoardPreview({
   // A tab that closed meanwhile leaves the row at once (the others keep their places, the next recent tab fills the
   // end): one that only downloaded a file and closed stayed there as an empty "?". Only tabs that are pages with a name are offered: a tab that never
   // got past its first load (a download) has nothing to show.
-  const named = (id: number): boolean =>
-    tabs.some((t) => t.id === id && !!t.title.trim() && !!t.url && t.url !== 'about:blank') &&
-    !!st?.cards.some((c) => c.id === id)
+  // (sets, made once per change of the tabs or cards: a scan of both per call ran for every tab, every render)
+  const pageIds = useMemo(
+    () =>
+      new Set(
+        tabs.filter((t) => !!t.title.trim() && !!t.url && t.url !== 'about:blank').map((t) => t.id)
+      ),
+    [tabs]
+  )
+  const cards = st?.cards
+  const cardIds = useMemo(() => new Set(cards?.map((c) => c.id) ?? []), [cards])
+  const named = (id: number): boolean => pageIds.has(id) && cardIds.has(id)
   // the board's row holds still (shared/ai/previewBar.ts seated): a tab picked from it does not jump to the front
   const boardTabs = tabs.filter((t) => !t.private && !t.tor)
   const boardWant = keptBoardRow(boardSeats, boardTabs, named)

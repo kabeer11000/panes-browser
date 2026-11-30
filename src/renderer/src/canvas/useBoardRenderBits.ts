@@ -11,6 +11,7 @@ import type { TabInfo } from '@shared/types'
 import { boardLabels, type BoardLabel } from '@shared/ai/canvasLabels'
 import { markBox, marksOf, type CanvasMark } from '@shared/ai/canvasMarks'
 import { type Pos, benchThumbs } from './boardShared'
+import { useStableCallback } from '@renderer/hooks/useStableCallback'
 
 /** What the render needs worked out first: counts, map labels, the selection bars, the flying card. */
 export function useBoardRenderBits({
@@ -59,7 +60,9 @@ export function useBoardRenderBits({
     () => (lod && st ? boardLabels(st.frames, shownCards(st), counts) : []),
     [lod, st, counts]
   )
-  const onClose = useCallback((id: number) => closeCards([id]), [closeCards])
+  // stable (closeCards is not): a card's handlers are in its memo, and a new one redrew every card on the board on
+  // every render of it (a preview opening or closing included)
+  const onClose = useStableCallback((id: number) => closeCards([id]))
   const onPdf = useCallback(
     (id: number, f: { pages: number }): void => {
       const cur = stRef.current?.items[String(id)]

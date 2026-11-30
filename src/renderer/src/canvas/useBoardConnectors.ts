@@ -36,6 +36,7 @@ import { markBox, marksOf } from '@shared/ai/canvasMarks'
 import { type Tool } from './Toolbar'
 import type { PendingConfirm } from './useFinder'
 import { CHROME, type Phase, type Pos, type Gesture, hit } from './boardShared'
+import { useStableCallback } from '@renderer/hooks/useStableCallback'
 
 /** Connectors. */
 export function useBoardConnectors({
@@ -337,16 +338,14 @@ export function useBoardConnectors({
     linkRef.current = finder.openLink
   })
   const onCardLink = useCallback((href: string): void => linkRef.current(href), [])
-  const onCardView = useCallback(
-    (id: number): void => {
-      const m = modelForRef.current({ id })
-      const s0 = stRef.current
-      const url = isVirtual(id) ? s0?.items[String(id)]?.url : byId.get(id)?.url
-      if (!m || !url) return
-      edit((cur) => setCardView(cur, url, m.reader ? 'snapshot' : 'reader'))
-    },
-    [byId, edit, modelForRef, stRef]
-  )
+  // stable (byId is a new map every render): it is in every card's memo (see onClose in useBoardRenderBits)
+  const onCardView = useStableCallback((id: number): void => {
+    const m = modelForRef.current({ id })
+    const s0 = stRef.current
+    const url = isVirtual(id) ? s0?.items[String(id)]?.url : byId.get(id)?.url
+    if (!m || !url) return
+    edit((cur) => setCardView(cur, url, m.reader ? 'snapshot' : 'reader'))
+  })
   const onFrameColor = useCallback(
     (id: string, c: number | null): void =>
       void edit((s0) => setFrameColor(s0, id, c), { undo: 'Recoloured a section' }),
