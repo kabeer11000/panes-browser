@@ -380,8 +380,15 @@
   width: 14px;
   height: 14px;
 }
+/* the spinner is a span in the icon's place, so the strip's rule for that span (commands-widgets.css: a 3.5 px rounded
+   square at 85%) turned it into a spinning square: a ring again, a touch smaller than the icon so it reads as one */
 .cv-recent button .favicon.spinner {
+  width: 12px;
+  height: 12px;
+  margin: 1px;
   border-width: 1.5px;
+  border-radius: 50%;
+  opacity: 1;
 }
 .cv-recent button .fav-attn > b {
   top: 1px;
