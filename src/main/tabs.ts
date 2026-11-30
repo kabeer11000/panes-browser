@@ -24,6 +24,7 @@ import { mailtoWebUrl } from '@shared/mailto'
 import {
   WARM_AFTER_MS,
   PUSH_EVERY_MS,
+  MOVING_PUSH_MS,
   Tab,
   liveContents,
   FREEZE_PAUSE_SCRIPT,
@@ -383,7 +384,8 @@ export class TabManager extends TabsCanvas {
    */
   protected pushSoon(): void {
     if (this.pushTimer) return
-    const wait = Math.max(0, this.pushedAt + PUSH_EVERY_MS - Date.now())
+    const gap = this.boardMoving() ? MOVING_PUSH_MS : PUSH_EVERY_MS
+    const wait = Math.max(0, this.pushedAt + gap - Date.now())
     this.pushTimer = wait > 0 ? setTimeout(this.pushNow, wait) : setImmediate(this.pushNow)
   }
 

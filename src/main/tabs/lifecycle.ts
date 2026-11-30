@@ -14,6 +14,7 @@ import { isOffscreen, OffscreenPage } from '../offscreenPage'
 import { applyIdentity } from '../identity'
 import { wantsChromeIdentity } from '@shared/identity'
 import { pickPreloads } from '@shared/memory'
+import { PRELOAD_LOAD_MAX_MS } from '@shared/preloadQueue'
 import { join } from 'path'
 import { leaves, removeTab, remapLayout } from '@shared/layout'
 import { landAfterClose } from '@shared/closeNext'
@@ -202,9 +203,88 @@ export abstract class TabsLifecycle extends TabsBase {
     if (!t || this.onScreenIds().includes(id)) return
     if (t.rest === 'frozen') void this.thaw(t)
     if (t.pending && !t.private && !t.tor) {
+      // a few at a time and never while the board moves (see shared/preloadQueue.ts): a sweep over a board of 100
+      // cards started dozens of loads at once, and panning while they loaded stuttered
+      this.preloads.want(id, Date.now())
+      this.pumpPreloads()
+    }
+  }
+
+  /** Start the hover loads that may start now. */
+  protected pumpPreloads(): void {
+    for (;;) {
+      const id = this.preloads.next(Date.now(), this.boardMoving())
+      if (id === null) return
+      const t = this.tabs.get(id)
+      if (!t || !t.pending || t.private || t.tor || this.win.isDestroyed()) {
+        this.preloads.done(id)
+        continue
+      }
       t.lastShownAt = Date.now() // not unloaded again by the next sweep
       this.ensureLoaded(id, t)
+      const wc = liveContents(t)
+      if (!wc) {
+        this.preloads.done(id)
+        continue
+      }
+      let timer: NodeJS.Timeout | undefined = undefined
+      let over = false
+      const finish = (): void => {
+        if (over) return
+        over = true
+        clearTimeout(timer)
+        if (!wc.isDestroyed()) {
+          wc.off('did-stop-loading', stopped)
+          wc.off('destroyed', finish)
+        }
+        this.preloads.done(id)
+        this.pumpPreloads()
+      }
+      // the blank page a new view loads first to set its identity up (applyIdentity) is not the page itself
+      const stopped = (): void => {
+        if (wc.isDestroyed() || !/^(about:blank)?$/.test(wc.getURL())) finish()
+      }
+      wc.on('did-stop-loading', stopped)
+      wc.once('destroyed', finish)
+      timer = setTimeout(finish, PRELOAD_LOAD_MAX_MS)
     }
+  }
+
+  /**
+   * The canvas board started or stopped moving (a pan, fling or zoom). While it moves, the work that costs main a
+   * frame waits: pictures of pages (captureHidden), hover loads, and state pushes go out at most every
+   * MOVING_PUSH_MS. The board says so again every second of a long move; unsaid, it lapses (MOTION_EXPIRE_MS).
+   */
+  setBoardMoving(on: boolean): void {
+    const now = Date.now()
+    this.motion.set(on, now)
+    if (this.stillTimer) clearTimeout(this.stillTimer)
+    this.stillTimer = null
+    if (on) this.stillTimer = setTimeout(() => this.settled(), this.motion.left(now) + 5)
+    else this.settled()
+  }
+
+  /** Whether the canvas board is moving now. */
+  boardMoving(): boolean {
+    return this.canvasMode && this.motion.moving(Date.now())
+  }
+
+  /** Resolves once the board is still (at once when it is). */
+  protected whenStill(): Promise<void> {
+    if (!this.boardMoving()) return Promise.resolve()
+    return new Promise((resolve) => this.stillWaiters.push(resolve))
+  }
+
+  /** The board came to rest (or the word that it moves lapsed): what waited goes ahead. */
+  protected settled(): void {
+    if (this.boardMoving()) return
+    if (this.stillTimer) clearTimeout(this.stillTimer)
+    this.stillTimer = null
+    const waiting = this.stillWaiters
+    this.stillWaiters = []
+    for (const go of waiting) go()
+    this.flushState()
+    this.pumpPreloads()
   }
 
   /** Let a frozen page run again (without being shown): its caches stay given back. */

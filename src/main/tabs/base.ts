@@ -47,6 +47,7 @@ import type { SettingsStore } from '../settings'
 import type { ActiveSite } from '../sites'
 import type { SpaceStore } from '../spaces'
 import { JsonStore } from '../store'
+import { BoardMotion, PreloadQueue } from '@shared/preloadQueue'
 import {
   THUMB_INTERVAL_MS,
   MEMORY_SWEEP_MS,
@@ -326,6 +327,12 @@ export abstract class TabsBase {
   protected sessionTimer: NodeJS.Timeout | null = null
   protected pushTimer: NodeJS.Timeout | NodeJS.Immediate | null = null
   protected pushedAt = 0
+  /** Whether the canvas board is moving (canvas:moving): pictures, hover loads and state pushes wait for it. */
+  protected motion = new BoardMotion()
+  protected stillTimer: NodeJS.Timeout | null = null
+  protected stillWaiters: Array<() => void> = []
+  /** Tabs loading because the pointer rested on them (prewarm): a few at a time, none while the board moves. */
+  protected preloads = new PreloadQueue()
   protected message: { id: number; text: string } | null = null
   protected messageId = 0
   protected messageTimer: NodeJS.Timeout | undefined

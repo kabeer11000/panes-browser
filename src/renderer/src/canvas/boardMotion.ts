@@ -32,3 +32,24 @@ export function onBoardMotion(f: (moving: boolean) => void): () => void {
     listeners.delete(f)
   }
 }
+
+/** Main hears it too, again every this often while it moves (its word lapses unsaid, see shared/preloadQueue.ts). */
+const RENEW_MS = 1000
+
+/**
+ * Tell main as the board starts and stops moving: it holds what would cost it frames meanwhile (pictures of pages,
+ * hover loads, frequent state pushes). Returns the way to stop.
+ */
+export function tellMainOfMotion(): () => void {
+  let renew = 0
+  const off = onBoardMotion((on) => {
+    window.clearInterval(renew)
+    window.api.canvas.moving?.(on)
+    if (on) renew = window.setInterval(() => window.api.canvas.moving?.(true), RENEW_MS)
+  })
+  return () => {
+    off()
+    window.clearInterval(renew)
+    window.api.canvas.moving?.(false)
+  }
+}

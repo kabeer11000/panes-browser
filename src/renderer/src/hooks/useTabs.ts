@@ -28,15 +28,28 @@ export function useTabs(): TabsView {
 
   useEffect(() => {
     let alive = true
+    // The state as last taken, merged here once per push. Not in a setState updater: React runs those again for every
+    // render that rebases them (each interrupted transition, and twice in StrictMode), and with 100 tabs reuse() was
+    // most of the board's time while pages loaded (4.5 s of 13 s of long tasks in a hover sweep).
+    let cur: TabsState | null = null
     window.api.getState().then((d) => {
       if (!alive) return
-      setState(d.state)
+      if (!cur) {
+        cur = d.state
+        setState(d.state)
+      }
       setThumbs((t) => ({ ...d.thumbs, ...t }))
     })
     // unchanged tabs keep their objects, and a push that changed nothing renders nothing (see shared/reuse.ts)
     let last: TabsState | null = null
     const offState = window.api.onState((s) => {
-      const take = (): void => setState((prev) => reuse(prev, s))
+      const next = cur ? reuse(cur, s) : s
+      if (next === cur) {
+        last = s
+        return
+      }
+      cur = next
+      const take = (): void => setState(next)
       // a page loading (its address, title, icon, spinner...) is drawn when the window has a moment, in slices: the
       // board re-rendered whole for each of those pushes and stalled the preview opening on the new page
       if (loadOnly(last, s)) startTransition(take)

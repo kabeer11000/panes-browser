@@ -297,6 +297,11 @@ export interface PanesApi {
     videoRegion(tabId: number): Promise<VideoRegion | null>
     /** Sharper pictures of these tabs' pages, about `width` px wide (cards zoomed in on); optional for older preloads. */
     sharpen?(list: Array<{ id: number; width: number }>): void
+    /**
+     * The board started or stopped moving (pan, fling, zoom), said again every second while it moves: main holds
+     * pictures, hover loads and frequent state pushes meanwhile. Optional for older preloads.
+     */
+    moving?(on: boolean): void
     cluster(spaceId: number): Promise<{ groups: Group[]; semantic: boolean }>
     /** Model names for clusters of tab ids, one per cluster in order (null where none). */
     names(spaceId: number, clusters: number[][]): Promise<(string | null)[]>

@@ -96,6 +96,11 @@ export const PRELOAD_GAP_MS = 1500
 export const PRELOAD_IDLE_S = 3
 /** The tabs' state goes to the window at most this often (one frame). */
 export const PUSH_EVERY_MS = 16
+/**
+ * ...and at most this often while the canvas board moves: each push re-renders the board, and pages loading behind it
+ * sent one a frame (spinners, titles, icons, addresses), which the board drew mid-pan. They catch up as it settles.
+ */
+export const MOVING_PUSH_MS = 250
 export const ESC_HOLD_MS = 1000
 export const SOUND_HOLD_MS = 20_000 // how long a quiet stretch of playing media keeps its speaker
 export const STACK_STEP = 160 // one card of the tab stack, in the renderer's wheel units

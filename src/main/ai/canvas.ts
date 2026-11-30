@@ -403,6 +403,10 @@ export function registerCanvas(d: {
       .map((x) => ({ id: x.id, width: Math.max(64, Math.min(3840, x.width)) }))
     if (want.length) d.tabs.sharpen(want)
   })
+  // the board moves (pan, fling, zoom) or came to rest: main's heavy work for it waits meanwhile
+  ipcMain.on('canvas:moving', (e, on: unknown) => {
+    if (mine(e)) d.tabs.setBoardMoving(on === true)
+  })
   ipcMain.handle('canvas:video-region', (e, tabId: unknown) =>
     mine(e) ? d.tabs.videoRegion(num(tabId)) : null
   )

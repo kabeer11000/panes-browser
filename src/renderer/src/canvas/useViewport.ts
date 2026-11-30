@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { Viewport } from '@shared/ai/canvas'
-import { boardMoved, boardMoving, onBoardMotion } from './boardMotion'
+import { boardMoved, boardMoving, onBoardMotion, tellMainOfMotion } from './boardMotion'
 import { LABEL_EASE_MS, labelScale, labelScaleAt } from '@shared/boardView'
 import { noteBoardFrame } from './strain'
 import { dotAlpha, placeGrid } from '@shared/gridDots'
@@ -206,6 +206,8 @@ export function useViewport(
       }),
     [placeDots]
   )
+  // main waits with its heavy work (pictures, hover loads, state pushes) while the board moves
+  useEffect(() => tellMainOfMotion(), [])
   const pending = useRef(false)
   const idle = useRef(0)
 

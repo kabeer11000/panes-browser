@@ -24,6 +24,7 @@ import { shareItems, type ShareAct, type ShareFacts } from '@shared/ai/canvasMen
 import { bulkOpenList } from '@shared/selection'
 import type { OpenItem, PageMenuPick } from '@shared/types'
 import { pageCaps, zoomPercent } from '@shared/ai/previewBar'
+import { pictureShot } from '@shared/pagePicture'
 import { holdUnseen } from '../unseen'
 import {
   LIVE_VIDEO_SCRIPT,
@@ -114,6 +115,9 @@ export abstract class TabsCanvas extends TabsEvents {
   }
 
   protected async captureHiddenNow(id: number, width: number): Promise<void> {
+    // never while the canvas board moves: showing the page out of sight and back costs main a frame, and a board of
+    // pages loading took one picture per page mid-pan. Taken once it rests.
+    await this.whenStill()
     const startedAt = Date.now()
     const tab = this.tabs.get(id)
     const wc = tab && liveContents(tab)
@@ -145,12 +149,12 @@ export abstract class TabsCanvas extends TabsEvents {
         wc.invalidate()
         await new Promise((res) => setTimeout(res, 400))
       }
-      let img: Electron.NativeImage | null
+      let shot: { jpeg: Buffer; sharp: boolean } | null
       tab.dirty = false // before the capture, as in snapshot: a change that lands while it runs marks it again
       try {
         // a page that never draws must not hold the card up: give up after a while (the card keeps its words)
-        img = await Promise.race([
-          wc.capturePage(undefined, { stayHidden: true }),
+        shot = await Promise.race([
+          this.cardPicture(wc, Math.max(CANVAS_THUMB_WIDTH, Math.round(width))),
           new Promise<null>((res) => setTimeout(() => res(null), 2500))
         ])
       } finally {
@@ -160,19 +164,58 @@ export abstract class TabsCanvas extends TabsEvents {
           void holdUnseen(wc, false, tab.view.getVisible())
         }
       }
-      if (!img || img.isEmpty()) tab.dirty = true // nothing taken: still differs from its picture
-      if (!img || img.isEmpty() || !this.tabs.has(id) || tab.thumbAt > startedAt) return
-      const full = img.getSize().width
-      const w = Math.min(full, Math.max(CANVAS_THUMB_WIDTH, Math.round(width)))
-      const jpeg = (w < full ? img.resize({ width: w, quality: 'good' }) : img).toJPEG(
-        w > CANVAS_THUMB_WIDTH ? 80 : 70
-      )
-      tab.thumbSharp = w >= full
+      if (!shot) tab.dirty = true // nothing taken: still differs from its picture
+      if (!shot || !this.tabs.has(id) || tab.thumbAt > startedAt) return
+      tab.thumbSharp = shot.sharp
       tab.thumbSize = { w: 0, h: 0 }
       tab.thumbAt = Date.now()
-      this.setThumb(id, tab, jpeg)
+      this.setThumb(id, tab, shot.jpeg)
     } catch {
       // closed mid-capture
+    }
+  }
+
+  /**
+   * A JPEG of what a painting page shows, `want` px wide at most (`sharp`: as wide as the page is drawn), or null.
+   * Drawn that small and encoded by the page's own renderer (see shared/pagePicture.ts), so main does next to nothing;
+   * where that cannot be done (no debugger on the page, an older Chromium), taken and made small on main as before.
+   */
+  protected async cardPicture(
+    wc: WebContents,
+    want: number
+  ): Promise<{ jpeg: Buffer; sharp: boolean } | null> {
+    const quality = want > CANVAS_THUMB_WIDTH ? 80 : 70
+    if (wc.debugger.isAttached()) {
+      try {
+        const m = await wc.debugger.sendCommand('Page.getLayoutMetrics')
+        const scale = this.win.isDestroyed()
+          ? 1
+          : screen.getDisplayMatching(this.win.getBounds()).scaleFactor
+        const shot = m?.cssVisualViewport
+          ? pictureShot(m.cssVisualViewport, want, m.visualViewport?.clientWidth, scale)
+          : null
+        if (shot) {
+          const r = await wc.debugger.sendCommand('Page.captureScreenshot', {
+            format: 'jpeg',
+            quality,
+            clip: shot.clip,
+            optimizeForSpeed: true
+          })
+          if (typeof r?.data === 'string' && r.data.length > 0)
+            return { jpeg: Buffer.from(r.data, 'base64'), sharp: shot.width >= shot.full }
+        }
+      } catch {
+        // detached, navigating, or not supported: taken the old way below
+      }
+    }
+    if (wc.isDestroyed()) return null
+    const img = await wc.capturePage(undefined, { stayHidden: true })
+    if (img.isEmpty()) return null
+    const full = img.getSize().width
+    const w = Math.min(full, want)
+    return {
+      jpeg: (w < full ? img.resize({ width: w, quality: 'good' }) : img).toJPEG(quality),
+      sharp: w >= full
     }
   }
 
