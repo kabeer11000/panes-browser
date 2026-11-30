@@ -320,6 +320,8 @@ export function Expanded({
   const restRadius = useRef(12)
   const covered = useRef(false)
   const rest = useRef(deferred())
+  /** A split's Panes measures and reports its panes now through this (see settle). */
+  const splitMeasure = useRef<(() => void) | null>(null)
   const still = (): boolean => reduced || reducedMotion()
   /** Where the flight starts (and ends, closing): the card's picture as it is on the board now. */
   const measure = (): Flight | null => {
@@ -447,6 +449,8 @@ export function Expanded({
     drawRef.current(1)
     rest.current.done = true
     rest.current.resolve()
+    // a split's panes were not measured in flight (Panes' `paused`): their places now, before the pages go up
+    splitMeasure.current?.()
     afterRest.current()
     // the card under it is hidden only now (the board draws again for that: never in flight, where it would cost
     // frames); back from a turned-around close, it is hidden again by hand (see uncoverCard)
@@ -517,6 +521,11 @@ export function Expanded({
 
   const close = useCallback((): void => {
     if (closing.current) return
+    // From rest the flight back is measured first, before anything below touches the board's style (data-closing,
+    // the card shown again): measured after those, the reads forced a style and layout of the whole board at once.
+    // Mid-flight it is the same card turned around (its flight kept).
+    const fromRest = !prog.current || prog.current.value >= 0.999 || !flight.current
+    const back = fromRest && !still() && panel.current ? measure() : null
     closing.current = true
     liveReq.current++ // a page still on its way in stays out
     rest.current = deferred()
@@ -543,15 +552,14 @@ export function Expanded({
     }
     // from rest: back to where the card is now (the board may have moved under it). Mid-flight: the same card,
     // turned around, its speed kept
-    const s = spring()
-    if (s.value >= 0.999 || !flight.current) {
-      const f = measure()
-      if (!f) {
+    if (fromRest) {
+      if (!back) {
         finishClose.current()
         return
       }
-      flight.current = f
+      flight.current = back
     }
+    const s = spring()
     void s.to(0, { spring: 'exit' }).then(() => finishClose.current())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hideLive, reduced, onClose, cardBox, from, grabShot])
@@ -867,6 +875,9 @@ export function Expanded({
     return () => window.api.canvas.liveCompanions?.([])
   }, [live, aside, splitKey, placeCompanions])
   // Panes says where its panes are, every frame while they glide or a divider moves: the pages follow
+  // nothing to measure while the preview flies (see Panes' `paused`): its live pages go up only at rest, and are
+  // measured once at once then (settle), before they are put up
+  const splitPaused = useCallback(() => !rest.current.done || closing.current, [])
   const reportSplit = useCallback(
     (rects: Record<number, Rect>): void => {
       // at rest, wherever the panel's opening animation has them now (see panesAtRest)
@@ -1339,6 +1350,8 @@ export function Expanded({
                       dragId={drag?.id ?? null}
                       onHeaderPointerDown={(e, id) => startDrag(e, id, 'pane')}
                       report={reportSplit}
+                      paused={splitPaused}
+                      measureNow={splitMeasure}
                       onHold={setSplitHold}
                     />
                   </div>

@@ -42,6 +42,14 @@ interface Props {
   report?: (rects: Record<number, Rect>) => void
   /** A divider is being dragged (true) or let go: the pages step aside meanwhile. The default parks main's views. */
   onHold?: (on: boolean) => void
+  /**
+   * True while the panes' places mean nothing (the board's preview flying open or shut: it moves by a transform every
+   * frame). Nothing is measured meanwhile; measuring every frame forced a style and layout of the moving preview each
+   * frame. Measuring resumes, for the usual settle time, once it is false.
+   */
+  paused?: () => boolean
+  /** Filled with a function that measures and reports now (the preview at rest needs its places at once). */
+  measureNow?: { current: (() => void) | null }
 }
 
 const GAP = 5 // the gap between tiled panes; the divider's grab area extends past it (see .divider::before)
@@ -81,7 +89,9 @@ export function Panes({
   smartNewTab = false,
   dither = null,
   report,
-  onHold
+  onHold,
+  paused,
+  measureNow
 }: Props): React.JSX.Element {
   const byId = new Map(tabs.map((t) => [t.id, t]))
   const singleRoot: LayoutNode | null =
@@ -97,9 +107,13 @@ export function Panes({
   const containerRef = useRef<HTMLDivElement>(null)
   const reportRef = useRef(report)
   const onHoldRef = useRef(onHold)
+  const pausedRef = useRef(paused)
+  const measureNowRef = useRef(measureNow)
   useLayoutEffect(() => {
     reportRef.current = report
     onHoldRef.current = onHold
+    pausedRef.current = paused
+    measureNowRef.current = measureNow
   })
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [windowResizing, setWindowResizing] = useState(false)
@@ -151,7 +165,7 @@ export function Panes({
     if (!el) return
     let last = ''
     let raf = 0
-    const end = performance.now() + SETTLE_MS
+    let end = performance.now() + SETTLE_MS
     const report = (): void => {
       const rects: Record<number, Rect> = {}
       for (const body of el.querySelectorAll<HTMLElement>('.pane-body')) {
@@ -163,11 +177,19 @@ export function Panes({
       ;(reportRef.current ?? window.api.setContentBounds)(rects)
     }
     const tick = (): void => {
-      report()
+      // held (see `paused`): read nothing after the first report (whoever waits for the panes' places gets one), and
+      // settle for the full time once let go
+      if (pausedRef.current?.() && last !== '') end = performance.now() + SETTLE_MS
+      else report()
       if (performance.now() < end) raf = requestAnimationFrame(tick)
     }
     tick()
-    return () => cancelAnimationFrame(raf)
+    const now = measureNowRef.current
+    if (now) now.current = report
+    return () => {
+      cancelAnimationFrame(raf)
+      if (now?.current === report) now.current = null
+    }
   }, [structureKey, size.w, size.h, liveKey])
 
   // Dragging a divider parks the native views (they would swallow pointer events), at once: waiting for fresh pictures
