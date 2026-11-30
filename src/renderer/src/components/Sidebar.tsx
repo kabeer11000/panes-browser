@@ -37,6 +37,7 @@ import { SpaceSwitcher } from './SpaceSwitcher'
 import { TabGroupHeader } from './TabGroupHeader'
 import { WindowControls } from './WindowControls'
 import { useGlider } from '@renderer/hooks/useGlider'
+import { useJoinColor } from '@renderer/hooks/useJoinColor'
 import { useHostViews } from '@renderer/liveHost'
 
 /** How long a closed row or label is kept to fold away (the slower of the two: the label's spring). */
@@ -144,13 +145,10 @@ export const Sidebar = memo(function Sidebar({
   const gliderRef = useRef<HTMLSpanElement>(null)
   // (while the tab you are on is dragged the list is marked drag-active and the card hides: see DragMarks)
   const glides = !pairHasActive
-  useGlider(
-    listRef,
-    gliderRef,
-    '.tab-row.active',
-    `${activeSpaceId}|${activeId}|${tabs.map((t) => t.id).join(',')}|${rowH}`,
-    !glides
-  )
+  const rowsKey = `${activeSpaceId}|${activeId}|${tabs.map((t) => t.id).join(',')}|${rowH}`
+  useGlider(listRef, gliderRef, '.tab-row.active', rowsKey, !glides)
+  // the tab you are on wears the colour of the page it flows into (only when it joins the page: .tabs-join)
+  useJoinColor(listRef, `${rowsKey}|${layout ? leaves(layout).join(',') : ''}`, true)
 
   const headerFor = (g: TabGroup): React.JSX.Element => (
     <TabGroupHeader

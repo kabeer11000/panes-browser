@@ -363,13 +363,17 @@ export abstract class TabsBase {
         for (const id of this.visibleIds()) {
           const t = this.tabs.get(id)
           if (t && (t.dirty || t.media)) void this.snapshot(id)
+          if (t?.dirty) this.edgesSoon() // a page that changed may have changed colour at its edge
         }
       }, THUMB_INTERVAL_MS),
       setInterval(() => this.sweepMemory(), MEMORY_SWEEP_MS)
     ]
     for (const t of timers) t.unref()
     win.once('closed', () => timers.forEach(clearInterval))
-    nativeTheme.on('updated', () => this.applyDarkening())
+    nativeTheme.on('updated', () => {
+      this.applyDarkening()
+      this.edgesSoon(400) // a page that follows the system's dark mode repaints in other colours
+    })
     this.taskbar = new TaskbarAttention(win)
     // Coming back to the window is looking at the tabs on screen: what waited in them is seen.
     win.on('focus', () => this.refresh())
@@ -932,6 +936,7 @@ export abstract class TabsBase {
   abstract addToGroup(tabId: number, groupId: number): void
   abstract applyDarkening(): void
   protected abstract applyVisibility(): void
+  abstract edgesSoon(delay?: number): void
   abstract askAi(text: string | null): void
   protected abstract boardBrowsing(spaceId?: number): boolean
   protected abstract captureForCanvas(id: number): Promise<void>

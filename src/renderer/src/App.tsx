@@ -958,6 +958,8 @@ function App(): React.JSX.Element {
         (mode === 'search' && settings.searchStyle === 'dropdown' ? ' search-drop' : '') +
         (immersive ? ' immersive' : '') +
         (horizontal ? ' horizontal' : '') +
+        // side tabs beside the page (not floating over it, not the board): the tab you are on flows into the page
+        (pushed && !horizontal && !board ? ' tabs-join' : '') +
         (mode ? ' overlay-open' : '')
       }
       style={{ '--sidebar-w': pushed ? 'var(--sidebar-full)' : '0px' } as React.CSSProperties}

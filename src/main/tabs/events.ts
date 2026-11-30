@@ -345,6 +345,7 @@ export abstract class TabsEvents extends TabsLayout {
       tab.dirty = true
       this.refresh()
       this.scheduleSnapshot(id)
+      this.edgesSoon(300) // the loaded page's colour at its left edge, for the sidebar's tab
       // the canvas board has every view hidden: a page that loads there is pictured off-screen for its card
       if (this.canvasMode) {
         if (tab.thumbTimer) clearTimeout(tab.thumbTimer)

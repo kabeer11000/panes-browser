@@ -1,6 +1,7 @@
 import { Notification, type Session, type WebContents } from 'electron'
 import { browseWith } from '@shared/browse'
-import { innerRect } from '@shared/geometry'
+import { innerRect, onScreen } from '@shared/geometry'
+import { edgeRuns, sameRuns, type EdgeRun } from '@shared/edgeColor'
 import { TYPE_AHEAD_MS } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
 import { NOTIFY_PREFIX, parseNotify } from '@shared/notify'
@@ -846,5 +847,78 @@ export abstract class TabsLayout extends TabsNavigation {
         this.slid.set(tab.view, { ...rect, x: rect.x - this.slideX, y: rect.y - this.slideY })
     }
     this.onLayout?.() // the floating find bar keeps to its page
+    this.edgesSoon()
+  }
+
+  // ---- the colours down the pages' left edge (shared/edgeColor.ts) ----
+
+  private edgeTimer: NodeJS.Timeout | null = null
+  private edgeSent: EdgeRun[] = []
+
+  /** The left edge of the pages beside the sidebar, sampled soon (a burst of changes is sampled once). */
+  edgesSoon(delay = 150): void {
+    if (this.edgeTimer) return
+    this.edgeTimer = setTimeout(() => {
+      this.edgeTimer = null
+      void this.sampleEdges()
+    }, delay)
+    this.edgeTimer.unref()
+  }
+
+  /** The runs last sent, for a window page that starts (or reloads) after they were sent. */
+  edgeRunsNow(): EdgeRun[] {
+    return this.edgeSent
+  }
+
+  /**
+   * The sidebar's active tab is painted in the colour of the page it flows into: a column two pixels wide at the
+   * left of each page on screen that touches the sidebar (the left-most), as runs of one colour in window
+   * coordinates. Pages parked under an overlay, or none on screen (the board, a blank tab), keep what was sent.
+   */
+  private async sampleEdges(): Promise<void> {
+    if (this.win.isDestroyed() || this.canvasMode) return
+    const [w, h] = this.win.getContentSize()
+    const shown: Array<{ wc: WebContents; b: Electron.Rectangle }> = []
+    const ids = this.visibleIds()
+    // a blank tab is drawn by the window itself (the new tab page): no page colour, the tab takes the background
+    if (
+      !this.overlay &&
+      ids.length > 0 &&
+      ids.every((id) => {
+        const t = this.tabs.get(id)
+        return !t || this.isBlank(t)
+      })
+    ) {
+      if (this.edgeSent.length > 0) {
+        this.edgeSent = []
+        this.send('tabs:edge', [])
+      }
+      return
+    }
+    for (const id of ids) {
+      const t = this.tabs.get(id)
+      const wc = t && !t.unloaded ? liveContents(t) : null
+      if (!t || !wc || wc.isDestroyed() || !t.view.getVisible()) continue
+      const b = t.view.getBounds()
+      if (onScreen(b, w, h)) shown.push({ wc, b })
+    }
+    if (shown.length === 0) return
+    const left = Math.min(...shown.map((s) => s.b.x))
+    const runs: EdgeRun[] = []
+    for (const { wc, b } of shown.filter((s) => s.b.x <= left + 2)) {
+      try {
+        const img = await wc.capturePage({ x: 0, y: 0, width: 2, height: b.height })
+        if (img.isEmpty()) continue
+        const size = img.getSize()
+        runs.push(...edgeRuns(img.toBitmap(), size.width, size.height, size.height / b.height, b.y))
+      } catch {
+        // the page went away mid-capture: the next change samples again
+      }
+    }
+    if (runs.length === 0) return
+    runs.sort((a, b) => a.y0 - b.y0)
+    if (sameRuns(runs, this.edgeSent)) return
+    this.edgeSent = runs
+    this.send('tabs:edge', runs)
   }
 }

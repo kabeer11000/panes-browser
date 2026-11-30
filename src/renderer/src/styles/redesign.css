@@ -235,6 +235,98 @@ time,
 .tab-row.pair-active.active:not(.pair-first) {
   box-shadow: var(--shadow-1), var(--rim);
 }
+
+/* -- side tabs beside the page (.tabs-join, App.tsx): no rim. The page starts at the sidebar's edge and the tab you
+   are on flows straight into it, in the page's own colour at that height (--join: main samples the page's left
+   edge, shared/edgeColor.ts; useJoinColor picks the run at the tab), with tapered feet where it meets the page. A
+   split with the tab you are on joins as one block, into the pane beside the sidebar. Until a colour is known the
+   page background stands in; a change of colour cross-fades (--joinc is a registered colour). -- */
+@property --joinc {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+.tabs-join .stage-wrap.plane {
+  padding-left: 0;
+}
+/* the page's shadow is kept off the side it shares with the tab, or it greys the tab where they meet */
+.tabs-join .stage-wrap.plane .pane-body {
+  clip-path: inset(-48px -48px -48px 0);
+}
+/* the list scrolls, so it clips: it reaches into the sidebar's right padding, to the page */
+.tabs-join .tab-list {
+  --joinc: var(--join, var(--stage-bg));
+  --join-ink: var(--fg);
+  margin: -10px calc(-10px * var(--d)) -10px 0;
+  /* room above the first row and below the last for the feet, which the list would otherwise clip */
+  padding: 10px calc(10px * var(--d)) 10px 0;
+  transition: --joinc 0.18s ease-out;
+}
+.tabs-join .tab-list[data-join-ink='dark'] {
+  --join-ink: rgb(20 20 24 / 0.92);
+}
+.tabs-join .tab-list[data-join-ink='light'] {
+  --join-ink: rgb(255 255 255 / 0.94);
+}
+.tabs-join .tab-glider {
+  border-radius: var(--r-4) 0 0 var(--r-4);
+  background: var(--joinc);
+  box-shadow: none;
+}
+/* from the tab's end to the page (2px into it: the opaque page covers the overlap, so no hairline shows on a
+   fractional edge), with the feet curving from the page into the tab above and below */
+.tabs-join .tab-glider::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  right: calc(-10px * var(--d) - 2px);
+  width: calc(10px * var(--d) + 2px);
+  min-width: 12px;
+  background:
+    radial-gradient(circle at 0 0, transparent 9.5px, var(--joinc) 10px) right top / 12px 10px
+      no-repeat,
+    radial-gradient(circle at 0 100%, transparent 9.5px, var(--joinc) 10px) right bottom / 12px 10px
+      no-repeat,
+    linear-gradient(var(--joinc), var(--joinc)) 0 10px / 100% calc(100% - 20px) no-repeat;
+}
+.tabs-join .tab-list.glides:not(.drag-active) .tab-row.active:not(.pair-active) {
+  color: var(--join-ink);
+}
+/* a split: its rows one block in the page's colour, reaching the page; the one you are on marked by a bar */
+.tabs-join .tab-row.pair-active,
+.tabs-join .tab-row.pair-active.active {
+  margin-right: calc(-10px * var(--d) - 2px);
+  padding-right: calc(16px * var(--d) + 2px);
+  border-radius: 0;
+  background: var(--joinc);
+  box-shadow: none;
+  color: var(--join-ink);
+  overflow: visible;
+  content-visibility: visible;
+}
+.tabs-join .tab-row.pair-active:not(.pair-last) {
+  margin-bottom: -1px; /* over the list's 1px gap: one surface */
+}
+.tabs-join .tab-row.pair-active.pair-first {
+  border-top-left-radius: var(--r-4);
+}
+.tabs-join .tab-row.pair-active.pair-last {
+  border-bottom-left-radius: var(--r-4);
+}
+.tabs-join .tab-row.pair-active.active {
+  font-weight: var(--fw-semibold, 600);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.tabs-join .tab-row.pair-active .trow-foot {
+  display: block;
+}
+.tabs-join .tab-row.pair-active .trow-foot.t {
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--joinc) 10px);
+}
+.tabs-join .tab-row.pair-active .trow-foot.b {
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, var(--joinc) 10px);
+}
 .group-head {
   border-radius: var(--r-3);
   color: var(--fg-faint);
