@@ -1,0 +1,764 @@
+import {
+  dialog,
+  nativeTheme,
+  shell,
+  webFrameMain,
+  WebContentsView,
+  type Event,
+  type Input,
+  type MouseWheelInputEvent,
+  type WebContents
+} from 'electron'
+import { stageBackground } from '@shared/color'
+import { siteKey } from '@shared/sitetheme'
+import { muteAfterSiteChange } from '@shared/mute'
+import { NO_HOLD } from '@shared/capture'
+import { typeAheadKey } from '@shared/typeAhead'
+import { noteFavicon, noteTitle } from '@shared/attention'
+import { isPreviewEsc } from '@shared/previewEsc'
+import { errorPageUrl, noteQuicFailure, quicLooksBlocked } from '@shared/errors'
+import { isOffscreen } from '../offscreenPage'
+import { applyIdentity, followIdentity } from '../identity'
+import { type Edge } from '@shared/layout'
+import { showContextMenu } from '../contextMenu'
+import { hostOf, httpsUpgrade } from '@shared/httpsFirst'
+import {
+  LEAVE_ASK_MS,
+  PINCH_MAX,
+  THUMB_WIDTH,
+  NO_WINDOW_DRAG,
+  ZOOM_STEP,
+  SOUND_HOLD_MS,
+  STACK_STEP,
+  OPEN_EXTERNALLY,
+  TabView,
+  Tab
+} from './common'
+import { TabsLayout } from './layout'
+
+/** Part of TabManager (src/main/tabs.ts): Page events and thumbnails. */
+export abstract class TabsEvents extends TabsLayout {
+  // ---- events ----
+
+  protected wire(id: number, tab: Tab): void {
+    if (isOffscreen(tab.view)) tab.view.tabId = id // the board finds the page's canvas by its tab
+    const wc = tab.view.webContents
+    const refresh = (): void => this.refresh()
+    // A page that takes the keyboard by itself while a search field is open in the window (a field it focuses as it
+    // loads, window.focus()) gives it back: the search stayed open, but what was typed next went into the page. A
+    // click in the page is the person's own choice, and stands.
+    let pressedAt = 0
+    wc.on('input-event', (_e, input) => {
+      if (input.type === 'mouseDown' || input.type === 'touchStart') pressedAt = Date.now()
+    })
+    wc.on('focus', () => {
+      if (this.searchField && Date.now() - pressedAt > 1000 && !this.win.isDestroyed())
+        this.win.webContents.focus()
+    })
+    // A page that closes itself (window.close(), as many download pages do once the file has started) takes its tab
+    // with it, as in Chrome. Left in place the tab held a page that was gone: a frozen picture, and every action on it
+    // (reload, back) failed.
+    wc.once('destroyed', () => {
+      if (!this.closedByUs.has(wc) && this.tabs.get(id) === tab) this.close(id)
+    })
+    // A page asking to stay (unsaved work in a form or an editor) as it is closed or left: Chrome's question. With
+    // no answer here Electron keeps the page, so typing an address or a link did nothing at all.
+    wc.on('will-prevent-unload', (e) => {
+      if (this.win.isDestroyed()) return e.preventDefault()
+      // Leave was picked on Panes' card: the navigation run again goes past the page's objection
+      if (tab.passUnload) {
+        tab.passUnload = false
+        return e.preventDefault()
+      }
+      // A navigation Panes started (an address, Back, Forward, Reload): asked on Panes' own card. It is stopped for
+      // now (not prevented), and on Leave it runs again. One the page started itself keeps the system question below.
+      const leaving = tab.leaving
+      if (
+        leaving &&
+        Date.now() - leaving.at < LEAVE_ASK_MS &&
+        !this.unloadAsked.has(wc) &&
+        this.confirm
+      ) {
+        tab.leaving = undefined
+        void this.confirm(
+          {
+            title: 'Leave site?',
+            detail: 'Changes you made may not be saved.',
+            choices: [{ label: 'Stay' }, { label: 'Leave', tone: 'danger' }]
+          },
+          null
+        ).then((i) => {
+          if (i !== 1 || this.tabs.get(id) !== tab || wc.isDestroyed()) return
+          tab.passUnload = true
+          leaving.again()
+          setTimeout(() => (tab.passUnload = false), LEAVE_ASK_MS) // never left set for a later navigation
+        })
+        return
+      }
+      // Closing the tab: asked on Panes' own card, not a system dialog. The page stays for now (not prevented) and the
+      // tab closes only on Leave. A navigation away keeps the system's question: it is answered there and then.
+      if (this.unloadAsked.has(wc) && this.confirm) {
+        this.unloadStayed.add(wc) // the close's timer leaves it be while it is asked
+        void this.confirm(
+          {
+            title: 'Leave site?',
+            detail: 'Changes you made may not be saved.',
+            choices: [{ label: 'Stay' }, { label: 'Leave', tone: 'danger' }]
+          },
+          null
+        ).then((i) => {
+          if (i === 1 && this.tabs.get(id) === tab) this.close(id)
+        })
+        return
+      }
+      const choice = dialog.showMessageBoxSync(this.win, {
+        type: 'question',
+        buttons: ['Leave', 'Stay'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+        title: 'Leave site?',
+        message: 'Leave site?',
+        detail: 'Changes you made may not be saved.'
+      })
+      if (choice === 0) e.preventDefault()
+      else if (this.unloadAsked.has(wc)) this.unloadStayed.add(wc)
+    })
+    // A page whose renderer died (crashed, out of memory) shows a "this page crashed" page with Reload, as Chrome's
+    // sad tab does, instead of its last frame frozen on screen.
+    wc.on('render-process-gone', (_e, d) => {
+      if (d.reason === 'clean-exit' || this.tabs.get(id) !== tab) return
+      const url = tab.failed?.url ?? wc.getURL()
+      tab.failed = { url, code: 0, desc: 'PAGE_CRASHED' }
+      const space = this.deps.spaces.get(tab.spaceId)
+      const theme = space ? { color: space.color, tint: space.tint } : undefined
+      const back = wc.navigationHistory.canGoBack()
+      void wc.loadURL(errorPageUrl(url, 0, 'PAGE_CRASHED', back, theme)).catch(() => {})
+      refresh()
+    })
+    wc.on('did-navigate', (_e, url) => {
+      // a new view commits about:blank first: that is not the page that was asked for
+      if (url !== 'about:blank') {
+        tab.navUrl = null
+        tab.shownPage = true
+      }
+      // Panes' own pages (settings, history, downloads...) count as screens; never a web address
+      const page = /^panes:\/\/([a-z-]{1,30})/i.exec(url)?.[1]
+      if (page) this.onScreen?.('page:' + page.toLowerCase())
+    })
+
+    if (process.env['PANES_DEBUG']) {
+      wc.on('console-message', (e) =>
+        console.log('[tab console]', e.message, e.sourceId + ':' + e.lineNumber)
+      )
+      wc.on('did-fail-load', (_e, code, desc, url) =>
+        console.log('[tab fail-load]', code, desc, url)
+      )
+      wc.on('render-process-gone', (_e, d) => console.log('[tab gone]', d.reason))
+      wc.on('preload-error', (_e, path, err) => console.log('[tab preload-error]', path, err))
+    }
+    this.pdf.attach(wc)
+    const tabSession = this.sessionFor(tab)
+    // Nothing about the real network address may leave through WebRTC in a Tor tab.
+    if (tab.tor) wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    wc.on('did-create-window', (child, details) => {
+      // A pop-up (Google sign-in, for one) is on its way to an address already: give it the identity that address wants
+      // without loading anything, and keep it matched as it moves on.
+      const ids = { plain: tabSession.getUserAgent(), chrome: this.deps.chromeUa }
+      void applyIdentity(child.webContents, ids, details.url, false)
+      child.webContents.on('did-start-navigation', (d) => {
+        if (d.isMainFrame && !d.isSameDocument) followIdentity(child.webContents, ids, d.url)
+      })
+      child.webContents.on('did-navigate', (_e, url) => {
+        if (url !== 'about:blank') this.popupsShown.add(child.webContents)
+      })
+    })
+    wc.on('did-start-loading', refresh)
+    wc.on('dom-ready', () => {
+      // A page's own `app-region: drag` (web apps mark title bars with it) would move the whole window: Panes is
+      // frameless, and Electron honours it in any page it shows. A user style, so it outranks the page's !important.
+      if (!wc.isDestroyed())
+        void wc.insertCSS(NO_WINDOW_DRAG, { cssOrigin: 'user' }).catch(() => undefined)
+      this.applyDarkening() // covers tabs created or restored after the theme last changed
+      this.applyZoom()
+      tab.boostKey = null // a new document starts without the old sheet
+      void this.applyBoost(tab)
+      if (this.inPreview(id)) this.hookPreviewEsc(tab) // a page navigated to inside the preview
+    })
+    wc.on('audio-state-changed', () => {
+      tab.dirty = true
+      tab.lastSoundAt = Date.now()
+      // what plays, and the page's own mute button (the island's speaker follows): asked on every change of sound, as
+      // Chromium's media events do not always come for a page out of sight
+      this.checkPlaying(tab, wc)
+      refresh()
+      // the speaker stays while the media plays on through a quiet stretch; when that grace runs out it goes
+      setTimeout(refresh, SOUND_HOLD_MS + 250)
+    })
+    // these come per media element (an ad or a hover preview pausing says nothing of the main video): the page is
+    // asked what plays after each, and that is what play/pause buttons show
+    wc.on('media-started-playing', () => {
+      tab.media = true
+      refresh()
+      this.checkPlaying(tab, wc)
+    })
+    // not "stopped" at once: the page's answer decides, so a card's stream does not stop and start again when an
+    // ad or a hover preview pauses beside the main video. A page that cannot be asked takes the event's word.
+    wc.on('media-paused', () => this.checkPlaying(tab, wc, false))
+    wc.on('did-start-navigation', (_e, _url, _inPlace, isMainFrame) => {
+      if (isMainFrame) tab.media = tab.quiet = false
+    })
+    wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+      // -3 is a navigation cut short (a redirect, a download, you clicking elsewhere): not a failure
+      if (!isMainFrame || code === -3 || url.startsWith('panes://')) return
+      // the https: tried first did not work (no https there, a bad certificate): the page as it was asked, on http:
+      const up = tab.upgraded
+      if (up && hostOf(url) === hostOf(up.to)) {
+        tab.upgraded = undefined
+        tab.fellBack = url
+        this.httpOnly.add(hostOf(up.from))
+        return void wc.loadURL(up.from).catch(() => {})
+      }
+      tab.failed = { url, code, desc }
+      const back = wc.navigationHistory.canGoBack()
+      const space = this.deps.spaces.get(tab.spaceId)
+      const theme = space ? { color: space.color, tint: space.tint } : undefined
+      // a QUIC error is the network's only when QUIC keeps failing on different sites (see describeError)
+      let quicBlocked = false
+      if (/QUIC/i.test(desc)) {
+        const now = Date.now()
+        let host = url
+        try {
+          host = new URL(url).hostname
+        } catch {
+          // not an address: counted as it is
+        }
+        this.quicFailures = noteQuicFailure(this.quicFailures, host, now)
+        quicBlocked = quicLooksBlocked(this.quicFailures, now)
+      }
+      void wc.loadURL(errorPageUrl(url, code, desc, back, theme, quicBlocked)).catch(() => {})
+    })
+    wc.on('did-navigate', () => {
+      tab.leaving = undefined // it went: nothing is left to ask about (see will-prevent-unload)
+      tab.upgraded = undefined // the page is here (on https:, or where a redirect took it): nothing to fall back from
+      // the failed https: try is no page of the person's: Back skips it, as in Chrome
+      const failed = tab.fellBack
+      tab.fellBack = undefined
+      if (failed) {
+        const h = wc.navigationHistory
+        const i = h.getActiveIndex() - 1
+        if (i >= 0 && h.getEntryAtIndex(i)?.url === failed) h.removeEntryAtIndex(i)
+      }
+      // Chromium keeps an entry for the address that failed, and the error page came after it: Back from the error
+      // page went to that address, which failed again and brought the error page back, so Back did nothing. The
+      // failed entry goes; Back leaves the error page for the page before it, as in Chrome.
+      if (tab.failed && wc.getURL().startsWith('panes://error')) {
+        const h = wc.navigationHistory
+        const i = h.getActiveIndex() - 1
+        if (i >= 0 && h.getEntryAtIndex(i)?.url === tab.failed.url) h.removeEntryAtIndex(i)
+      }
+      // The blank page a new view is primed with (identity.ts) is no page of the person's: going back reached it
+      // (about:blank, after the first real page). Out of the history once a page has come after it, as in Chrome,
+      // where back stops at the first page.
+      const h = wc.navigationHistory
+      if (h.getActiveIndex() > 0 && h.getEntryAtIndex(0)?.url === 'about:blank')
+        h.removeEntryAtIndex(0)
+      // A new document: the notifications told of so far were the old one's. Not on starting to navigate: a
+      // navigation that turns into a download leaves the old document in place.
+      tab.notes = null
+      if (!wc.getURL().startsWith('panes://error')) tab.failed = null
+      tab.keyLock = false
+      if (!tab.private) this.deps.history.add(wc.getURL(), wc.getTitle())
+      this.lastFind = ''
+      refresh()
+    })
+    wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (isMainFrame) tab.dirty = true // an app that changes page without loading one (Gmail, YouTube)
+      if (isMainFrame && !tab.private) this.deps.history.add(url, wc.getTitle())
+      refresh()
+    })
+    wc.on('page-title-updated', (_e, title) => {
+      tab.dirty = true
+      if (!tab.private) this.deps.history.updateMeta(wc.getURL(), { title })
+      tab.attention = noteTitle(tab.attention, title, this.looking(id))
+      refresh()
+    })
+    wc.on('found-in-page', (_e, r) => {
+      // the page find runs in: the active tab, or the canvas preview's
+      if (this.pageTab() === tab) {
+        const result = { active: r.activeMatchOrdinal, matches: r.matches }
+        this.send('ui:find-result', result)
+        this.onFindResult?.(result)
+      }
+    })
+    wc.on('cursor-changed', (_e, type) => this.cursorOf.set(wc, type))
+    wc.on('context-menu', (_e, params) =>
+      [...this.liveRightAt].some(([, at]) => Date.now() - at < 600)
+        ? undefined // the driver's right click: no native menu on the host's screen, where they cannot see it
+        : showContextMenu(this.win, wc, params, {
+            qr: () => void this.showQr(id),
+            openTab: (u) =>
+              tab.tor
+                ? this.create(u, true, this.activeSpaceId, undefined, true, true)
+                : tab.private
+                  ? this.newPrivateTab(u)
+                  : this.create(u),
+            openPrivate: (u) => this.newPrivateTab(u),
+            onBoard: this.canvasMode,
+            openSplit: (u) => {
+              // on the board: beside the page in the preview (it then shows the two side by side), not the tab view's
+              const base = this.canvasMode ? id : this.activeId
+              const nid = this.create(u, false)
+              if (base !== null) {
+                this.activate(base)
+                this.splitWith(nid)
+              }
+            },
+            pip: () => this.togglePip(),
+            print: () => this.printPage(),
+            // chat never reads a private or Tor tab, so there is nothing to ask about there
+            // AI turned off: no "Ask AI" in the page's menu (it would open a conversation that cannot answer)
+            askAi:
+              tab.private || tab.tor || !this.deps.settings.get().ai.enabled
+                ? null
+                : (text) => this.askAi(text),
+            explain:
+              tab.private ||
+              tab.tor ||
+              !this.deps.settings.get().ai.enabled ||
+              !this.deps.settings.get().ai.selectionAsk
+                ? null
+                : () => this.onAskSelection?.(),
+            circle: () => this.onCircle?.(),
+            searchUrl: (t) => this.deps.settings.searchUrl() + encodeURIComponent(t),
+            viewSource: () => this.viewSource(wc.getURL())
+          })
+    )
+    wc.on('enter-html-full-screen', () => this.setFullscreen(id))
+    wc.on('leave-html-full-screen', () => this.setFullscreen(null))
+    wc.on('did-stop-loading', () => {
+      tab.dirty = true
+      this.refresh()
+      this.scheduleSnapshot(id)
+      // the canvas board has every view hidden: a page that loads there is pictured off-screen for its card
+      if (this.canvasMode) {
+        if (tab.thumbTimer) clearTimeout(tab.thumbTimer)
+        tab.thumbTimer = setTimeout(() => void this.captureForCanvas(id), 500)
+      }
+    })
+    wc.on('did-finish-load', () => {
+      // Pinch to zoom magnifies the page where the fingers are, as on a Mac: the page keeps its layout and the view
+      // zooms over it (Electron leaves it off). Ctrl+wheel and Ctrl+= stay the page zoom that re-lays the page out.
+      void wc.setVisualZoomLevelLimits(1, PINCH_MAX).catch(() => undefined)
+      if (tab.failed) return
+      this.onPageLoaded?.({
+        id,
+        url: wc.getURL(),
+        title: wc.getTitle(),
+        private: tab.private,
+        tor: tab.tor,
+        wc
+      })
+    })
+    wc.on('did-start-navigation', (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return
+      if (this.tryHttps(tab, wc, details.url)) return
+      followIdentity(wc, this.identities(tab), details.url)
+      tab.favicon = null
+      // the tab's own mute goes with it; a muted site is silent in any tab, and leaving one is heard again
+      if (siteKey(details.url) !== siteKey(wc.getURL())) tab.mute = muteAfterSiteChange(tab.mute)
+      this.applyMute(tab, details.url)
+      // panes:// pages are separate documents, so the view shows its own background between
+      // navigations. Match the page's stage colour so moving between them does not flash white.
+      const space = this.deps.spaces.get(tab.spaceId)
+      const dark =
+        space?.mode === 'system' || !space ? nativeTheme.shouldUseDarkColors : space.mode === 'dark'
+      tab.view.setBackgroundColor(
+        details.url.startsWith('panes://') && space
+          ? stageBackground(space.color, space.tint, dark)
+          : '#ffffff'
+      )
+    })
+    // Capture is reported per frame (a call widget can be an iframe; see captureReport). A page's capture ends with
+    // its document, so it is cleared when a new one commits (not when a navigation merely starts: a download or a
+    // 204 never replaces the page, which goes on capturing), and a frame's when that frame is replaced or removed.
+    wc.on('did-frame-navigate', (_e, _url, _code, _status, isMainFrame, processId, routingId) => {
+      const was = tab.capture
+      if (isMainFrame) {
+        tab.captureFrames.clear()
+        tab.captureHold = NO_HOLD // a new page has captured nothing: no hold carries over to it
+      } else {
+        const node = webFrameMain.fromId(processId, routingId)?.frameTreeNodeId
+        if (node === undefined || !tab.captureFrames.delete(node)) return
+      }
+      this.showCapture(tab, was)
+    })
+    wc.on('console-message', (e) => {
+      if (isPreviewEsc(e.message)) this.onPreviewEsc(id)
+    })
+    wc.on('page-favicon-updated', (_e, favicons) => {
+      // A page swapping one icon for another (not its first icon after loading) is drawing a badge into it.
+      const next = favicons[0] ?? null
+      if (tab.favicon && next && next !== tab.favicon && !wc.isLoading()) {
+        tab.attention = noteFavicon(tab.attention, this.looking(id))
+      }
+      tab.favicon = next
+      if (!tab.private && !tab.tor) {
+        this.deps.history.updateMeta(wc.getURL(), { favicon: tab.favicon })
+        this.deps.favicons?.allow(next)
+      }
+      this.refresh()
+    })
+    wc.on('before-input-event', (e, input) => {
+      if (input.type === 'keyDown') tab.dirty = true
+      this.handleKey(e, input)
+    })
+    wc.on('focus', () => this.focusPane(id))
+    // Ctrl+wheel over a page drives the tab stack (page zoom is not wired up, so nothing fights it).
+    wc.on('input-event', (_e, ev) => {
+      if (ev.type === 'mouseDown' || ev.type === 'mouseWheel') tab.dirty = true
+      if (ev.type === 'mouseDown') this.focusPane(id)
+      if (ev.type !== 'mouseWheel') return
+      // The built-in PDF viewer (and anything else in an extension frame) uses Ctrl+wheel to zoom: there the
+      // stack opens on Shift+wheel instead (and Ctrl+Tab still works).
+      const inExtension = wc.mainFrame.framesInSubtree.some((f) =>
+        f.url.startsWith('chrome-extension://')
+      )
+      const wanted = inExtension ? ['shift'] : ['control', 'ctrl']
+      if (!ev.modifiers?.some((m) => wanted.includes(m))) return
+      if (!inExtension && !this.ctrlHeld()) return // a pinch, not Ctrl and scroll
+      this.shiftStack = inExtension
+      const { wheelTicksY = 0, deltaY = 0 } = ev as MouseWheelInputEvent
+      // Chromium's wheel delta is positive for scroll-up; the renderer expects DOM units (down is positive).
+      this.send('ui:stack-wheel', wheelTicksY !== 0 ? -wheelTicksY * 100 : -deltaY)
+    })
+    // a link DevTools opens (a source file, a request's address, "Open in new tab"): a tab of Panes', in the page's
+    // space, instead of nothing at all
+    wc.on('devtools-open-url', (_e, url) => {
+      if (/^https?:\/\//i.test(url))
+        this.create(url, true, tab.spaceId, undefined, tab.private, tab.tor)
+    })
+    wc.setWindowOpenHandler(({ url, features, disposition }) => {
+      // Sign-in flows (Google, Figma, ...) open a popup and message the page that opened it, so a
+      // real popup window must stay linked to its opener. Ordinary links still become tabs. An empty page
+      // (about:blank) is one a script means to write into or navigate itself, so it too must keep its opener:
+      // as a separate tab it would be cut off from the page that wanted it (and was once searched for).
+      if (
+        disposition === 'new-window' ||
+        url === 'about:blank' ||
+        url === '' ||
+        /\b(width|height|popup)\b/i.test(features)
+      ) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: this.popupOptions(features, tabSession)
+        }
+      }
+      // A tab like any other, but the page that opened it keeps hold of it, as in Chrome: window.open(url) hands
+      // back the new window (sites took the null they got as "pop-up blocked"), and the two can talk.
+      const adopted = this.adoptable(id, url)
+      if (adopted) {
+        return {
+          action: 'allow',
+          outlivesOpener: true,
+          createWindow: (options) => this.adoptOpened(options, url, id).webContents
+        }
+      }
+      this.openLink(url, id)
+      return { action: 'deny' }
+    })
+    wc.on('will-navigate', (e, url) => {
+      if (this.inviteHandler?.(url)) return e.preventDefault()
+      if (this.externalScheme(url)) {
+        e.preventDefault()
+        this.openLink(url, id)
+      }
+    })
+  }
+
+  /**
+   * HTTPS-first: an http: page on a public host is asked over https: instead (Chrome's HTTPS upgrades). True when the
+   * navigation was replaced. The https: page sending you back to http: (a site that has no https) is let through,
+   * and so is every host whose https: failed before; did-fail-load goes back to http: when the https: one fails.
+   */
+  protected tryHttps(tab: Tab, wc: WebContents, url: string): boolean {
+    const up = tab.upgraded
+    if (up && url.startsWith('https:') && hostOf(url) === hostOf(up.to)) return false // the attempt itself
+    tab.upgraded = undefined
+    if (!this.deps.settings.get().httpsFirst) return false
+    const host = hostOf(url)
+    // straight back to http: from the https: just tried (within a few seconds): this site has no https
+    if (up && host === hostOf(up.from) && url.startsWith('http:') && Date.now() - up.at < 10_000) {
+      this.httpOnly.add(host)
+      return false
+    }
+    if (this.httpOnly.has(host)) return false
+    const to = httpsUpgrade(url)
+    if (!to) return false
+    tab.upgraded = { from: url, to, at: Date.now() }
+    // a tick later: a navigation started inside another's start fails at once (ERR_FAILED); this one replaces it
+    setImmediate(() => {
+      if (!wc.isDestroyed() && tab.upgraded?.to === to) void wc.loadURL(to).catch(() => {})
+    })
+    return true
+  }
+
+  /**
+   * Whether a page opened from this tab can be adopted as a tab, still linked to its opener: not an address handed to
+   * another app, not from a private or Tor tab (those open through their own paths), not with pages drawn off screen.
+   */
+  protected adoptable(from: number, url: string): boolean {
+    const opener = this.tabs.get(from)
+    if (!opener || opener.private || opener.tor || this.externalScheme(url)) return false
+    return !this.deps.settings.get().offscreenPages
+  }
+
+  /** A page a script opened, as a tab (see adoptable): on the board, behind it with an arrow from its opener. */
+  protected adoptOpened(
+    options: Electron.BrowserWindowConstructorOptions,
+    url: string,
+    from: number
+  ): TabView {
+    const view = this.placeView(
+      new WebContentsView({
+        webPreferences: options.webPreferences,
+        // Electron's own contents for the new page, made with the opener link: adopted, not replaced
+        webContents: (options as { webContents?: WebContents }).webContents
+      })
+    )
+    const onBoard = this.canvasMode
+    const id = this.create('', !onBoard, this.activeSpaceId, undefined, false, false, { view, url })
+    if (onBoard) this.send('canvas:link-opened', from, id)
+    const group = this.tabs.get(from)?.groupId ?? null
+    if (group !== null) this.addToGroup(id, group)
+    return view
+  }
+
+  protected externalScheme(url: string): boolean {
+    try {
+      return OPEN_EXTERNALLY.has(new URL(url).protocol)
+    } catch {
+      return false
+    }
+  }
+
+  /** mailto:/tel: go to the OS; everything else becomes a tab. */
+  protected openLink(url: string, from?: number): void {
+    if (this.inviteHandler?.(url)) return
+    if (this.externalScheme(url)) {
+      if (url.toLowerCase().startsWith('mailto:')) return this.openMailto(url)
+      return void shell.openExternal(url)
+    }
+    const opener = from === undefined ? undefined : this.tabs.get(from)
+    // on the canvas board the page opens behind it, as a card the board draws an arrow to, shown in the preview
+    const onBoard = this.canvasMode && from !== undefined && !opener?.private && !opener?.tor
+    const id = opener?.tor
+      ? this.create(url, true, this.activeSpaceId, undefined, true, true)
+      : opener?.private
+        ? this.newPrivateTab(url)
+        : onBoard
+          ? this.create(url, false)
+          : this.create(url)
+    if (onBoard) this.send('canvas:link-opened', from, id)
+    // A link opened from a tab in a group joins that group, at its bottom.
+    const group = from === undefined ? null : (this.tabs.get(from)?.groupId ?? null)
+    if (group !== null) this.addToGroup(id, group)
+  }
+
+  /** Browser shortcuts. Registered on every tab and the UI window so they work wherever focus is. */
+  handleKey(event: Event, input: Input): void {
+    // the real Ctrl key, as the keyboard says it (see ctrlHeld)
+    if (input.type === 'keyDown' && (input.control || input.meta)) this.ctrlAt = Date.now()
+    else if (input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta'))
+      this.ctrlAt = 0
+    if (this.trackEscHold(input)) return // the page still sees the key; only the exit is timed
+    if (input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta')) {
+      this.send('ui:stack-release')
+      return
+    }
+    // a stack opened with Shift+wheel (over a PDF) is let go of with Shift
+    if (input.type === 'keyUp' && input.key === 'Shift' && this.shiftStack) {
+      this.shiftStack = false
+      this.send('ui:stack-release')
+      return
+    }
+    if (input.type !== 'keyDown') return
+    // Typed just after Ctrl+T, before the window has the keyboard (a busy machine, a heavy page): the keys still land
+    // in the page that had it, where they are its shortcuts (YouTube's k, f, m) and the search never sees them. They
+    // are the search's: kept from the page and handed to the field that is coming.
+    if (
+      Date.now() < this.typeAheadUntil &&
+      typeAheadKey('', {
+        key: input.key,
+        ctrlKey: !!input.control,
+        metaKey: !!input.meta,
+        altKey: !!input.alt
+      }) !== null
+    ) {
+      event.preventDefault()
+      this.send('ui:type-ahead-key', input.key)
+      return
+    }
+    const mod = input.control || input.meta
+    const k = input.key.toLowerCase()
+    // the tour asks for a shortcut and must see it, without the feature running under it (Ctrl+Shift+K would swap
+    // the window for the board and end the tour): every modified key goes to the tour alone while it is up
+    // (Alt+F4 still closes the window)
+    if (this.tourOpen && (mod || input.alt || /^f\d+$/.test(k)) && !(input.alt && k === 'f4')) {
+      this.send('ui:tour-key', {
+        key: input.key,
+        ctrlKey: !!input.control,
+        metaKey: !!input.meta,
+        shiftKey: !!input.shift,
+        altKey: !!input.alt
+      })
+      event.preventDefault()
+      return
+    }
+    let handled = true
+
+    if (mod && !input.alt && !input.shift) {
+      if (k === 't') this.newTabOrCard()
+      else if (k === 'w' && this.canvasMode) {
+        // on the board: the page in the preview closes; the preview goes back to the page it was opened from (the
+        // arrow into its card), or closes with it. With none open the board takes the
+        // key (it closes the selected card's tab). Never the tab view's tab, which is not on screen.
+        const id = this.previewOpen ? (this.pageTab() ? this.pageTabId() : null) : null
+        if (id !== null) {
+          // the preview's own page: the preview closes with it; a split's other pane: only that pane goes
+          if (!this.companions.has(id)) this.send('canvas:preview-key', 'back')
+          this.close(id, true)
+        } else handled = false
+      } else if (k === 'w' && this.activeId !== null) this.close(this.activeId, true)
+      else if (k === 'f4' && this.activeId !== null) this.close(this.activeId, true)
+      else if (k === 'l') this.command('focus-address')
+      else if (k === 'r') this.reload()
+      else if (k === 'f5') this.reload(true)
+      else if (k === 'u') this.viewSource()
+      else if (k === 'b') this.command('toggle-sidebar')
+      else if (k === '\\') this.toggleSplit()
+      else if (k === 'f') this.command('find')
+      else if (k === 'g')
+        this.findAgain(true) // as F3 (Chrome's Ctrl+G)
+      // on the board Ctrl+D duplicates the selected cards (the board's own key handler)
+      else if (k === 'd' && !this.canvasMode) this.toggleBookmark()
+      else if (k === 'h') this.openInternal('history')
+      else if (k === 'j') this.openInternal('downloads')
+      else if (k === ',') this.openInternal('settings')
+      else if (k === 'p') this.onPrint?.(false)
+      else if (k === 'm') this.runAction('mute')
+      else if (k === '=' || k === '+') this.zoom(ZOOM_STEP)
+      else if (k === '-') this.zoom(-ZOOM_STEP)
+      else if (k === '0') this.zoom(null)
+      else if (k === 'tab')
+        this.send('ui:stack-wheel', STACK_STEP) // hold Ctrl and tap Tab: fly through the stack, release to land
+      else if (k === 'pagedown') this.step(1)
+      else if (k === 'pageup') this.step(-1)
+      else if (/^[1-9]$/.test(k)) this.activateIndex(Number(k) - 1)
+      else handled = false
+    } else if (mod && input.alt && !input.shift) {
+      const target = /^[1-9]$/.test(k) ? this.deps.spaces.list()[Number(k) - 1] : undefined
+      if (target) this.switchSpace(target.id)
+      else handled = false
+    } else if (mod && input.shift && !input.alt) {
+      if (k === ' ') this.command('open-stack')
+      else if (k === 'f12' && this.deps.settings.get().debugPanes)
+        this.win.webContents.openDevTools({ mode: 'detach' }) // Panes' own interface (Settings, debugging)
+      else if (k === 'r') this.reload(true)
+      else if (k === 'n') this.newPrivateTab()
+      else if (k === 'delete') this.openInternal('settings', 'clear-data')
+      else if (k === 'b') this.openInternal('bookmarks')
+      else if (k === 'g')
+        this.findAgain(false) // as Shift+F3
+      else if (k === 'j') this.devToolsAt(this.current(), 'console')
+      else if (k === 'c') this.devToolsAt(this.current(), 'inspect')
+      else if (k === 'pagedown') this.moveActive(1)
+      else if (k === 'pageup') this.moveActive(-1)
+      else if (k === 'tab') this.send('ui:stack-wheel', -STACK_STEP)
+      else if (k === 'a') this.command('toggle-taskview')
+      else if (k === 'p') this.onPrint?.(true)
+      else if (k === 'e') this.runAction('reader')
+      else if (k === 'y') this.runAction('ask-selection')
+      else if (k === 's') this.runAction('circle')
+      else if (k === 'k') this.command('toggle-canvas')
+      else if (k === 'l') this.command('toggle-chat')
+      else if (k === 't') this.reopenClosed()
+      else if (k === 'o') this.openInternal('bookmarks')
+      else if (k === 'd') this.dumpTabs()
+      else if (k === 'i') this.toggleDevTools(this.current())
+      else if (k === '+') this.zoom(ZOOM_STEP)
+      else handled = false
+    } else if (input.alt && input.shift && !mod) {
+      const dirs: Record<string, Edge> = {
+        arrowleft: 'left',
+        arrowright: 'right',
+        arrowup: 'top',
+        arrowdown: 'bottom'
+      }
+      if (dirs[k]) this.movePane(dirs[k])
+      else handled = false
+    } else if (input.alt && !mod && !input.shift) {
+      if (k === 'arrowleft') this.back()
+      else if (k === 'arrowright') this.forward()
+      else if (k === 'p') this.togglePip()
+      else if (k === 'd') this.command('focus-address')
+      else handled = false
+    } else if (k === 'f5' && !mod) {
+      this.reload()
+    } else if (k === 'f6' && !mod) {
+      this.command('focus-address')
+    } else if (k === 'f3' && !mod) {
+      this.findAgain(!input.shift)
+    } else if (k === 'f11' && !mod) {
+      this.win.setFullScreen(!this.win.isFullScreen())
+    } else if (k === 'f12' && !mod) {
+      this.toggleDevTools(this.current())
+    } else if (k === 'escape' && this.fullscreenId !== null) {
+      this.setFullscreen(null)
+    } else {
+      handled = false
+    }
+    if (handled) event.preventDefault()
+  }
+
+  // ---- thumbnails ----
+
+  protected scheduleSnapshot(id: number): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    if (tab.thumbTimer) clearTimeout(tab.thumbTimer)
+    tab.thumbTimer = setTimeout(() => void this.snapshot(id), 800)
+  }
+
+  /** Whether a tab's picture has the shape of the page as it is now (it is shown in its place). */
+  protected thumbFits(id: number, t: Tab): boolean {
+    const r = this.rects[id]
+    if (!r || t.thumbSize.w === 0) return false
+    return Math.abs(r.width - t.thumbSize.w) <= 3 && Math.abs(r.height - t.thumbSize.h) <= 3
+  }
+
+  /** `leaving`: it is going off screen this moment (a just-hidden page can still be captured). */
+  protected async snapshot(id: number, sharp = false, leaving = false): Promise<void> {
+    const tab = this.tabs.get(id)
+    if (!tab || this.overlay || (!leaving && !this.visibleIds().includes(id)) || this.isBlank(tab))
+      return
+    const startedAt = Date.now()
+    try {
+      tab.dirty = false // before the capture: a change that lands while it runs marks it again
+      const img = await tab.view.webContents.capturePage()
+      if (img.isEmpty()) tab.dirty = true // nothing taken: the page still differs from its picture
+      // a newer picture landed while this one was taken (the preview's, a load's): it is kept
+      if (img.isEmpty() || !this.tabs.has(id) || tab.thumbAt > startedAt) return
+      const width = sharp ? img.getSize().width : THUMB_WIDTH
+      const picture = sharp ? img : img.resize({ width, quality: 'good' })
+      const jpeg = picture.toJPEG(sharp ? 82 : 72)
+      tab.thumbSharp = sharp
+      const at = this.rects[id]
+      tab.thumbSize = at ? { w: at.width, h: at.height } : { w: 0, h: 0 }
+      tab.thumbAt = Date.now()
+      this.setThumb(id, tab, jpeg)
+    } catch {
+      tab.dirty = true // tab closed or view torn down mid-capture
+    }
+  }
+}
