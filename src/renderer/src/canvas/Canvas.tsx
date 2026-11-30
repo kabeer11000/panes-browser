@@ -1,6 +1,6 @@
 import { useReducedMotion } from 'motion/react'
 import { Presence } from '@renderer/components/Presence'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   cardBox,
   isVirtual,
@@ -33,6 +33,8 @@ import { CommandMenu } from './CommandMenu'
 import { UndoHistory } from './UndoHistory'
 import { markAt, type ShapeKind } from '@shared/ai/canvasMarks'
 import { Toolbar, type Tool } from './Toolbar'
+import { type WidgetKind } from '@shared/widgets'
+import { useStableCallback } from '@renderer/hooks/useStableCallback'
 import { useViewport } from './useViewport'
 import './canvas.css'
 import './board.css'
@@ -80,6 +82,8 @@ import { useBoardMenu } from './useBoardMenu'
 import { useBoardRenderBits } from './useBoardRenderBits'
 import { BoardLayer } from './BoardLayer'
 
+const openSettings = (): void => window.api.openInternal('settings')
+
 interface Props {
   /** Chrome (the sidebar or the top bar) is out over the board: it blurs and dims. */
   dim?: boolean
@@ -101,7 +105,8 @@ interface Props {
   notice?: TabsState['notice']
 }
 
-export function Canvas({
+// memoised: the window re-renders for many things the board does not show (it took the board with it each time)
+export const Canvas = memo(function Canvas({
   tabs: liveTabs,
   activeId,
   thumbs,
@@ -993,6 +998,27 @@ export function Canvas({
     thumbs
   })
 
+  // The bottom bar is memoised (its pencil, pad and icons are a large tree, redrawn with every change to the board):
+  // its handlers keep one identity and call what is current, and the tabs it can @mention change only with the tabs.
+  const mentionable = useMemo(
+    () =>
+      allTabs
+        .filter((t) => !t.private && !t.tor && /^(https?|file):/i.test(t.url))
+        .map((t) => ({ tab: t.id, title: t.aiTitle ?? t.title ?? t.url })),
+    [allTabs]
+  )
+  const bar = {
+    onBlock: useStableCallback(addBlockAt),
+    onWidget: useStableCallback((k: WidgetKind) => {
+      const v = vp.get()
+      placeWidget(k, { x: (size().w / 2 - v.x) / v.k, y: (size().h * 0.42 - v.y) / v.k })
+    }),
+    onMention: useStableCallback(asker.mention),
+    onPrompt: useStableCallback(onPrompt),
+    onTidy: useStableCallback(() => void runTidy(true)),
+    onFit: useStableCallback(fitAll)
+  }
+
   return (
     <ShareMenuContext.Provider value={shareMenu}>
       <div
@@ -1406,9 +1432,7 @@ export function Canvas({
           busy={asker.streaming || finder.busy || busy}
           onShow={askInDock}
           onSubmit={onPrompt}
-          mentionable={allTabs
-            .filter((t) => !t.private && !t.tor && /^(https?|file):/i.test(t.url))
-            .map((t) => ({ tab: t.id, title: t.aiTitle ?? t.title ?? t.url }))}
+          mentionable={mentionable}
           titles={allTabs
             .filter((t) => !t.private && !t.tor && t.url)
             .map((t) => t.aiTitle ?? t.title)}
@@ -1480,23 +1504,18 @@ export function Canvas({
           promptRef={promptRef}
           shapeKind={shapeKind}
           onShapeKind={setShapeKind}
-          onBlock={addBlockAt}
-          onWidget={(k) => {
-            const v = vp.get()
-            placeWidget(k, { x: (size().w / 2 - v.x) / v.k, y: (size().h * 0.42 - v.y) / v.k })
-          }}
-          mentionable={allTabs
-            .filter((t) => !t.private && !t.tor && /^(https?|file):/i.test(t.url))
-            .map((t) => ({ tab: t.id, title: t.aiTitle ?? t.title ?? t.url }))}
-          onMention={asker.mention}
-          onPrompt={onPrompt}
+          onBlock={bar.onBlock}
+          onWidget={bar.onWidget}
+          mentionable={mentionable}
+          onMention={bar.onMention}
+          onPrompt={bar.onPrompt}
           onTool={setToolBoth}
-          onTidy={() => void runTidy(true)}
+          onTidy={bar.onTidy}
           ai={aiAvailable}
-          onSettings={() => window.api.openInternal('settings')}
-          onFit={fitAll}
+          onSettings={openSettings}
+          onFit={bar.onFit}
         />
       </div>
     </ShareMenuContext.Provider>
   )
-}
+})

@@ -330,6 +330,16 @@ function App(): React.JSX.Element {
     stackSticky.current = false
     setMode(null)
   }, [setMode])
+  // the board leaving, `pick` the tab to show; one function for its whole life, so the window's own renders (a
+  // setting, the sidebar) do not render the board again (Canvas is memoised)
+  const exitCanvas = useCallback(
+    (pick: number | null) => {
+      setQuiet(false)
+      if (pick !== null) window.api.activateTab(pick)
+      closeOverlay()
+    },
+    [setQuiet, closeOverlay]
+  )
 
   const commitStack = useCallback(() => {
     const { tabs: ts, layout: l, activeId: a } = latest.current
@@ -1227,11 +1237,7 @@ function App(): React.JSX.Element {
                     nowPlaying={nowPlaying}
                     notice={notice}
                     layout={layout}
-                    onExit={(pick) => {
-                      setQuiet(false)
-                      if (pick !== null) window.api.activateTab(pick)
-                      closeOverlay()
-                    }}
+                    onExit={exitCanvas}
                   />
                 </Recover>
               )}

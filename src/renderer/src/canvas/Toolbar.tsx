@@ -1,6 +1,6 @@
 import { arrangeLabel } from '@shared/ai/canvasMenu'
 import { Presence } from '@renderer/components/Presence'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useDismiss } from './useDismiss'
 import './surfaces.css'
 import { SHAPE_KINDS, type BlockKind, type ShapeKind } from '@shared/ai/canvasMarks'
@@ -114,8 +114,9 @@ interface Props {
 /**
  * The floating bar at the bottom of the board, after FigJam's: moving about, then the pencil and the sticky pad as
  * objects standing in the bar (they rise when picked), shapes and lines as one cluster, then things to put down.
+ * Memoised: it draws only when what it shows changes, not with every change to the board.
  */
-export function Toolbar({
+export const Toolbar = memo(function Toolbar({
   tool,
   zoom,
   zoomRef,
@@ -518,4 +519,4 @@ export function Toolbar({
       </button>
     )
   }
-}
+})
