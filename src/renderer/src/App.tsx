@@ -1,18 +1,16 @@
 import { AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardStep, browseWith, type BrowseSeen } from '@shared/browse'
-import { applyDrop, leaves } from '@shared/layout'
+import { leaves } from '@shared/layout'
 import { NONE, click, type Selection } from '@shared/selection'
 import { stackEntries } from '@shared/stack'
 import { KIND_THEME, WELCOME_THEME, isWelcome } from '@shared/tabkind'
 import type { UpdateState } from '@shared/update'
 import { ChatPanel, type ChatDraft } from './components/chat/ChatPanel'
 import { loadChatWidth } from './components/chat/width'
-import { Panes } from './components/Panes'
 import { SearchPalette, type Anchor } from './components/SearchPalette'
 import type { CanvasSearchRequest } from './canvas/askSearch'
 import { pageKey, startTypeAhead } from './typeAhead'
-import { Sidebar } from './components/Sidebar'
 import { TabStack } from './components/TabStack'
 import { TaskView } from './components/TaskView'
 import { Canvas } from './canvas/Canvas'
@@ -29,7 +27,6 @@ import {
 } from './components/icons'
 import { NavButtons } from './components/NavButtons'
 import { StatusChips } from './components/StatusChips'
-import { HorizontalTabs } from './components/HorizontalTabs'
 import { Tour } from './components/Tour'
 import { SpaceSwitcher } from './components/SpaceSwitcher'
 import { WindowControls } from './components/WindowControls'
@@ -38,17 +35,25 @@ import { holdOverlay, releaseOverlay, releaseOverlayLater } from './overlay'
 import { getSlide, getSlideY, slideTo, slideYTo } from './slide'
 import { useScheme } from './useScheme'
 import { useSwipe } from './hooks/useSwipe'
-import { useTabDrag, type ClickMods } from './hooks/useTabDrag'
+import { useTabDragStore, type ClickMods } from './hooks/useTabDrag'
 import { useStableCallback } from './hooks/useStableCallback'
+import { useListTab, useListTabs } from './hooks/useListTabs'
 import { useTabHover } from './hooks/useTabHover'
-import { useTabSlide } from './hooks/useTabSlide'
 import { useTabs } from './hooks/useTabs'
 import { useSidebarClip } from '@renderer/tabClip'
 import { DEFAULT_SETTINGS, SEARCH_ENGINES } from '@shared/settings'
 import type { LoginEdits, PasswordPrompt, Settings } from '@shared/types'
 import { promptBox } from '@shared/anchor'
 import { chromeVars } from '@shared/color'
-import { DragLayer, DropIndicator } from './components/DragLayer'
+import {
+  DragLayerFor,
+  DragMarks,
+  DropIndicatorFor,
+  PanesWithDrag,
+  TabSlide
+} from './components/DragConnected'
+import { Sidebar } from './components/Sidebar'
+import { HorizontalTabs } from './components/HorizontalTabs'
 import { Recover } from './Recover'
 import { LiveHosts } from './LiveHosts'
 import { startFileTransfers } from './fileSend'
@@ -897,7 +902,8 @@ function App(): React.JSX.Element {
     window.api.hideDock(mode === 'stack' || mode === 'grid' || immersive)
   }, [mode, immersive])
 
-  const { drag, start: startDrag } = useTabDrag(onTabClick, () => ({
+  // App starts drags but does not read them: the pieces that show a drag subscribe to it (DragConnected.tsx)
+  const { store: dragStore, start: startDrag } = useTabDragStore(onTabClick, () => ({
     order: latest.current.tabs.map((t) => t.id),
     groups: latest.current.tabs.map((t) => t.groupId),
     group: latest.current.layout ? leaves(latest.current.layout) : [],
@@ -908,30 +914,16 @@ function App(): React.JSX.Element {
       leaves(latest.current.layout).includes(latest.current.activeId)
   }))
 
-  // The group a drop would put the tab in: its label lights up. Dropping on the label itself joins too.
-  const dropGroupId =
-    drag?.target?.kind === 'group'
-      ? drag.target.groupId
-      : drag?.source === 'tab' && drag.target?.kind === 'list'
-        ? drag.target.groupId
-        : null
-  useTabSlide(
-    drag,
-    tabs.map((t) => t.id),
-    layout ? leaves(layout) : []
-  )
-
-  // While dragging over a pane, show the arrangement the drop would produce.
-  const tiledLayout = layout && leaves(layout).includes(activeId ?? -1) ? layout : null
-  const preview =
-    drag?.target?.kind === 'pane'
-      ? applyDrop(tiledLayout, drag.id, drag.target.tabId, drag.target.edge)
-      : undefined
-
   // The sidebar is memoised (it draws every tab): what it is handed keeps its identity, so a drag over the panes, a
   // popover or any other change of App leaves it alone.
   const onSidebarTabDown = useStableCallback((e: React.PointerEvent, id: number) =>
     startDrag(e, id, 'tab')
+  )
+  // what the tab lists draw: a push that only moved the tabs' used times leaves them alone (useListTabs)
+  const listTabs = useListTabs(tabs)
+  const listActive = useListTab(listTabs, activeId)
+  const onPaneHeadDown = useStableCallback((e: React.PointerEvent, id: number) =>
+    startDrag(e, id, 'pane')
   )
   const onSidebarSearch = useStableCallback(() => void openOverlay('search'))
   const onSidebarPassword = useStableCallback(answerPassword)
@@ -974,20 +966,14 @@ function App(): React.JSX.Element {
           <Sidebar
             tor={tor}
             notice={notice}
-            tabs={tabs}
+            tabs={listTabs}
             tabGroups={tabGroups}
             activeId={activeId}
-            active={active}
+            active={listActive}
             layout={layout}
             spaces={spaces}
             activeSpaceId={activeSpaceId}
             urlDisplay={effective.urlDisplay}
-            dragId={drag?.id ?? null}
-            dropIndex={
-              // a dragged tab is shown by the others sliding aside; a pane dragged in gets the line
-              drag?.source === 'pane' && drag.target?.kind === 'list' ? drag.target.index : null
-            }
-            dropGroupId={dropGroupId}
             dir={spaceDir}
             onTabPointerDown={onSidebarTabDown}
             picked={pickedIds}
@@ -1017,19 +1003,14 @@ function App(): React.JSX.Element {
           <div className="topbars">
             {horizontal && (
               <HorizontalTabs
-                tabs={tabs}
+                tabs={listTabs}
                 tabGroups={tabGroups}
                 activeId={activeId}
                 layout={layout}
                 spaces={spaces}
                 activeSpaceId={activeSpaceId}
                 dir={spaceDir}
-                dropGroupId={dropGroupId}
-                dragId={drag?.id ?? null}
-                dropIndex={
-                  drag?.source === 'pane' && drag.target?.kind === 'list' ? drag.target.index : null
-                }
-                onTabPointerDown={(e, id) => startDrag(e, id, 'tab')}
+                onTabPointerDown={onSidebarTabDown}
                 picked={pickedIds}
               />
             )}
@@ -1176,7 +1157,8 @@ function App(): React.JSX.Element {
           <div className="stage">
             {/* not under the board: its snapshots, headers and focus ring would peek round the board's edges */}
             {!board && (
-              <Panes
+              <PanesWithDrag
+                store={dragStore}
                 newTabPhoto={settings.newTabPhoto}
                 newTabPhotoId={settings.newTabPhotoId}
                 smartNewTab={settings.ai.enabled}
@@ -1184,13 +1166,11 @@ function App(): React.JSX.Element {
                 tabs={tabs}
                 activeId={activeId}
                 layout={layout}
-                preview={preview}
                 thumbs={thumbs}
-                dragId={drag?.id ?? null}
-                onHeaderPointerDown={(e, id) => startDrag(e, id, 'pane')}
+                onHeaderPointerDown={onPaneHeadDown}
               />
             )}
-            {drag && <DropIndicator drag={drag} />}
+            <DropIndicatorFor store={dragStore} />
             {mode === 'stack' && effective.paneView === 'side' && (
               // the page stays in view beside the strip: a click anywhere on it leaves the view
               <div className="stack-scrim" onClick={closeOverlay} />
@@ -1333,9 +1313,9 @@ function App(): React.JSX.Element {
           </AnimatePresence>
         </div>
       </main>
-      {drag && !(drag.source === 'tab' && drag.target?.kind === 'list') && (
-        <DragLayer drag={drag} tab={tabs.find((t) => t.id === drag.id)} />
-      )}
+      <DragLayerFor store={dragStore} tabs={tabs} />
+      <TabSlide store={dragStore} tabs={tabs} layout={layout} />
+      <DragMarks store={dragStore} tabs={tabs} />
       {installing && (
         <div className="installing-veil" role="status" aria-live="polite">
           <span className="installing-spin" aria-hidden="true" />

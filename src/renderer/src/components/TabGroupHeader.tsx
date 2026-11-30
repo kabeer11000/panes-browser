@@ -35,8 +35,6 @@ interface Props {
   members: TabInfo[]
   height: number
   renaming: boolean
-  /** A tab is being dragged over this header: dropping puts it in the group. */
-  dropTarget?: boolean
   onStartRename: () => void
   onDoneRenaming: () => void
 }
@@ -86,7 +84,6 @@ export function TabGroupHeader({
   members,
   height,
   renaming,
-  dropTarget = false,
   onStartRename,
   onDoneRenaming
 }: Props): React.JSX.Element {
@@ -95,12 +92,9 @@ export function TabGroupHeader({
   return (
     <motion.div
       layout="position"
+      // a tab dragged over it gets drop-target from DragMarks (no render of the list mid-drag)
       data-group-drop={group.id}
-      className={
-        'group-head no-drag' +
-        (group.collapsed ? ' collapsed' : '') +
-        (dropTarget ? ' drop-target' : '')
-      }
+      className={'group-head no-drag' + (group.collapsed ? ' collapsed' : '')}
       style={{ ['--gc' as string]: group.color }}
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height }}

@@ -834,6 +834,10 @@ button {
 }
 
 /* ---- tab drag and drop ---- */
+/* the tab you are on is being dragged (DragMarks): its gliding card hides, the row wears its own (redesign.css) */
+.tab-list.drag-active .tab-glider {
+  opacity: 0 !important;
+}
 .tab-row.dragging {
   opacity: 0.35;
 }

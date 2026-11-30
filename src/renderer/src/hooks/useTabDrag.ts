@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent
+} from 'react'
 import { ROOT_TARGET, type Edge } from '@shared/layout'
 import { groupForSlot } from '@shared/tabgroups'
 import { settleDrag } from './dragSettle'
@@ -43,6 +50,40 @@ export interface DragState {
   box: Box | null
   /** How many tabs travel with this one (a tiled group moves as a unit in the sidebar). */
   count: number
+}
+
+/**
+ * The drag state outside React: the window's top component (App) holds the drag but does not read it, so a change of
+ * drop target re-renders only what shows it (the pane preview, the drop highlight, the chip, a sidebar line), not the
+ * whole window. Each reader picks its slice with useDragSelect.
+ */
+export interface DragStore {
+  get(): DragState | null
+  subscribe(cb: () => void): () => void
+}
+
+function createDragStore(): DragStore & { set(d: DragState | null): void } {
+  let value: DragState | null = null
+  const subs = new Set<() => void>()
+  return {
+    get: () => value,
+    subscribe(cb) {
+      subs.add(cb)
+      return () => {
+        subs.delete(cb)
+      }
+    },
+    set(d) {
+      if (d === value) return
+      value = d
+      for (const s of [...subs]) s()
+    }
+  }
+}
+
+/** A slice of the drag state; the caller re-renders only when the slice changes (by Object.is: pick primitives). */
+export function useDragSelect<T>(store: DragStore, select: (d: DragState | null) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.get()))
 }
 
 /** What the drag needs to know about the current tab order and tiled group. */
@@ -276,7 +317,24 @@ export function useTabDrag(
   drag: DragState | null
   start: (e: PointerEvent, id: number, source: DragSource) => void
 } {
-  const [drag, setDrag] = useState<DragState | null>(null)
+  const { store, start } = useTabDragStore(onClick, getContext)
+  const drag = useSyncExternalStore(store.subscribe, store.get)
+  return { drag, start }
+}
+
+/**
+ * The drag without subscribing to it: for a component that starts drags but does not draw them (App), so it does not
+ * re-render as the drag goes on. Readers subscribe to `store` themselves (useDragSelect).
+ */
+export function useTabDragStore(
+  onClick: (id: number, mods: ClickMods) => void,
+  getContext: () => DragContext
+): {
+  store: DragStore
+  start: (e: PointerEvent, id: number, source: DragSource) => void
+} {
+  const [store] = useState(createDragStore)
+  const setDrag = store.set
   const ctxRef = useRef(getContext)
   useEffect(() => {
     ctxRef.current = getContext
@@ -364,8 +422,8 @@ export function useTabDrag(
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', up)
     },
-    [onClick]
+    [onClick, setDrag]
   )
 
-  return { drag, start }
+  return { store, start }
 }

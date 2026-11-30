@@ -20,10 +20,6 @@ interface Props {
   spaces: Space[]
   activeSpaceId: number
   dir: number
-  dragId: number | null
-  dropIndex: number | null
-  /** The group a dragged tab would join if dropped now. */
-  dropGroupId: number | null
   onTabPointerDown: (e: PointerEvent, id: number) => void
   /** Tabs picked with Shift or Ctrl; the right-click menu then acts on all of them. */
   picked: ReadonlySet<number>
@@ -35,7 +31,6 @@ function GroupChip({
   count,
   members,
   renaming,
-  dropTarget,
   onRename,
   onDone
 }: {
@@ -43,7 +38,6 @@ function GroupChip({
   count: number
   members: TabInfo[]
   renaming: boolean
-  dropTarget: boolean
   onRename: () => void
   onDone: () => void
 }): React.JSX.Element {
@@ -58,12 +52,9 @@ function GroupChip({
   }
   return (
     <div
+      // a tab dragged over it gets drop-target from DragMarks (no render of the strip mid-drag)
       data-group-drop={group.id}
-      className={
-        'hgroup no-drag' +
-        (group.collapsed ? ' collapsed' : '') +
-        (dropTarget ? ' drop-target' : '')
-      }
+      className={'hgroup no-drag' + (group.collapsed ? ' collapsed' : '')}
       style={{ ['--gc' as string]: group.color }}
       role="button"
       tabIndex={0}
@@ -122,9 +113,6 @@ export function HorizontalTabs({
   spaces,
   activeSpaceId,
   dir,
-  dragId,
-  dropIndex,
-  dropGroupId,
   onTabPointerDown,
   picked
 }: Props): React.JSX.Element {
@@ -197,7 +185,6 @@ export function HorizontalTabs({
               count={countOf(tg.id)}
               members={tabs.filter((m) => m.groupId === tg.id)}
               renaming={renaming === tg.id}
-              dropTarget={dropGroupId === tg.id}
               onRename={() => setRenaming(tg.id)}
               onDone={() => setRenaming(null)}
             />
@@ -233,10 +220,7 @@ export function HorizontalTabs({
                 (footRight ? ' foot-right' : '') +
                 (t.unloaded ? ' unloaded' : '') +
                 (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
-                (t.attention.call === 'ringing' ? ' ringing' : '') +
-                (t.id === dragId ? ' dragging' : '') +
-                (dropIndex === i ? ' drop-before' : '') +
-                (dropIndex === tabs.length && i === tabs.length - 1 ? ' drop-after' : '')
+                (t.attention.call === 'ringing' ? ' ringing' : '')
               }
               onPointerDown={(e) => onTabPointerDown(e, t.id)}
               onContextMenu={(e) => {

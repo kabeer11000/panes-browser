@@ -49,10 +49,6 @@ interface Props {
   spaces: Space[]
   activeSpaceId: number
   urlDisplay: Settings['urlDisplay']
-  dragId: number | null
-  dropIndex: number | null
-  /** The group a dragged tab would join if dropped now. */
-  dropGroupId: number | null
   /** 1 or -1: the side the active space sits on relative to the one before it. */
   dir: number
   onTabPointerDown: (e: PointerEvent, id: number) => void
@@ -96,9 +92,6 @@ export const Sidebar = memo(function Sidebar({
   spaces,
   activeSpaceId,
   urlDisplay,
-  dragId,
-  dropIndex,
-  dropGroupId,
   dir,
   onTabPointerDown,
   picked,
@@ -145,7 +138,8 @@ export const Sidebar = memo(function Sidebar({
   // the tab you are on is a card that glides from row to row (not each row lighting up on its own)
   const listRef = useRef<HTMLDivElement>(null)
   const gliderRef = useRef<HTMLSpanElement>(null)
-  const glides = !(pairHasActive || dragId === activeId)
+  // (while the tab you are on is dragged the list is marked drag-active and the card hides: see DragMarks)
+  const glides = !pairHasActive
   useGlider(
     listRef,
     gliderRef,
@@ -162,7 +156,6 @@ export const Sidebar = memo(function Sidebar({
       members={tabs.filter((t) => t.groupId === g.id)}
       height={Math.round(rowH * 0.78)}
       renaming={renamingGroup === g.id}
-      dropTarget={dropGroupId === g.id}
       onStartRename={() => setRenamingGroup(g.id)}
       onDoneRenaming={() => setRenamingGroup(null)}
     />
@@ -312,10 +305,7 @@ export const Sidebar = memo(function Sidebar({
                   (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
                   (t.attention.call === 'ringing' ? ' ringing' : '') +
                   (gi === 0 ? ' group-first' : '') +
-                  (inSplit && gi === group.length - 1 ? ' group-last' : '') +
-                  (t.id === dragId ? ' dragging' : '') +
-                  (dropIndex === i ? ' drop-before' : '') +
-                  (dropIndex === tabs.length && i === tabs.length - 1 ? ' drop-after' : '')
+                  (inSplit && gi === group.length - 1 ? ' group-last' : '')
                 }
                 rowH={rowH}
                 groupColor={tg?.color ?? null}

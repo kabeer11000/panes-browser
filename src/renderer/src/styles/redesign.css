@@ -153,8 +153,9 @@ time,
   box-shadow: var(--shadow-1), var(--rim);
   overflow: hidden;
 }
-/* with the glider in the list, the chosen row itself stays clear: the card under it moves, the rows never do */
-.tab-list.glides .tab-row.active:not(.pair-active):not(.floating) {
+/* with the glider in the list, the chosen row itself stays clear: the card under it moves, the rows never do. While
+   it is dragged (drag-active, from DragMarks) the glider hides and the row wears its own card again. */
+.tab-list.glides:not(.drag-active) .tab-row.active:not(.pair-active):not(.floating) {
   background: transparent;
   box-shadow: none;
 }
