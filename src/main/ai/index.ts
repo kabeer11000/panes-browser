@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { mkdir, rename, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { gemmaDocument, gemmaQuery, normalizeUrl } from '@shared/ai/urls'
 import { INDEX_CAP, VectorIndex, type VectorMeta } from '@shared/ai/vectors'
@@ -69,15 +70,62 @@ export class EmbeddingIndex {
   }
 
   private save(): void {
+    this.dirty = true
     if (this.saveTimer) return
-    this.saveTimer = setTimeout(() => this.flush(), SAVE_MS)
+    this.saveTimer = setTimeout(() => void this.write(), SAVE_MS)
     this.saveTimer.unref()
   }
 
+  /** Changed since the last write. */
+  private dirty = false
+  private writing: Promise<void> | null = null
+  /** Bumped by each write, flush and clear: an older write finding a newer one done stops before its renames. */
+  private seq = 0
+  private settledAt = 0
+
+  /**
+   * The periodic save, with the disk work off the main thread: a full index is about 60 MB of vectors, and writing
+   * it synchronously held main for 160 ms every few seconds while pages were being indexed.
+   */
+  private async write(): Promise<void> {
+    this.saveTimer = null
+    if (this.writing) {
+      await this.writing
+      if (this.saveTimer || (this.writing as Promise<void> | null)) return // a later save, or another waiter, has it
+    }
+    const ix = this.ix
+    if (!ix || !this.dirty) return
+    this.dirty = false
+    const started = ++this.seq
+    const { meta, bin } = ix.serialize()
+    const current = (): boolean => this.settledAt < started
+    this.writing = (async () => {
+      await mkdir(aiRoot(), { recursive: true })
+      // the same order as flush: a crash between the two leaves a pair deserialize turns down, never a wrong one
+      for (const [file, data] of [
+        [this.binFile, bin],
+        [this.metaFile, meta]
+      ] as const) {
+        await writeFile(`${file}.async.tmp`, data)
+        if (!current()) return
+        await rename(`${file}.async.tmp`, file)
+      }
+    })()
+      .catch((err) => {
+        this.dirty = true
+        console.error('[ai] saving the index failed:', err)
+      })
+      .finally(() => (this.writing = null))
+    await this.writing
+  }
+
+  /** Write now, synchronously, if anything changed (Panes is quitting). */
   flush(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
-    if (!this.ix) return
+    if (!this.ix || !this.dirty) return
+    this.settledAt = ++this.seq
+    this.dirty = false
     try {
       mkdirSync(aiRoot(), { recursive: true })
       const { meta, bin } = this.ix.serialize()
@@ -95,8 +143,20 @@ export class EmbeddingIndex {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
     this.ix = null
+    this.dirty = false
+    this.settledAt = ++this.seq // a write still running must not put the files back
     this.queryCache.clear()
-    for (const f of [this.binFile, this.metaFile]) rmSync(f, { force: true })
+    const remove = (): void => {
+      for (const f of [this.binFile, this.metaFile]) {
+        rmSync(f, { force: true })
+        rmSync(`${f}.async.tmp`, { force: true })
+      }
+    }
+    remove()
+    // a rename already on its way when this ran can still land: remove again once that write is over
+    void this.writing?.then(() => {
+      if (!this.ix) remove()
+    })
   }
 
   /** Vectors for the pages (null where the model could not be reached). Opens or resets the index to match. */
