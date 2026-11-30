@@ -17,7 +17,7 @@ import {
   type Viewport
 } from '@shared/ai/canvas'
 import type { PlayingTab, TabInfo } from '@shared/types'
-import { keptBoardRow, keptRecent, RECENT_ON_BOARD } from '@shared/ai/previewBar'
+import { keptBoardRow, mruRow, RECENT_ON_BOARD } from '@shared/ai/previewBar'
 import type { CardModel } from './model'
 import { type ExpandSource } from './Expanded'
 import type { Grouped } from '@shared/attention'
@@ -110,17 +110,15 @@ export function useBoardPreview({
   const boardTabs = tabs.filter((t) => !t.private && !t.tor)
   const boardWant = keptBoardRow(boardSeats, boardTabs, named)
   if (boardWant.join(',') !== boardSeats.join(',')) setBoardSeats(boardWant)
-  // the page the preview showed before this one: it stays in the row, the way back (see keptRecent)
+  // the page the preview showed before this one: always right after the open one, the way back (see mruRow)
   const openId = expanded?.id ?? null
   const [trail, setTrail] = useState<{ open: number | null; left: number | null }>({
     open: null,
     left: null
   })
   if (trail.open !== openId) setTrail({ open: openId, left: openId === null ? null : trail.open })
-  // and the preview's starts where the board's was, so opening a tab from it moves nothing either
-  const stripWant = expanded
-    ? keptRecent(strip.length ? strip : boardSeats, tabs, expanded.id, named, trail.left)
-    : []
+  // strictly most recently used: the open tab first, the one it was reached from next to it
+  const stripWant = expanded ? mruRow(tabs, expanded.id, named, trail.left) : []
   if (stripWant.join(',') !== strip.join(',')) setStrip(stripWant)
   // the tab strip, after the recent tabs: a tab with something new that is not among them yet (two at most)
   // what plays is first in the strip already: it is not listed again among the tabs

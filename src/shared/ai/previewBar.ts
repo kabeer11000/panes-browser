@@ -103,36 +103,29 @@ export function seated(
 }
 
 /**
- * The preview's recent tabs row. It holds still while the preview is open: a tab in it keeps its seat for as long as it
- * is open, whatever the tabs' times say, so picking one (even the last on the right) moves nothing. It changes only
- * when it must, and then in place: a closed tab leaves (the others keep their order) and the next most recent tab
- * fills the end; a page opened from outside the row takes the rightmost seat that is not `left` (the page the preview
- * was just showing: the way back stays one click, as Ctrl+Tab's last tab). Never more than `n`, the board's row size,
- * so opening the preview from the board moves nothing either.
+ * The preview's recent tabs, strictly by when they were last used: the open tab first, the tab it was reached from
+ * (`from`) always right after it, then the others, most recent first. One rule the person can learn: the tab you came
+ * from is always the one next to where you are, so going back is the second tab, every time. (`from`'s own time may
+ * reach the window a beat after the switch: it is placed by name, not by its time.) Only tabs with a card on the board;
+ * at most `n`, the board row's size.
  */
-export function keptRecent(
-  row: readonly number[],
+export function mruRow(
   tabs: readonly RecentTab[],
   open: number,
   onBoard: (id: number) => boolean,
-  left?: number | null,
+  from?: number | null,
   n = RECENT_ON_BOARD
 ): number[] {
-  const byId = new Map(tabs.map((t) => [t.id, t]))
-  const shown = (id: number): boolean => byId.has(id) && onBoard(id)
-  const out = row.filter(shown).slice(0, n)
-  if (!out.includes(open) && shown(open)) {
-    if (out.length < n) out.push(open)
-    else {
-      const i = out.findLastIndex((id) => id !== left)
-      out[i < 0 ? out.length - 1 : i] = open
-    }
-  }
+  const known = new Set(tabs.map((t) => t.id))
+  const shown = (id: number): boolean => known.has(id) && onBoard(id)
+  const out: number[] = []
+  if (shown(open)) out.push(open)
+  if (from !== undefined && from !== null && from !== open && shown(from)) out.push(from)
   for (const id of recentOthers(tabs, open, onBoard, n)) {
     if (out.length >= n) break
     if (!out.includes(id)) out.push(id)
   }
-  return out
+  return out.slice(0, n)
 }
 
 /** The board's row (no page open), held still the same way. */
