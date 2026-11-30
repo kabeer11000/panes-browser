@@ -374,6 +374,84 @@
   height: 7px;
   padding: 0;
 }
+/* A tab's own icon (TabFavicon, as on its sidebar row): the strip's 14 px, its spinner while it loads, what is new as a
+   count on its top right corner. */
+.cv-recent button .favicon {
+  width: 14px;
+  height: 14px;
+}
+.cv-recent button .favicon.spinner {
+  border-width: 1.5px;
+}
+.cv-recent button .fav-attn > b {
+  top: 1px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 1.5px var(--chrome, var(--popover-bg));
+}
+/* the count as the card's own was (cv-unread): small, so it never covers the icon */
+.cv-recent button .fav-attn > b.count {
+  top: -5px;
+  right: -9px;
+  width: auto;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  font-size: 9px;
+}
+/* What it is doing, on its icon's lower corners (the slot is a fixed 32 px; nothing may widen it or move a tab):
+   sound on the left, the sidebar's speaker; a call ringing or the camera, microphone or screen in use on the right,
+   the sidebar's own badges made small. Each is cut out of the icon by a ring of the strip's colour. */
+.cv-strip-state {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cv-strip-sound {
+  position: absolute;
+  left: 3px;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--fg);
+  background: var(--chrome, var(--popover-bg));
+}
+.cv-strip-sound.muted {
+  color: var(--fg-dim);
+}
+.cv-strip-sound svg {
+  width: 10px;
+  height: 10px;
+}
+.cv-strip-state > :is(.call-badge, .capture-badge) {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  gap: 1px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px var(--chrome, var(--popover-bg));
+}
+.cv-strip-state > .call-badge {
+  background: color-mix(in srgb, #30a46c 24%, var(--chrome, var(--popover-bg)));
+}
+.cv-strip-state > .capture-badge {
+  background: color-mix(in srgb, #ff3b30 18%, var(--chrome, var(--popover-bg)));
+}
+.cv-strip-state > :is(.call-badge, .capture-badge) svg {
+  width: 9px;
+  height: 9px;
+}
+/* one mark of a capture here (the camera before the microphone before the screen): two side by side covered the icon;
+   the tab's name says all of them */
+.cv-strip-state > .capture-badge svg + svg {
+  display: none;
+}
+
 /* what plays: a moving level and its name, then play or pause, set off from the tabs by a hairline */
 .cv-strip-play {
   position: relative;

@@ -17,6 +17,9 @@ import {
   TorIcon
 } from '@renderer/components/icons'
 import { SpaceAvatar } from '@renderer/components/SpaceAvatar'
+import { TabFavicon } from '@renderer/components/TabFavicon'
+import { CallBadge } from '@renderer/components/CallBadge'
+import { CaptureBadge } from '@renderer/components/CaptureBadge'
 import type { CardModel } from './model'
 import { useShareMenu } from './shareMenu'
 
@@ -29,6 +32,7 @@ import { useShareMenu } from './shareMenu'
 /** One recent tab: its icon (badged when something new waits), its name on hover, and a notification's words. */
 export function StripTab({
   m,
+  tab,
   on,
   came = false,
   peek,
@@ -37,6 +41,11 @@ export function StripTab({
   onDragStart
 }: {
   m: CardModel
+  /**
+   * The tab itself: its icon and what it is doing (loading, something new, sound, the camera or microphone, a call),
+   * drawn as on its sidebar row. Without it, the card's icon and its count of what is new.
+   */
+  tab?: TabInfo
   on: boolean
   /** The tab just left for the open one: a brief highlight as the preview comes, so you see where it went. */
   came?: boolean
@@ -48,6 +57,10 @@ export function StripTab({
   onDragStart?: (e: React.PointerEvent) => void
 }): React.JSX.Element {
   const name = `${m.title}${m.site ? ` - ${m.site}` : ''}`
+  const doing = tab ? tabDoing(tab) : []
+  const said =
+    (m.attnNew ? `${name}, ${m.attnCount || 'something'} new` : name) +
+    doing.map((d) => `, ${d}`).join('')
   const shareMenu = useShareMenu()
   return (
     <button
@@ -57,7 +70,7 @@ export function StripTab({
       aria-selected={on}
       className={on ? 'on' : came ? 'came' : undefined}
       title={onHover ? undefined : peek ? `${name}: ${peek}` : name}
-      aria-label={m.attnNew ? `${name}, ${m.attnCount || 'something'} new` : name}
+      aria-label={said}
       onPointerEnter={onHover ? () => onHover(m) : undefined}
       onPointerLeave={onHover ? () => onHover(null) : undefined}
       // with a drag start, the press is the drag's: a click without moving comes back through it as a pick
@@ -93,8 +106,11 @@ export function StripTab({
             }
       }
     >
-      {/* a private or Tor tab's site icon is never kept (favicons.ts), so it showed as a blank: its own mark instead */}
-      {m.kind === 'private' ? (
+      {tab ? (
+        // as on its sidebar row: a spinner while it loads, its private mark, what is new on the icon's corner
+        <TabFavicon tab={tab} />
+      ) : m.kind === 'private' ? (
+        // a private or Tor tab's site icon is never kept (favicons.ts), so it showed as a blank: its own mark instead
         <span className="cv-strip-kind" aria-hidden="true">
           {m.tor ? <TorIcon /> : <IncognitoIcon />}
         </span>
@@ -102,13 +118,47 @@ export function StripTab({
         <SiteIcon src={m.favicon} decoding="sync" />
       )}
       {/* something new in that tab: how many, on the icon's corner as on an app in the Dock (a dot when unknown) */}
-      {m.attnNew && (
+      {!tab && m.attnNew && (
         <i className={'cv-unread' + (m.attnCount ? '' : ' dot')} aria-hidden="true">
           {m.attnCount ? badgeText(m.attnCount, 9) : null}
         </i>
       )}
+      {tab && doing.length > 0 && <StripTabState tab={tab} />}
       <span>{m.title || m.site}</span>
     </button>
+  )
+}
+
+/** What a tab is doing, in words (for the strip tab's name to a screen reader). */
+function tabDoing(t: TabInfo): string[] {
+  return [
+    t.attention.call === 'ringing' && 'call ringing',
+    t.capture.camera && 'using the camera',
+    t.capture.mic && (t.capture.micMuted ? 'microphone muted' : 'using the microphone'),
+    t.capture.screen && 'sharing the screen',
+    t.muted ? 'muted' : t.audible && 'playing sound'
+  ].filter((x): x is string => !!x)
+}
+
+/**
+ * What a strip tab is doing, as small marks on its icon's lower corners (its slot is a fixed 32 px, so nothing may
+ * widen it): sound playing or muted on the left, as the sidebar's speaker; a call ringing, else the camera, microphone
+ * or screen in use, on the right, with the sidebar's own badges. Marks only: the tab is the one button.
+ */
+function StripTabState({ tab: t }: { tab: TabInfo }): React.JSX.Element {
+  return (
+    <span className="cv-strip-state" aria-hidden="true">
+      {(t.audible || t.muted) && (
+        <i className={'cv-strip-sound' + (t.muted ? ' muted' : '')}>
+          <SpeakerIcon muted={t.muted} />
+        </i>
+      )}
+      {t.attention.call === 'ringing' ? (
+        <CallBadge call="ringing" />
+      ) : (
+        <CaptureBadge capture={t.capture} />
+      )}
+    </span>
   )
 }
 

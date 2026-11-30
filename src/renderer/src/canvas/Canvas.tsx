@@ -1461,6 +1461,7 @@ export function Canvas({
                         <StripTab
                           key={r.id}
                           m={r}
+                          tab={byId.get(r.id)}
                           on={false}
                           peek={peeks.get(r.id)}
                           onPick={openWaiting}

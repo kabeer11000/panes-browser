@@ -885,6 +885,7 @@ export function Expanded({
       <StripTab
         key={r.id}
         m={r}
+        tab={allTabs.find((t) => t.id === r.id)}
         // in the open split, the pane with the keyboard (as its ring); elsewhere, this card's tab
         on={inOpenPair ? r.id === focusTab : r.id === m.id}
         // switched to from another tab here: that one (always next to this one) lights up briefly
