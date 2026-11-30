@@ -12,6 +12,22 @@ const onDisk = (name: string, ext = '.json'): unknown =>
   JSON.parse(readFileSync(path(name, ext), 'utf8'))
 const put = (name: string, ext: string, text: string): void => writeFileSync(path(name, ext), text)
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** The file as JSON text, or null while it is missing or half written. */
+const text = (name: string, ext = '.json'): string | null => {
+  try {
+    return JSON.stringify(onDisk(name, ext))
+  } catch {
+    return null
+  }
+}
+/**
+ * Until the file holds `value` (a debounced, fsynced write has landed), up to 5 s. Fixed sleeps failed on a busy
+ * machine: forcing a write to disk can take longer than the debounce's margin.
+ */
+const landed = async (name: string, value: unknown, ext = '.json'): Promise<void> => {
+  const want = JSON.stringify(value)
+  for (const end = Date.now() + 5000; text(name, ext) !== want && Date.now() < end;) await wait(25)
+}
 const setAside = (name: string): string[] =>
   readdirSync(dir).filter((f) => f.startsWith(`${name}.corrupt-`))
 
@@ -24,7 +40,7 @@ describe('JsonStore', () => {
       s.value = { n: i }
       s.save()
     }
-    await wait(700)
+    await landed('burst', { n: 5 })
     expect(onDisk('burst')).toEqual({ n: 5 })
   })
 
@@ -35,7 +51,7 @@ describe('JsonStore', () => {
     await wait(510) // the first write has started
     s.value = { n: 2 }
     s.save()
-    await wait(700)
+    await landed('again', { n: 2 })
     expect(onDisk('again')).toEqual({ n: 2 })
   })
 
@@ -104,7 +120,7 @@ describe('JsonStore after a crash', () => {
     const kept = setAside('aside')
     expect(kept).toHaveLength(1)
     s.save()
-    await wait(700)
+    await landed('aside', { tabs: [] })
     expect(readFileSync(join(dir, kept[0]), 'utf8')).toBe('{"tabs":[1,2')
     expect(onDisk('aside')).toEqual({ tabs: [] })
   })
@@ -137,10 +153,11 @@ describe('JsonStore backups', () => {
     const s = new JsonStore('bak', { n: 0 })
     s.value = { n: 1 }
     s.save()
-    await wait(700)
+    await landed('bak', { n: 1 })
     s.value = { n: 2 }
     s.save()
-    await wait(700)
+    await landed('bak', { n: 2 })
+    await landed('bak', { n: 1 }, '.json.bak')
     expect(onDisk('bak')).toEqual({ n: 2 })
     expect(onDisk('bak', '.json.bak')).toEqual({ n: 1 })
     expect(existsSync(path('bak', '.json.tmp'))).toBe(false)
