@@ -259,7 +259,9 @@ export function Expanded({
   const caps = pageCaps(href, !!focusPage && (focusPage.private || focusPage.tor))
   const headTitle = onPartner ? focusPage?.title || href : m.title
   const headSite = onPartner ? (siteOf(href ?? '') ?? '') : m.site
-  const canEditUrl = (m.kind === 'page' || m.kind === 'video') && (tab !== undefined || !!url)
+  // any card with an address can change it: a local file (a PDF, a picture) too, not only pages and videos; an
+  // assistant's answer has none
+  const canEditUrl = m.kind !== 'answer' && (tab !== undefined || !!url)
   const editRef = useRef<() => void>(() => undefined)
   const liveReq = useRef(0)
   const toReader = (): void => {
