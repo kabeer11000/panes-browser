@@ -19,8 +19,10 @@
    frame in the board's colour. The board comes back the moment the preview starts to close (Expanded marks the
    board `data-closing` by hand, no render; an attribute, not :has(), which made every change in the board check
    the preview again: twice the style work opening and closing one), before it shrinks. */
+/* content-visibility, not visibility: visibility is inherited, so putting the board away and back restyled every card
+   and every part of every card (40-55 ms each way); skipped contents keep their style as it is */
 .cv[data-covered]:not([data-closing]) :is(.cv-board, .cv-grid, .cv-strip-row, .cv-top) {
-  visibility: hidden;
+  content-visibility: hidden;
 }
 .cv[data-covered]:not([data-closing]) .cv-expand > .cv-scrim {
   backdrop-filter: none;
