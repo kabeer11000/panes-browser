@@ -8,7 +8,13 @@ import {
 } from 'react'
 import { type Viewport } from '@shared/ai/canvas'
 import type { Settings } from '@shared/types'
-import { DEFAULT_GAIN, FreeScroll, PanResampler, SMOOTHING_DELAY_MS } from '@shared/freeScroll'
+import {
+  DEFAULT_GAIN,
+  FreeScroll,
+  PanResampler,
+  SMOOTHING_DELAY_MS,
+  foldIntoFling
+} from '@shared/freeScroll'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import { GAIN_KEY, HELD_STALE_MS, type Phase, clamp } from './boardShared'
 
@@ -105,13 +111,14 @@ export function useBoardScroll({
           if (!frame) frame = requestAnimationFrame(tick)
         },
         fling: (vx, vy) => {
-          // the fingers lifted: show where they really ended, then glide on from there
+          // the fingers lifted: the glide starts where the board is drawn and carries the motion still to be shown
+          // with it (shown at once, it was a jump right as the fingers left)
           cancelAnimationFrame(frame)
           frame = 0
-          const s = smooth.flush()
-          if (s.dx || s.dy) vp.panBy(s.dx, s.dy)
           const { speed, glide } = feel.current
-          vp.fling(vx * speed, vy * speed, glide)
+          const f = foldIntoFling({ x: vx * speed, y: vy * speed }, smooth.takeRemaining(), glide)
+          if (f.pan.dx || f.pan.dy) vp.panBy(f.pan.dx, f.pan.dy)
+          vp.fling(f.vx, f.vy, glide)
         },
         stop: () => vp.stop()
       },

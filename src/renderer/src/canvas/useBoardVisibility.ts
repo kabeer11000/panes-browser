@@ -12,7 +12,8 @@ import {
   type Dispatch,
   type SetStateAction
 } from 'react'
-import { CARD_H, CARD_W, type Box, type CanvasState, type Viewport } from '@shared/ai/canvas'
+import { CARD_H, CARD_W, type CanvasState, type Viewport } from '@shared/ai/canvas'
+import { cardsIn, sweptView, worldView } from '@shared/boardView'
 import { boardMoving, onBoardMotion } from './boardMotion'
 import { isMirror } from '@shared/share/doc'
 import { fullPic } from './pics'
@@ -73,6 +74,8 @@ export function useBoardVisibility({
   /** The board too far out to read its cards' words (WORDS_K). */
   setWordsOff: Dispatch<SetStateAction<boolean>>
   moveRef: RefObject<(v: Viewport) => void>
+  /** Set here: called with where a motion will come to rest (Camera.restingView), to mount the cards on its way. */
+  prepareRef: RefObject<(rest: Viewport) => void>
 }): {
   saveSoon: () => void
   updateVisible: (v: Viewport) => void
@@ -97,12 +100,7 @@ export function useBoardVisibility({
       const s = stRef.current
       const { w, h } = size()
       if (!s || w === 0) return
-      const view: Box = {
-        x: (-v.x - MARGIN) / v.k,
-        y: (-v.y - MARGIN) / v.k,
-        w: (w + MARGIN * 2) / v.k,
-        h: (h + MARGIN * 2) / v.k
-      }
+      const view = worldView(v, w, h, MARGIN)
       // the cards to keep mounted change only once the board has moved a fair way (the margin is far wider than this):
       // not worked out again every frame of a pan
       const was = visAt.current
@@ -226,6 +224,25 @@ export function useBoardVisibility({
 
   useLayoutEffect(() => {
     updateVisibleRef.current = updateVisible
+  })
+  // A motion heading somewhere (a fling, a glide to a card): the cards on its way mount now, at its start, in one
+  // low-priority render. Asked for in steps while it moved (VIS_MOVING_MS), each step mounted cards mid-glide (their
+  // pictures decoding, React committing) and dropped frames right in the glide.
+  useLayoutEffect(() => {
+    prepareRef.current = (rest: Viewport): void => {
+      const s = stRef.current
+      const now = lastView.current
+      const { w, h } = size()
+      if (!s || !now || w === 0 || !boardMoving()) return
+      const path = sweptView(worldView(now, w, h, MARGIN), worldView(rest, w, h, MARGIN))
+      const asked = visAsked.current
+      const add = cardsIn(s.cards, path, CARD_W, CARD_H).filter((id) => !asked.has(id))
+      if (add.length === 0) return
+      const want = new Set([...asked, ...add])
+      visAskedAt.current = performance.now()
+      visAsked.current = want
+      startTransition(() => setVis(want))
+    }
   })
   // The zoom as React state (the label, card detail, live video sizes) changes only once the board settles: set every
   // frame of a pinch it re-rendered the whole board each frame, and crossing LOD_K mid-pinch swapped every card's

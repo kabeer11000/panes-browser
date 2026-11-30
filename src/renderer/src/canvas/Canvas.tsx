@@ -128,13 +128,17 @@ export function Canvas({
   const stripWidth = useSelfWidth<HTMLDivElement>()
   const shutRef = useRef<() => void>(() => undefined)
   const headingRef = useRef<(v: Viewport) => void>(() => undefined)
+  const prepareRef = useRef<(v: Viewport) => void>(() => undefined)
   const vp = useViewport(
     { x: 0, y: 0, k: 1 },
     (v) => {
       moveRef.current(v)
       shutRef.current()
     },
-    (v) => headingRef.current(v)
+    (v) => {
+      prepareRef.current(v)
+      headingRef.current(v)
+    }
   )
   const { root, grid, layer } = vp
   // the board on screen; on its way out for another space's board, its layer stays over that one until it is ready

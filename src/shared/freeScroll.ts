@@ -40,8 +40,12 @@ const MAX_GAIN = 80
 const COAST_GAP = 90
 /** No frame for this long while touching: the lift was missed (focus left the window, say). */
 const STALE = 250
-/** Velocity is averaged over this much of the end of a gesture. */
+/** Velocity is averaged over this much of the end of a gesture's motion. */
 const VELOCITY_WINDOW = 60
+/** Fingers that rested this long (ms) before lifting stopped the board: no fling. */
+const REST_BEFORE_LIFT = 60
+/** A frame with less motion than this (mm) is the fingers at rest, not moving. */
+const STILL_MM = 0.01
 
 type Mode = 'idle' | 'touch' | 'scroll' | 'other' | 'coast'
 
@@ -137,17 +141,9 @@ export class FreeScroll {
 
   private lift(t: number): void {
     if (this.mode === 'scroll') {
-      const recent = this.samples.filter((s) => t - s.t <= VELOCITY_WINDOW)
-      let v = { x: 0, y: 0 }
-      if (recent.length >= 2) {
-        const span = Math.max(8, t - recent[0].t)
-        // the first sample's motion happened before the window began
-        const sx = recent.slice(1).reduce((a, s) => a + s.dx, 0)
-        const sy = recent.slice(1).reduce((a, s) => a + s.dy, 0)
-        v = { x: (-this.gain * sx) / span, y: (-this.gain * sy) / span }
-      }
+      const v = flingVelocity(this.samples, t)
       this.mode = 'coast'
-      this.out.fling(v.x, v.y)
+      this.out.fling(-this.gain * v.x, -this.gain * v.y)
     } else this.mode = 'idle'
     this.samples = []
   }
@@ -163,6 +159,49 @@ export class FreeScroll {
     const g = this.sxy / this.sxx
     if (Number.isFinite(g) && Math.abs(g) >= MIN_GAIN && Math.abs(g) <= MAX_GAIN) this.gain = g
   }
+}
+
+/**
+ * The fingers' speed as they lifted, mm per ms. Measured over the motion that ends at the last frame that moved,
+ * not at the lift: the lift comes after the fingers have already slowed and settled on the pad, and timing to it
+ * made the fling start slower than the board was moving (a visible brake at the hand-over). Fingers that rested
+ * before lifting give no fling.
+ */
+export function flingVelocity(
+  samples: ReadonlyArray<{ dx: number; dy: number; t: number }>,
+  liftAt: number
+): { x: number; y: number } {
+  let last = samples.length - 1
+  while (last >= 0 && Math.abs(samples[last].dx) + Math.abs(samples[last].dy) < STILL_MM) last--
+  if (last < 1 || liftAt - samples[last].t > REST_BEFORE_LIFT) return { x: 0, y: 0 }
+  const end = samples[last].t
+  let first = last
+  while (first > 0 && end - samples[first - 1].t <= VELOCITY_WINDOW) first--
+  if (first === last) first = last - 1 // at least two frames: one interval
+  const span = Math.max(8, end - samples[first].t)
+  // the first sample's motion happened before the window began
+  let sx = 0
+  let sy = 0
+  for (let i = first + 1; i <= last; i++) {
+    sx += samples[i].dx
+    sy += samples[i].dy
+  }
+  return { x: sx / span, y: sy / span }
+}
+
+/**
+ * A fling that starts where the board is drawn and also covers the motion not yet shown. A coast at v slowing with
+ * time constant tau travels v * tau; starting it at v + r / tau travels the remainder r too, so the board ends where
+ * the fingers' motion plus the fling would have put it, with no jump at the hand-over. With no glide (tau 0) there
+ * is nothing to fold it into: it is panned at once (`pan`).
+ */
+export function foldIntoFling(
+  v: { x: number; y: number },
+  rest: { dx: number; dy: number },
+  tau: number
+): { vx: number; vy: number; pan: { dx: number; dy: number } } {
+  if (!(tau > 0)) return { vx: v.x, vy: v.y, pan: rest }
+  return { vx: v.x + rest.dx / tau, vy: v.y + rest.dy / tau, pan: { dx: 0, dy: 0 } }
 }
 
 /** Reports further apart than this (ms) are a pause, not one movement: the next one does not glide over the gap. */
@@ -259,10 +298,22 @@ export class PanResampler {
     return this.emit(x, y)
   }
 
-  /** Everything not shown yet, at once (the fingers lifted: the fling carries on from where they really were). */
+  /** Everything not shown yet, at once. */
   flush(): { dx: number; dy: number } {
     this.pts = []
     return this.emit(this.x, this.y)
+  }
+
+  /**
+   * The motion not shown yet, taken out without showing it: the fingers lifted, and a fling carries it on from where
+   * the board is drawn (see foldIntoFling). Showing it at once was a jump of the 10-40 ms the display trails by.
+   */
+  takeRemaining(): { dx: number; dy: number } {
+    const r = { dx: this.x - this.shownX, dy: this.y - this.shownY }
+    this.pts = []
+    this.shownX = this.x
+    this.shownY = this.y
+    return r
   }
 
   private emit(x: number, y: number): { dx: number; dy: number; done: boolean } {

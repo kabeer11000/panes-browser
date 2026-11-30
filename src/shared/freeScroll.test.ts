@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { FreeScroll, PanResampler } from './freeScroll'
+import { FreeScroll, PanResampler, flingVelocity, foldIntoFling } from './freeScroll'
 import { ContactFrames } from './touchContacts'
 
 function rig(gain = -10): { fs: FreeScroll; pans: number[][]; flings: number[][] } {
@@ -165,5 +165,76 @@ describe('PanResampler delay', () => {
     const moving = steps.slice(6)
     const mean = moving.reduce((a, b) => a + b, 0) / moving.length
     for (const d of moving) expect(Math.abs(d - mean)).toBeLessThan(0.2 * mean)
+  })
+})
+
+describe('the hand-over from fingers to fling', () => {
+  // the reported case: the fingers move at 1 mm per 8 ms, slow as they settle, and lift 30 ms after the last motion
+  const gesture = [
+    ...Array.from({ length: 8 }, (_, i) => ({ dx: 1, dy: 0, t: i * 8 })),
+    { dx: 0, dy: 0, t: 64 },
+    { dx: 0, dy: 0, t: 72 }
+  ]
+
+  test("the fling speed is the fingers' speed at their last motion, not diluted by the wait for the lift", () => {
+    const v = flingVelocity(gesture, 86)
+    // 1 mm per 8 ms over the last window of motion
+    expect(v.x).toBeCloseTo(1 / 8, 2)
+    expect(v.y).toBe(0)
+  })
+
+  test('timed to the lift (as before), the same gesture measured about a third slower', () => {
+    // documents the brake: the motion of the last 60 ms before the lift, over the whole 60 ms
+    const recent = gesture.filter((s) => 86 - s.t <= 60)
+    const old = recent.slice(1).reduce((a, s) => a + s.dx, 0) / (86 - recent[0].t)
+    expect(old).toBeLessThan(flingVelocity(gesture, 86).x * 0.75)
+  })
+
+  test('fingers that rested before lifting give no fling', () => {
+    expect(flingVelocity(gesture, 56 + 61)).toEqual({ x: 0, y: 0 })
+  })
+
+  test('a single moving frame is not enough to measure', () => {
+    expect(flingVelocity([{ dx: 2, dy: 0, t: 0 }], 4)).toEqual({ x: 0, y: 0 })
+  })
+
+  test('a lift through FreeScroll flings at the moving speed', () => {
+    const { fs, flings } = rig(-10)
+    for (const s of gesture) {
+      fs.touch({ dx: s.dx, dy: s.dy, fingers: 2, t: s.t })
+      fs.wheel(-10, 0, false, s.t + 1)
+    }
+    fs.touch({ dx: 0, dy: 0, fingers: 0, t: 86 })
+    expect(flings[0][0]).toBeCloseTo(10 / 8, 2) // -gain * mm per ms
+  })
+
+  test('the fling covers the trail not yet shown, so nothing jumps', () => {
+    const tau = 320
+    const v = { x: 1.2, y: -0.4 }
+    const rest = { dx: 30, dy: -12 }
+    const f = foldIntoFling(v, rest, tau)
+    expect(f.pan).toEqual({ dx: 0, dy: 0 })
+    // a coast travels v * tau: the folded one travels the fling's own distance plus the trail
+    expect(f.vx * tau).toBeCloseTo(v.x * tau + rest.dx, 6)
+    expect(f.vy * tau).toBeCloseTo(v.y * tau + rest.dy, 6)
+  })
+
+  test('with no glide the trail is panned at once', () => {
+    expect(foldIntoFling({ x: 1, y: 0 }, { dx: 5, dy: 0 }, 0)).toEqual({
+      vx: 1,
+      vy: 0,
+      pan: { dx: 5, dy: 0 }
+    })
+  })
+
+  test('takeRemaining hands over what was not shown, and shows none of it', () => {
+    const r = new PanResampler()
+    r.minDelay = 20
+    for (let t = 0; t <= 80; t += 8) r.push(t, 10, 0, t)
+    const shown = r.take(80).dx // the display trails by about 20 ms
+    const rest = r.takeRemaining()
+    expect(shown + rest.dx).toBeCloseTo(110, 6)
+    expect(rest.dx).toBeGreaterThan(0)
+    expect(r.take(200)).toEqual({ dx: 0, dy: 0, done: true })
   })
 })
