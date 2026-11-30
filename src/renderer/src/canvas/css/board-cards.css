@@ -348,8 +348,12 @@
   text-overflow: ellipsis;
   color: var(--fg-dim);
 }
-/* zoomed far out the words would be a few pixels high: the pictures alone (kept in place, nothing moves) */
-.cv.lod .cv-under {
+/* zoomed out until the words are a few pixels high (WORDS_K): the pictures alone (kept in place, nothing moves).
+   Shown, they were specks that shimmered as the board moved. A card with no picture keeps its icon. */
+.cv.words-off .cv-under,
+.cv.words-off .cv-snap-ph h3,
+.cv.words-off .cv-snap-ph small,
+.cv.words-off .cv-blank span:last-child {
   visibility: hidden;
 }
 

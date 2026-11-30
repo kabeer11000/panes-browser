@@ -201,6 +201,7 @@ export function Canvas({
   const [naming, setNaming] = useState(0)
   const spaceHeld = useRef(false)
   const [lod, setLod] = useState(false)
+  const [wordsOff, setWordsOff] = useState(false)
   // the small copies the cards show zoomed far out, made ahead while nothing else is going on: crossing that zoom
   // then only changes how sharp the pictures are (Pic.tsx)
   useEffect(() => warmPics(Object.values(thumbs)), [thumbs])
@@ -369,7 +370,9 @@ export function Canvas({
     setStState,
     setZoomPct,
     setLod,
-    moveRef
+    setWordsOff,
+    moveRef,
+    prepareRef
   })
 
   // ---- state edits ----
@@ -1004,6 +1007,7 @@ export function Canvas({
           (swap ? ' swap' : '') +
           (reduced ? ' reduced' : '') +
           (lod ? ' lod' : '') +
+          (wordsOff ? ' words-off' : '') +
           (tool === 'hand' ? ' hand' : '') +
           (tool === 'text' ? ' tool-text' : tool !== 'select' && tool !== 'hand' ? ' draw' : '') +
           (dim ? ' dim' : '') +

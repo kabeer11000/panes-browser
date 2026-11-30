@@ -18,7 +18,15 @@ import { isMirror } from '@shared/share/doc'
 import { fullPic } from './pics'
 import { setBoardLod } from './boardLod'
 import { sharpWidth } from '@shared/sharpPicture'
-import { type Phase, MARGIN, VIS_MOVING_MS, LOD_K, SAVE_MS, SAVE_SHARED_MS } from './boardShared'
+import {
+  type Phase,
+  MARGIN,
+  VIS_MOVING_MS,
+  LOD_K,
+  WORDS_K,
+  SAVE_MS,
+  SAVE_SHARED_MS
+} from './boardShared'
 
 /** Visibility: only cards near the screen are mounted. */
 export function useBoardVisibility({
@@ -40,7 +48,9 @@ export function useBoardVisibility({
   setStState,
   setZoomPct,
   setLod,
-  moveRef
+  setWordsOff,
+  moveRef,
+  prepareRef
 }: {
   stRef: RefObject<CanvasState | null>
   size: () => { w: number; h: number }
@@ -60,6 +70,8 @@ export function useBoardVisibility({
   setStState: Dispatch<SetStateAction<CanvasState | null>>
   setZoomPct: Dispatch<SetStateAction<number>>
   setLod: Dispatch<SetStateAction<boolean>>
+  /** The board too far out to read its cards' words (WORDS_K). */
+  setWordsOff: Dispatch<SetStateAction<boolean>>
   moveRef: RefObject<(v: Viewport) => void>
 }): {
   saveSoon: () => void
@@ -225,9 +237,12 @@ export function useBoardVisibility({
       // every card on the board renders again for it: at low priority, so the next touch or wheel is not held up by it
       // the parts of cards that change with it read it directly (boardLod): no card renders again for it
       setBoardLod(v.k < LOD_K)
-      startTransition(() => setLod(v.k < LOD_K))
+      startTransition(() => {
+        setLod(v.k < LOD_K)
+        setWordsOff(v.k < WORDS_K)
+      })
     },
-    [setLod, setZoomPct]
+    [setLod, setWordsOff, setZoomPct]
   )
   useEffect(
     () =>

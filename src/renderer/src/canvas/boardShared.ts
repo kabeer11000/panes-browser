@@ -261,6 +261,13 @@ export const DOCK_MAX = 720
 
 export const LOD_K = 0.22
 
+/**
+ * Below this zoom a card's words (its title beneath, a placeholder's name and address) are under 5 px on screen:
+ * unreadable specks that shimmer as the board moves. They go from here; the pictures stay (LOD_K, further out, swaps
+ * those for small copies). 12.5 px titles at 0.4 are 5 px.
+ */
+export const WORDS_K = 0.4
+
 /** The board's height under the toolbar at the bottom (and its banners): fitting leaves it out, so nothing lands behind them. */
 export const BAR_ROOM = 84
 
