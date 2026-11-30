@@ -14,11 +14,29 @@ export interface KeyLike {
   altKey: boolean
 }
 
-/** The buffer after one key, or null when the key is not typing (a shortcut, an arrow): leave it to the page. */
+/** Enter, kept at the end of the buffer: the field goes with what was typed as soon as it is there. */
+const ENTER = '\n'
+
+/**
+ * The buffer after one key, or null when the key is not typing (a shortcut, an arrow): leave it to the page. Enter
+ * is kept too (typed fast, an address and Enter were all in before the field came, and the Enter was lost): after it
+ * nothing more is typing for the field, the page it opens is on its way. Enter with nothing typed is held from the
+ * page and does nothing.
+ */
 export function typeAheadKey(buf: string, e: KeyLike): string | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null
+  const typing = e.key === 'Enter' || e.key === 'Backspace' || e.key.length === 1
+  if (buf.endsWith(ENTER)) return typing ? buf : null
+  if (e.key === 'Enter') return buf ? buf + ENTER : ''
   if (e.key === 'Backspace') return buf.slice(0, -1)
   return e.key.length === 1 ? buf + e.key : null
+}
+
+/** What was typed ahead, and whether Enter followed it. */
+export function readTypeAhead(buf: string): { text: string; submit: boolean } {
+  return buf.endsWith(ENTER)
+    ? { text: buf.slice(0, -ENTER.length), submit: true }
+    : { text: buf, submit: false }
 }
 
 /**

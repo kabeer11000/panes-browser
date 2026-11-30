@@ -500,6 +500,16 @@ export function Expanded({
       if (!closing.current && s.value >= 1) settle()
     })
   }
+  // Put away mid-close by the next preview (Ctrl+T, an address and Enter typed at once: the new tab's preview comes
+  // while this one still flies back). Its flight is stopped as it goes, which ends the close: that must not close the
+  // preview now in its place. (Declared before the flight's own cleanup, so it is set first.)
+  const gone = useRef(false)
+  useLayoutEffect(() => {
+    gone.current = false // (mounted again: StrictMode's second run)
+    return () => {
+      gone.current = true
+    }
+  }, [])
   useLayoutEffect(() => {
     // a preview opening: whatever the last one left on the board (its close) is gone
     root.current?.closest('.cv')?.removeAttribute('data-closing')
@@ -576,7 +586,7 @@ export function Expanded({
     coverCard(m.id, false)
     let done = false
     finishClose.current = () => {
-      if (done || !closing.current) return
+      if (done || !closing.current || gone.current) return
       done = true
       prog.current?.stop()
       onClose()

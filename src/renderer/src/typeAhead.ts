@@ -1,4 +1,10 @@
-import { TYPE_AHEAD_MS, typeAheadKey, typeAheadSince, type KeyLike } from '@shared/typeAhead'
+import {
+  TYPE_AHEAD_MS,
+  readTypeAhead,
+  typeAheadKey,
+  typeAheadSince,
+  type KeyLike
+} from '@shared/typeAhead'
 
 /** Keys typed since Ctrl+T while no field had the keyboard; null when not waiting for one. */
 let buf: string | null = null
@@ -19,14 +25,14 @@ export function startTypeAhead(since = Date.now()): void {
   until = performance.now() + TYPE_AHEAD_MS
 }
 
-/** The field that was waited for is here: what was typed meanwhile, once. */
-export function takeTypeAhead(): string {
+/** The field that was waited for is here: what was typed meanwhile, and whether Enter followed it, once. */
+export function takeTypeAhead(): { text: string; submit: boolean } {
   const s = buf ?? ''
   buf = null
-  return s
+  return readTypeAhead(s)
 }
 
-const isField = (a: Element | null): boolean =>
+const isField = (a: Element | null): a is HTMLElement =>
   a instanceof HTMLElement && a.matches('input, textarea, [contenteditable="true"]')
 
 /**
@@ -34,9 +40,13 @@ const isField = (a: Element | null): boolean =>
  * field if it is here already, else kept for it like any other key typed ahead.
  */
 export function pageKey(key: string): void {
-  if (isField(document.activeElement)) {
+  const field = document.activeElement
+  if (isField(field)) {
+    // Enter as the field's own key handler sees it (it opens what was typed)
+    if (key === 'Enter')
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
     // as typing would (the field's own input event follows, so React sees it)
-    if (key === 'Backspace') document.execCommand('delete')
+    else if (key === 'Backspace') document.execCommand('delete')
     else document.execCommand('insertText', false, key)
     return
   }

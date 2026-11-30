@@ -228,6 +228,8 @@ export function SearchPalette({
   // once per popover: React may run the mount effect again later (StrictMode, a Suspense boundary showing again), and
   // a second run would select away, or overwrite, what has been typed by then
   const mounted = useRef(false)
+  /** Enter was typed ahead with the text: it goes once the field has it (see below). */
+  const goAhead = useRef(false)
 
   // a layout effect: autoFocus gives the input the keyboard at commit, and a key landing before a passive effect
   // would be overwritten by the buffer or selected away
@@ -236,7 +238,8 @@ export function SearchPalette({
     mounted.current = true
     const input = inputRef.current
     // what was typed straight after Ctrl+T, before this was here, is the start of the search
-    const ahead = takeTypeAhead()
+    const { text: ahead, submit } = takeTypeAhead()
+    goAhead.current = submit && !!ahead
     // what was typed here before and left (clicked away from) comes back, caret at its end
     const left = !ahead && !initial ? drafts.get(draftKey) : undefined
     const start = ahead || left
@@ -453,6 +456,13 @@ export function SearchPalette({
     else window.api.navigate(target)
     done()
   }
+
+  // Enter typed ahead: what was typed opens as soon as the field holds it, as Enter pressed in it then would
+  useEffect(() => {
+    if (!goAhead.current || !dirty) return
+    goAhead.current = false
+    run(results[current], 'current')
+  })
 
   /** Put text in the field (the input is uncontrolled), leaving the list as it is. */
   const fill = (text: string): void => {
