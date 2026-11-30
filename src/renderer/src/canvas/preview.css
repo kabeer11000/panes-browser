@@ -2,17 +2,15 @@
    Every motion here is driven from one spring in Expanded.tsx (transform, clip-path and opacity only); these rules
    only set the resting look and what must never animate on its own (no CSS transitions fighting the spring). */
 
-/* The board behind blurs for depth rather than going dark. The blur is constant: only the scrim's opacity moves
-   (Expanded draws it from the spring), which composites cheaply instead of re-blurring at each radius. */
+/* The board behind fades back under a plain wash of its own colour as the preview opens. No blur: a backdrop blur
+   over the whole window is worked out again on every frame the scrim's opacity moves (the flight both ways), the
+   costliest thing on screen exactly when the frames matter most, and a soft scrim says "behind" just as well. Only
+   the opacity moves (Expanded draws it from the spring). */
 .cv-expand > .cv-scrim {
   opacity: 0;
-  background: color-mix(in srgb, var(--board, var(--overlay-solid)) 24%, transparent);
-  backdrop-filter: blur(18px) saturate(1.08);
-  will-change: opacity;
-}
-[data-fx='low'] .cv-expand > .cv-scrim {
-  backdrop-filter: none;
   background: color-mix(in srgb, var(--board, var(--overlay-solid)) 70%, transparent);
+  backdrop-filter: none;
+  will-change: opacity;
 }
 /* At rest over the board, the preview is all there is: the board behind it is not drawn (blurred cards and the
    strip used to show round its edges, and the blur cost the GPU every frame a page was open). Its margin is a plain
