@@ -204,6 +204,7 @@ const api: PanesApi = {
     liveShot: (tabId, opts) => ipcRenderer.invoke('canvas:live-shot', tabId, opts?.thumb !== false),
     livePrepare: (tabId) => ipcRenderer.send('canvas:live-prepare', tabId),
     liveNav: (tabId, what) => ipcRenderer.send('canvas:live-nav', tabId, what),
+    focusPane: (tabId) => ipcRenderer.send('canvas:focus-pane', tabId),
     preview: (open, tab) => ipcRenderer.send('canvas:preview', open, tab),
     onPreviewKey: (cb) => subscribe<[PreviewKey]>('canvas:preview-key', cb),
     onPreviewFocus: (cb) => subscribe<[number]>('canvas:preview-focus', cb),

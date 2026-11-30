@@ -149,3 +149,28 @@ export function keptBoardRow(
   const isNew = (id: number): boolean => (byId.get(id)?.openedAt ?? 0) > newest
   return seated(row, recentOthers(tabs, -1, onBoard, RECENT_ON_BOARD), isNew, RECENT_ON_BOARD)
 }
+
+/**
+ * The preview's strip as drawn: a split's tabs (`pair`, its panes in order) as one group where the first of them is
+ * in the row, the rest of the row as it is. Fewer than two of the split's tabs in the row: no group (one tab alone is
+ * just a tab).
+ */
+export function stripItems<T extends { id: number }>(
+  row: readonly T[],
+  pair: readonly number[]
+): Array<T | T[]> {
+  const members = pair
+    .map((id) => row.find((r) => r.id === id))
+    .filter((r): r is T => r !== undefined)
+  if (members.length < 2) return [...row]
+  const out: Array<T | T[]> = []
+  let placed = false
+  for (const r of row) {
+    if (!pair.includes(r.id)) out.push(r)
+    else if (!placed) {
+      out.push(members)
+      placed = true
+    }
+  }
+  return out
+}

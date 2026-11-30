@@ -144,6 +144,18 @@ export abstract class TabsLayout extends TabsNavigation {
     this.activate(id)
   }
 
+  /**
+   * The preview's strip picked a pane of the split on screen: the keyboard goes to that pane's page, as a click in it
+   * would (focusPane follows from its focus). Nothing else changes: no new preview, no reload of the split.
+   */
+  focusPreviewPane(id: number): void {
+    if (!this.canvasMode || !(id === this.liveId || this.companions.has(id))) return
+    const t = this.tabs.get(id)
+    const wc = t ? liveContents(t) : null
+    if (wc && !wc.isDestroyed()) wc.focus()
+    this.focusPane(id)
+  }
+
   /** A click inside a split pane moves focus (and the address bar) to that pane's tab. */
   protected focusPane(id: number): void {
     // a pane of the canvas preview (its page or a split's other page): page actions go to the one being used

@@ -4,7 +4,7 @@ import { TabStream } from '@renderer/components/TabStream'
 import { tabFrameSize } from '@shared/capture'
 import { flushSync } from 'react-dom'
 import type { PageMenuPick, Rect } from '@shared/types'
-import { pageCaps, zoomPercent } from '@shared/ai/previewBar'
+import { pageCaps, stripItems, zoomPercent } from '@shared/ai/previewBar'
 import type { CardModel } from './model'
 import { displayHost } from '@shared/url'
 import { READER } from './model'
@@ -270,7 +270,9 @@ export function Expanded({
 
   // ---- the recent tabs' highlight: under this card's tab, gliding there from the tab it replaced ----
   const strip = useRef<HTMLDivElement>(null)
-  const rowKey = recent?.map((r) => r.id).join(',') ?? ''
+  // the row's tabs, and the split's panes (the pill covers the joined pill while the split is open here)
+  const rowKey =
+    (recent?.map((r) => r.id).join(',') ?? '') + '|' + (split?.map((p) => p.tab).join(',') ?? '')
   const pillPlaced = useRef(false)
   useLayoutEffect(() => {
     const row = strip.current
@@ -278,7 +280,9 @@ export function Expanded({
     if (!row || !pill) return
     const at = (id: number | undefined): HTMLElement | null =>
       id === undefined ? null : row.querySelector<HTMLElement>(`[data-rid="${id}"]`)
-    const b = at(m.id)
+    // in the open split, under the whole joined pill (both its panes are on screen)
+    const pair = row.querySelector<HTMLElement>('.cv-recent-pair.open')
+    const b = pair && pair.querySelector(`[data-rid="${m.id}"]`) ? pair : at(m.id)
     if (!b) return
     pill.style.width = `${b.offsetWidth}px`
     const to = b.offsetLeft
@@ -830,6 +834,30 @@ export function Expanded({
       ? split
       : null
   const splitKey = panes ? panes.map((p) => p.tab).join(',') : ''
+  // the recent strip: a tab of the split open here only moves the keyboard to its pane (the preview is not rebuilt,
+  // nothing reloads); any other tab opens in the preview
+  const pickRecent = (id: number): void => {
+    if (panes?.some((p) => p.tab === id)) window.api.canvas.focusPane(id)
+    else onSwitch?.(id)
+  }
+  const stripTab = (r: CardModel): React.JSX.Element => {
+    const inOpenPair = !!panes && splitIds.includes(r.id)
+    const here = inOpenPair || r.id === m.id
+    return (
+      <StripTab
+        key={r.id}
+        m={r}
+        // in the open split, the pane with the keyboard (as its ring); elsewhere, this card's tab
+        on={inOpenPair ? r.id === focusTab : r.id === m.id}
+        peek={peeks?.get(r.id)}
+        // the page stays on screen until the next one is ready to take its place
+        onPick={pickRecent}
+        onHover={setPointed}
+        // dragged onto the page: beside it, as a tab dragged onto a page in the tab view
+        onDragStart={here ? undefined : (e) => startDrag(e, r.id, 'tab')}
+      />
+    )
+  }
   // the live page follows the slot if the window is resized
   useEffect(() => {
     tabRef.current = tab ?? tabRef.current
@@ -1187,19 +1215,16 @@ export function Expanded({
             {recent && recent.length > 1 && onSwitch && (
               <div className="cv-recent" role="tablist" aria-label="Recent tabs" ref={strip}>
                 <i className="cv-recent-pill" aria-hidden="true" />
-                {recent.map((r) => (
-                  <StripTab
-                    key={r.id}
-                    m={r}
-                    on={r.id === m.id}
-                    peek={peeks?.get(r.id)}
-                    // the page stays on screen until the next one is ready to take its place
-                    onPick={onSwitch}
-                    onHover={setPointed}
-                    // dragged onto the page: beside it, as a tab dragged onto a page in the tab view
-                    onDragStart={r.id === m.id ? undefined : (e) => startDrag(e, r.id, 'tab')}
-                  />
-                ))}
+                {stripItems(recent, splitIds).map((item) =>
+                  Array.isArray(item) ? (
+                    // the split: one joined pill (as the tab view's strip joins a split's tabs)
+                    <span key="pair" className={'cv-recent-pair' + (panes ? ' open' : '')}>
+                      {item.map(stripTab)}
+                    </span>
+                  ) : (
+                    stripTab(item)
+                  )
+                )}
               </div>
             )}
             {onOpenTab && (

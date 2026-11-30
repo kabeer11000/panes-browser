@@ -589,6 +589,9 @@ export function registerCanvas(d: {
     )
       d.tabs.navTab(id, what)
   })
+  ipcMain.on('canvas:focus-pane', (e, id: unknown) => {
+    if (mine(e) && typeof id === 'number') d.tabs.focusPreviewPane(id)
+  })
   ipcMain.on('canvas:live-aside', (e, on: unknown) => {
     if (mine(e)) d.tabs.setLiveAside(on === true)
   })

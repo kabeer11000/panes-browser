@@ -337,6 +337,8 @@ export interface PanesApi {
     livePrepare(tabId: number): void
     /** Back, forward or reload in the live page of the preview. */
     liveNav(tabId: number, what: 'back' | 'forward' | 'reload' | 'stop'): void
+    /** Move the keyboard to a pane of the split open in the preview (its ring and header follow). */
+    focusPane(tabId: number): void
     /** The preview opened, moved to another card (its tab, if any) or closed: page shortcuts follow it. */
     preview(open: boolean, tab: number | null): void
     /** A page shortcut meant for the open preview (pressed in its live page, or anywhere while it is open). */

@@ -8,8 +8,29 @@ import {
   restRect,
   sameRect,
   seated,
+  stripItems,
   zoomPercent
 } from './previewBar'
+
+describe('stripItems', () => {
+  const r = (...ids: number[]): Array<{ id: number }> => ids.map((id) => ({ id }))
+  test('a split in the row is one group where its first tab was, its panes in order', () => {
+    expect(stripItems(r(5, 2, 7, 1), [1, 2])).toEqual([
+      { id: 5 },
+      [{ id: 1 }, { id: 2 }],
+      { id: 7 }
+    ])
+  })
+  test('one tab of the split alone is just a tab', () => {
+    expect(stripItems(r(5, 2, 7), [1, 2])).toEqual(r(5, 2, 7))
+  })
+  test('no split: the row as it is', () => {
+    expect(stripItems(r(3, 4), [])).toEqual(r(3, 4))
+  })
+  test('three panes, all in the row', () => {
+    expect(stripItems(r(9, 3, 1, 2), [1, 2, 3])).toEqual([{ id: 9 }, r(1, 2, 3)])
+  })
+})
 
 describe('pageCaps', () => {
   test('a web page gets everything', () => {
