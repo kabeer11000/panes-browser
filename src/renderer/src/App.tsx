@@ -39,6 +39,7 @@ import { getSlide, getSlideY, slideTo, slideYTo } from './slide'
 import { useScheme } from './useScheme'
 import { useSwipe } from './hooks/useSwipe'
 import { useTabDrag, type ClickMods } from './hooks/useTabDrag'
+import { useStableCallback } from './hooks/useStableCallback'
 import { useTabHover } from './hooks/useTabHover'
 import { useTabSlide } from './hooks/useTabSlide'
 import { useTabs } from './hooks/useTabs'
@@ -918,6 +919,14 @@ function App(): React.JSX.Element {
       ? applyDrop(tiledLayout, drag.id, drag.target.tabId, drag.target.edge)
       : undefined
 
+  // The sidebar is memoised (it draws every tab): what it is handed keeps its identity, so a drag over the panes, a
+  // popover or any other change of App leaves it alone.
+  const onSidebarTabDown = useStableCallback((e: React.PointerEvent, id: number) =>
+    startDrag(e, id, 'tab')
+  )
+  const onSidebarSearch = useStableCallback(() => void openOverlay('search'))
+  const onSidebarPassword = useStableCallback(answerPassword)
+  const onSidebarGrid = useStableCallback(toggleGrid)
   const swipe = useSwipe(
     (dir) => window.api.activateTab(stepTab(tabs, activeId, dir)),
     // a swipe up on the address bar opens the panes view (the card stack), not the grid
@@ -928,6 +937,8 @@ function App(): React.JSX.Element {
       void openOverlay('stack')
     }
   )
+
+  const onSidebarWheel = useStableCallback(swipe)
 
   return (
     <div
@@ -969,23 +980,23 @@ function App(): React.JSX.Element {
             }
             dropGroupId={dropGroupId}
             dir={spaceDir}
-            onTabPointerDown={(e, id) => startDrag(e, id, 'tab')}
+            onTabPointerDown={onSidebarTabDown}
             picked={pickedIds}
-            onOpenSearch={() => void openOverlay('search')}
+            onOpenSearch={onSidebarSearch}
             rowH={rowH}
             passwordPrompt={passwordPrompt}
-            onAnswerPassword={answerPassword}
+            onAnswerPassword={onSidebarPassword}
             updateVersion={updateVersion}
             // the welcome tour asks first, on its last step
             defaultPrompt={settings.askDefaultBrowser && settings.onboarded && !isDefault}
             peeking={openedByHover}
             onToggle={toggleSidebar}
-            onTaskView={GRID_VIEW ? toggleGrid : undefined}
+            onTaskView={GRID_VIEW ? onSidebarGrid : undefined}
             onChat={settings.ai.enabled ? toggleChat : undefined}
             chatOpen={chatOpen}
             onCanvas={toggleCanvas}
             canvasOpen={false}
-            onWheel={swipe}
+            onWheel={onSidebarWheel}
           />
         )}
       </aside>

@@ -50,6 +50,7 @@ time,
     background-color var(--dur-fast),
     color var(--dur-fast),
     opacity var(--dur-fast),
+    visibility var(--dur-fast),
     scale var(--dur) var(--ease-snappy);
 }
 .icon-btn {
@@ -64,7 +65,7 @@ time,
 .pane-btn:active,
 .space-chip:active {
   scale: var(--press);
-  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), 0.08s;
+  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), 0.08s;
 }
 .icon-btn.pin,
 .icon-btn.active {

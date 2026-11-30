@@ -1,5 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type WheelEvent
+} from 'react'
 import { leaves, type LayoutNode } from '@shared/layout'
 import type { TabGroup } from '@shared/tabgroups'
 import type { LoginEdits, PasswordPrompt, Settings, Space, TabInfo, TabsState } from '@shared/types'
@@ -71,7 +79,11 @@ interface Props {
   onWheel: (e: WheelEvent) => void
 }
 
-export function Sidebar({
+/**
+ * Memoised: it draws every tab, and App re-renders for many things that do not concern it (a drag over the panes,
+ * popovers). App hands it stable handlers (useStableCallback) so the memo holds.
+ */
+export const Sidebar = memo(function Sidebar({
   tabs,
   tabGroups,
   tor,
@@ -409,4 +421,4 @@ export function Sidebar({
       </div>
     </div>
   )
-}
+})

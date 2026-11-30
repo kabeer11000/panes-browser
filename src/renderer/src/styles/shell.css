@@ -436,10 +436,18 @@ button {
   border-radius: var(--r-4);
   color: var(--fg-dim);
   overflow: hidden;
+  /* Rows scrolled out of the list are not painted. Every painted row adds pieces the compositor sorts on every
+     frame anything moves (a drag, a slide): with 100 tabs that was 14 ms a frame of a 16.7 ms budget. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto calc(38px * var(--d));
   transition:
     background var(--dur-fast),
     color var(--dur-fast),
     translate var(--dur) var(--ease);
+}
+/* each clipped icon is a piece of its own for the compositor; the icons stay inside their boxes anyway */
+.tab-row svg {
+  overflow: visible;
 }
 .tab-row:hover {
   background: var(--surface);
@@ -539,9 +547,12 @@ button {
   font-weight: 500;
   opacity: 0.7;
 }
-.tab-row.unloaded .favicon,
-.tab-row.unloaded .tab-title {
+/* the title dims by its colour, not opacity: opacity makes it a separate piece for the compositor (one per row) */
+.tab-row.unloaded .favicon {
   opacity: 0.55;
+}
+.tab-row.unloaded .tab-title {
+  color: color-mix(in srgb, currentColor 55%, transparent);
 }
 .tab-close {
   width: 22px;
@@ -558,6 +569,7 @@ button {
 .tab-row:hover .tab-close,
 .tab-close.visible {
   opacity: 1;
+  visibility: visible;
 }
 .tab-close:hover {
   background: var(--surface-active);
@@ -802,6 +814,13 @@ button {
 .tab-action.split-on,
 .tab-audio {
   opacity: 1;
+  visibility: visible;
+}
+/* Out of paint while hidden, not only see-through: a transparent button is still a piece the compositor sorts on
+   every frame (two per row). The visibility transition (redesign.css) keeps the fade out. */
+.tab-close,
+.tab-action {
+  visibility: hidden;
 }
 .tab-audio.muted {
   color: var(--fg-dim);
