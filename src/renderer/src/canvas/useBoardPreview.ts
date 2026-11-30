@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,8 @@ import {
 } from '@shared/ai/canvas'
 import type { PlayingTab, TabInfo } from '@shared/types'
 import { keptBoardRow, mruRow, RECENT_ON_BOARD } from '@shared/ai/previewBar'
+import { landAfterClose } from '@shared/closeNext'
+import { leaves, type LayoutNode } from '@shared/layout'
 import type { CardModel } from './model'
 import { type ExpandSource } from './Expanded'
 import type { Grouped } from '@shared/attention'
@@ -42,7 +45,8 @@ export function useBoardPreview({
   setExpanded,
   byId,
   byIdRef,
-  modelForRef
+  modelForRef,
+  layout
 }: {
   tabs: TabInfo[]
   st: CanvasState | null
@@ -65,8 +69,10 @@ export function useBoardPreview({
   byId: Map<number, TabInfo>
   byIdRef: RefObject<Map<number, TabInfo>>
   modelForRef: RefObject<(card: { id: number }) => CardModel | null>
+  layout: LayoutNode | null
 }): {
   switchPreview: (next: number, live?: boolean) => void
+  closeTarget: (id: number) => number | null
   stepExpanded: (dir: -1 | 1) => void
   previewRow: number[]
   boardRow: number[]
@@ -165,14 +171,39 @@ export function useBoardPreview({
   const previewTabSeen = useRef<number | null>(null)
   const previewTab = expanded && !isVirtual(expanded.id) ? expanded.id : null
   const previewTabGone = previewTab !== null && !byId.has(previewTab)
+  // what the rule needs of the open tab, kept from while it was open: once it is closed its tab info is gone
+  const splitNow = layout ? leaves(layout) : []
+  const known = useRef<{ id: number; opener?: number; split: number[] } | null>(null)
+  const openerNow = previewTab === null ? undefined : byId.get(previewTab)?.opener
+  const splitKey = splitNow.join(',')
+  useLayoutEffect(() => {
+    if (previewTab !== null && !previewTabGone)
+      known.current = {
+        id: previewTab,
+        opener: openerNow,
+        split: splitKey ? splitKey.split(',').map(Number) : []
+      }
+  }, [previewTab, previewTabGone, openerNow, splitKey])
+  /**
+   * Where the preview goes when its tab closes (shared/closeNext): the other pane of its split, the tab it was opened
+   * from, else the tab used just before it (the strip's second). Only a tab with a card on the board.
+   */
+  const closeTarget = (id: number): number | null => {
+    const was = known.current?.id === id ? known.current : null
+    return landAfterClose(id, {
+      recent: strip,
+      opener: was ? was.opener : byIdRef.current.get(id)?.opener,
+      split: was ? was.split : splitNow,
+      can: (x) => byIdRef.current.has(x) && !!stRef.current?.cards.some((c) => c.id === x)
+    })
+  }
   useEffect(() => {
     if (previewTab === null) return void (previewTabSeen.current = null)
     if (!previewTabGone) return void (previewTabSeen.current = previewTab)
     const back = (): void => {
       if (expandedNow.current !== previewTab) return
-      const before = strip.find((id) => id !== previewTab && byIdRef.current.has(id))
-      if (before !== undefined && stRef.current?.cards.some((c) => c.id === before))
-        switchPreview(before, true)
+      const to = closeTarget(previewTab)
+      if (to !== null) switchPreview(to, true)
       else setExpanded(null)
     }
     const t = window.setTimeout(back, previewTabSeen.current === previewTab ? 0 : 1500)
@@ -186,5 +217,5 @@ export function useBoardPreview({
     const next = list[list.indexOf(cur) + dir]
     if (next !== undefined) switchPreview(next)
   }
-  return { switchPreview, stepExpanded, previewRow, boardRow }
+  return { switchPreview, closeTarget, stepExpanded, previewRow, boardRow }
 }

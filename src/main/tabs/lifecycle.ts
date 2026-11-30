@@ -15,7 +15,9 @@ import { applyIdentity } from '../identity'
 import { wantsChromeIdentity } from '@shared/identity'
 import { pickPreloads } from '@shared/memory'
 import { join } from 'path'
-import { removeTab, remapLayout } from '@shared/layout'
+import { leaves, removeTab, remapLayout } from '@shared/layout'
+import { landAfterClose } from '@shared/closeNext'
+import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
 import { resolveInput } from '@shared/url'
 import {
@@ -570,6 +572,8 @@ export abstract class TabsLifecycle extends TabsBase {
       if (this.closedTabs.length > CLOSED_MAX) this.closedTabs.shift()
     }
 
+    // the split it was a pane of, as it was on screen (see landAfterClose)
+    const split = this.layout ? leaves(this.layout) : []
     if (this.layout) this.setLayout(removeTab(this.layout, id))
     const ids = this.own()
     const idx = ids.indexOf(id)
@@ -588,7 +592,21 @@ export abstract class TabsLifecycle extends TabsBase {
 
     if (this.activeId !== id) return this.refresh()
     this.activeId = null
-    const next = ids[idx + 1] ?? ids[idx - 1]
+    // the other pane of its split, the tab it was opened from (not left since), else the tab used just before it;
+    // the one beside it only when none is known (shared/closeNext, the same rule as the board's preview)
+    const others = ids.flatMap((o) => {
+      const t = o === id ? undefined : this.tabs.get(o)
+      return t ? [{ id: o, usedAt: t.usedAt, openedAt: t.openedAt }] : []
+    })
+    const next =
+      landAfterClose(id, {
+        recent: recentOthers(others, id, () => true, Infinity),
+        opener: tab.opener,
+        split,
+        can: (o) => this.tabs.has(o) && ids.includes(o)
+      }) ??
+      ids[idx + 1] ??
+      ids[idx - 1]
     if (next !== undefined) this.activate(next)
     else this.create() // never leave the window tab-less
   }

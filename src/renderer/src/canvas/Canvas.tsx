@@ -874,7 +874,7 @@ export function Canvas({
   late.drawGuides = drawGuides
   late.snapMove = snapMove
   // ---- the preview: its neighbours in the same section, and opening it beside the page on screen ----
-  const { switchPreview, stepExpanded, previewRow, boardRow } = useBoardPreview({
+  const { switchPreview, closeTarget, stepExpanded, previewRow, boardRow } = useBoardPreview({
     tabs,
     st,
     boardSeats,
@@ -893,7 +893,8 @@ export function Canvas({
     setExpanded,
     byId,
     byIdRef,
-    modelForRef
+    modelForRef,
+    layout
   })
   late.switchPreview = switchPreview
 
@@ -1362,11 +1363,11 @@ export function Canvas({
               // (taken off as this preview goes, see Expanded) it does nothing
             }}
             onBack={() => {
-              // Ctrl+W on the preview's page: the preview stays, on the tab used just before it here (the strip's
-              // next, newest first), as going back does; the page it was opened from when there is none
+              // Ctrl+W on the preview's page: the preview stays, where closing lands (closeTarget: the other pane,
+              // the tab it was opened from, the tab used just before it); a card with an arrow into it from another
+              // page when there is none
               const s0 = stRef.current
-              const before = strip.find((id) => id !== expanded.id && byId.has(id))
-              const to = before ?? (s0 ? openerOf(s0, expanded.id) : null)
+              const to = closeTarget(expanded.id) ?? (s0 ? openerOf(s0, expanded.id) : null)
               if (to === null || to === undefined) return false
               switchPreview(to, true)
               return true
