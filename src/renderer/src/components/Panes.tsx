@@ -177,9 +177,9 @@ export function Panes({
       ;(reportRef.current ?? window.api.setContentBounds)(rects)
     }
     const tick = (): void => {
-      // held (see `paused`): read nothing after the first report (whoever waits for the panes' places gets one), and
-      // settle for the full time once let go
-      if (pausedRef.current?.() && last !== '') end = performance.now() + SETTLE_MS
+      // held (see `paused`): read nothing once a report with the panes in it went out (whoever waits for their places
+      // gets one; the first frames may have no pane drawn yet), and settle for the full time once let go
+      if (pausedRef.current?.() && last !== '' && last !== '{}') end = performance.now() + SETTLE_MS
       else report()
       if (performance.now() < end) raf = requestAnimationFrame(tick)
     }
