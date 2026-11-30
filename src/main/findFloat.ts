@@ -3,6 +3,7 @@ import { type BrowserWindow, ipcMain, WebContentsView } from 'electron'
 import { join } from 'path'
 import type { Rect } from '@shared/types'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 
 /** The bar's card and the room around it for its shadow (find.css #root padding). */
 const WIDTH = 380
@@ -54,6 +55,7 @@ export class FindFloat {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && devUrl) void view.webContents.loadURL(`${devUrl}/find.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/find.html'))
+    reviveOnCrash(view.webContents)
     view.webContents.on('before-input-event', (e, input) => {
       // Ctrl+F again: select what is typed (the page's own handler never sees it while the bar has the keyboard)
       if (

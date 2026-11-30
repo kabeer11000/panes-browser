@@ -11,6 +11,7 @@ import {
 import { join } from 'path'
 import type { DockMode, DockOverlayState, DownloadAction } from '@shared/types'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 import type { DownloadManager } from './downloads'
 
 // The bin's view is only as big as the bin and a little room round it, and stops short of the window's right edge, so the
@@ -98,6 +99,7 @@ class Dock {
       void view.webContents.loadFile(join(__dirname, '../renderer/dock.html'), {
         hash: hash.slice(1)
       })
+    reviveOnCrash(view.webContents)
     view.webContents.once('did-finish-load', () => {
       this.loaded.add(view)
       paintView(view.webContents)

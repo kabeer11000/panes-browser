@@ -98,10 +98,12 @@ import { freemem, totalmem } from 'os'
 import { memoryRoomy } from '@shared/memory'
 import { registerOffscreenInput } from './offscreenPage'
 import { countBoot, countIpc, countScreen, countSite, startUsage } from './usage'
+import { startCrashDumps, watchProcesses, watchWindow } from './processLog'
 import { parseShareFacts } from '@shared/ai/canvasMenu'
 
 mark('modules') // every import above has run
 applyPerformance() // Chromium's switches only count before the app is ready
+startCrashDumps() // before ready too, so every process is covered (kept locally, never uploaded)
 countIpc() // before any register* call (usage statistics, only counted when the person said yes)
 
 /** Where links and files handed to Panes go once its window exists; until then they wait in `pending`. */
@@ -193,6 +195,7 @@ function createWindow(): void {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
   })
   if (offscreenTest) parkOffscreen(win)
+  watchWindow(win)
   // The interface page is asked for now, not after everything below has been set up: its own process starts, loads
   // and runs React while this one goes on setting up. Safe because nothing the page sends (IPC) or the window emits
   // (ready-to-show, did-finish-load) is handled before this function returns, by which time every handler exists.
@@ -1445,6 +1448,7 @@ app.on('open-file', (e, path) => {
 if (gotLock)
   app.whenReady().then(() => {
     mark('ready')
+    watchProcesses()
     electronApp.setAppUserModelId('pk.procheck.panes')
     // panes://join links (a shared space's invite page) open Panes; a development build would register the wrong program
     if (app.isPackaged && !app.isDefaultProtocolClient('panes'))

@@ -5,6 +5,7 @@ import type { PasswordPrompt, PopoverState, PromptAnchor } from '@shared/types'
 import { PROMPT_CARD_WIDTH, PROMPT_PAD } from '@shared/anchor'
 import { releaseHelper } from '@shared/memory'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 
 const GAP = 8 // between the address bar and the card (styles.css --pop-gap)
 const DEFAULT_THEME: PromptAnchor['theme'] = { scheme: 'dark', color: '#6e7bff', color2: '#6e7bff' }
@@ -87,6 +88,7 @@ export class PromptPopover {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && devUrl) void view.webContents.loadURL(`${devUrl}/popover.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/popover.html'))
+    reviveOnCrash(view.webContents)
     this.view = view
     return view
   }

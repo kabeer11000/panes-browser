@@ -4,6 +4,7 @@ import { join } from 'path'
 import type { TabCardInfo, TabHoverAnchor } from '@shared/types'
 import { releaseHelper } from '@shared/memory'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 
 const CARD_WIDTH = 264
 // Room around the card for its shadow, so the view never clips it. The side facing the tab has the least, so the
@@ -128,6 +129,7 @@ class TabCard {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && devUrl) void view.webContents.loadURL(`${devUrl}/tabcard.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/tabcard.html'))
+    reviveOnCrash(view.webContents)
     this.view = view
     return view
   }

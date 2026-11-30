@@ -58,6 +58,7 @@ import type {
 } from '@shared/types'
 import { JsonStore } from './store'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 
 /** Where Windows keeps the switch that lets apps use the camera and the microphone. */
 const SETTINGS_URL = {
@@ -857,6 +858,7 @@ export class PermissionManager {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && devUrl) void view.webContents.loadURL(`${devUrl}/permission.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/permission.html'))
+    reviveOnCrash(view.webContents)
     this.view = view
     return view
   }

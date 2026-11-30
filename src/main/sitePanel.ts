@@ -11,6 +11,7 @@ import type { Rect } from '@shared/types'
 import type { SiteSettings } from './sites'
 import { releaseHelper } from '@shared/memory'
 import { paintView } from './chromeTheme'
+import { reviveOnCrash } from './processLog'
 
 const WIDTH = 600
 const PAD = 36 // room around the card for its shadow, so the view never clips it
@@ -140,6 +141,7 @@ export class SitePanel {
     const dev = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && dev) void view.webContents.loadURL(`${dev}/panel.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/panel.html'))
+    reviveOnCrash(view.webContents)
     view.webContents.on('did-finish-load', () => this.markUp())
     view.webContents.on('blur', () => {
       if (this.picking || !this.visible) return
