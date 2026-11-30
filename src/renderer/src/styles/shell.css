@@ -761,19 +761,6 @@ button {
   object-fit: fill;
   pointer-events: none;
 }
-/* A drag reshapes the panes in its preview (a wide pane becomes a narrow one, a short one tall): the page at its own
-   size from its top left, cut off where the pane is smaller and with room below where it is bigger. Stretched (fill)
-   it was squashed; covered it was blown up, soft, from a short wide picture. A capture is in device pixels, hence
-   the zoom by the screen's pixel ratio (--dpr, pixelRatio.ts). */
-.panes.any-drag .pane-frozen {
-  inset: 0 auto auto 0;
-  width: auto;
-  height: auto;
-  max-width: none;
-  max-height: none;
-  object-fit: fill;
-  zoom: calc(1 / var(--dpr, 1));
-}
 /* shown under a page that has not painted yet and has no snapshot: a shimmering skeleton block with the site name, then the page replaces it */
 .pane-wait {
   position: absolute;
