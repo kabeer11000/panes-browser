@@ -488,7 +488,8 @@ export function Toolbar({
         title="Fit everything (Shift+1); zoom with + and - or Ctrl and the wheel"
         onClick={onFit}
       >
-        <span ref={zoomRef}>{zoom}%</span>
+        {/* one text node: useBoardVisibility writes the readout into it while the board moves */}
+        <span ref={zoomRef}>{`${zoom}%`}</span>
       </button>
       <button
         type="button"
