@@ -1,6 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { colorAt, inkOn, type EdgeRun } from '@shared/edgeColor'
 
+/** How long after a change the tab's colour keeps being read again while the rows settle (cf. useGlider). */
+const FOLLOW_MS = 600
+
 /**
  * The colour of the page at the active tab's height, as `--join` on the tab list: the tab (and a split's rows as
  * one block) is painted in it and flows into the page with no rim between (redesign.css, .tabs-join). Main samples
@@ -36,24 +39,46 @@ export function useJoinColor(
       list.style.setProperty('--join', c)
       list.dataset.joinInk = inkOn(c) // the title stays readable on the page's colour, whatever the theme
     }
+    // The rows are still moving when the key changes or the runs arrive: neighbours fold in or out, the sidebar slides
+    // in after the tab layout changed. One look then reads the colour at a height the tab is about to leave, and it
+    // stayed wrong until the next tab switch. So the tab is followed for a while, as the glider follows it.
+    let raf = 0
+    let until = 0
+    const follow = (): void => {
+      paint()
+      raf = performance.now() < until ? requestAnimationFrame(follow) : 0
+    }
+    const settle = (): void => {
+      until = performance.now() + FOLLOW_MS
+      if (!raf) follow()
+    }
     let alive = true
     void window.api.getEdges().then((r) => {
       if (!alive) return
       runs.current = r
-      paint()
+      settle()
     })
     const off = window.api.onEdges((r) => {
       runs.current = r
-      paint()
+      settle()
     })
+    // the list resized (the sidebar opening, the window) or a row finished moving
+    const ro = new ResizeObserver(settle)
+    ro.observe(list)
     list.addEventListener('scroll', paint, { passive: true })
-    window.addEventListener('resize', paint)
-    paint()
+    list.addEventListener('transitionend', settle)
+    list.addEventListener('animationend', settle)
+    window.addEventListener('resize', settle)
+    settle()
     return () => {
       alive = false
+      cancelAnimationFrame(raf)
       off()
+      ro.disconnect()
       list.removeEventListener('scroll', paint)
-      window.removeEventListener('resize', paint)
+      list.removeEventListener('transitionend', settle)
+      list.removeEventListener('animationend', settle)
+      window.removeEventListener('resize', settle)
     }
   }, [listRef, key, enabled])
 }

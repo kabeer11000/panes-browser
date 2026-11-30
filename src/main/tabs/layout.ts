@@ -866,6 +866,8 @@ export abstract class TabsLayout extends TabsNavigation {
 
   private edgeTimer: NodeJS.Timeout | null = null
   private edgeSent: EdgeRun[] = []
+  /** Each sampling's number: one overtaken by a later one (the layout moved on mid-capture) sends nothing. */
+  private edgeGen = 0
 
   /** The left edge of the pages beside the sidebar, sampled soon (a burst of changes is sampled once). */
   edgesSoon(delay = 150): void {
@@ -889,6 +891,7 @@ export abstract class TabsLayout extends TabsNavigation {
    */
   private async sampleEdges(): Promise<void> {
     if (this.win.isDestroyed() || this.canvasMode) return
+    const gen = ++this.edgeGen
     const [w, h] = this.win.getContentSize()
     const shown: Array<{ wc: WebContents; b: Electron.Rectangle }> = []
     const ids = this.visibleIds()
@@ -927,7 +930,9 @@ export abstract class TabsLayout extends TabsNavigation {
         // the page went away mid-capture: the next change samples again
       }
     }
-    if (runs.length === 0) return
+    // a later sampling started while this one captured (the sidebar sliding in after a change of tab layout, rows
+    // still moving): its geometry is the current one, so these runs, placed by bounds since left, are dropped
+    if (gen !== this.edgeGen || runs.length === 0) return
     runs.sort((a, b) => a.y0 - b.y0)
     if (sameRuns(runs, this.edgeSent)) return
     this.edgeSent = runs
