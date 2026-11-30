@@ -80,7 +80,8 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
 
   // notes and items cut here are dimmed only on this space's board (their ids are per board)
   useEffect(() => {
-    d.root.current?.setAttribute('data-board', String(d.spaceId))
+    // not data-board: boot.js sets that on <html> (opened on the board), which matched every board for space 1
+    d.root.current?.setAttribute('data-board-space', String(d.spaceId))
   }, [d.root, d.spaceId])
 
   // tab copies arrive as cards a moment after they are made: each is put at its place when its card shows up, and

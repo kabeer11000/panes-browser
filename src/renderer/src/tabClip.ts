@@ -18,7 +18,7 @@ import type { TabInfo } from '@shared/types'
 /**
  * The one held cut or copy of tabs, shared by the sidebar and the board (they live in the same window). What is cut
  * shows dimmed wherever it is drawn: sidebar rows (`data-tab-id`), board cards (`data-cid`) and notes (`data-nid`, on
- * the board of the space it was cut in, which the board marks with `data-board`).
+ * the board of the space it was cut in, which the board marks with `data-board-space`).
  */
 let clip: Clip | null = null
 const subs = new Set<() => void>()
@@ -47,7 +47,7 @@ function paintCut(): void {
     document.head.append(el)
   }
   const c = clip?.mode === 'cut' ? clip : null
-  const on = (attr: string): string => `[data-board="${c!.space}"] [${attr}]`
+  const on = (attr: string): string => `[data-board-space="${c!.space}"] [${attr}]`
   const sel = (c?.entries ?? []).flatMap(
     (e) =>
       e.kind === 'tab'
