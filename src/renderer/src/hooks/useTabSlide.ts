@@ -67,44 +67,49 @@ export function useTabSlide(drag: DragState | null, order: number[], group: numb
     }
   }, [target, id, order, group])
 
-  // The dragged tab rides the pointer, kept inside its list, and the list scrolls when it is at an end.
-  const x = drag?.x
-  const y = drag?.y
+  // The dragged tab rides the pointer, kept inside its list, and the list scrolls when it is at an end. It follows
+  // the pointer feed directly (a style write per move), not a render per move.
+  const pointer = drag?.pointer
   const startX = drag?.startX
   const startY = drag?.startY
   useEffect(() => {
-    if (target === null || id === undefined || x === undefined || y === undefined) return
+    if (target === null || id === undefined || !pointer) return
     if (startX === undefined || startY === undefined) return
-    const horizontal = !!document.querySelector('.htab-list')
-    const moving = group.includes(id) ? group : [id]
-    const els = moving
-      .map((m) => document.querySelector<HTMLElement>(`[data-tab-id="${m}"].floating`))
-      .filter((el): el is HTMLElement => !!el)
-    const listEl = listOnScreen()
-    if (els.length === 0 || !listEl) return
-    const list = listEl.getBoundingClientRect()
-    const parent = els[0].offsetParent as HTMLElement | null
-    if (!parent) return
-    const origin = parent.getBoundingClientRect()
-    const first = horizontal ? els[0].offsetLeft : els[0].offsetTop
-    const lastEl = els[els.length - 1]
-    const last = horizontal
-      ? lastEl.offsetLeft + lastEl.offsetWidth
-      : lastEl.offsetTop + lastEl.offsetHeight
-    const lo = (horizontal ? list.left - origin.left : list.top - origin.top) - first
-    const hi = (horizontal ? list.right - origin.left : list.bottom - origin.top) - last
-    const want = horizontal ? x - startX : y - startY
-    const d = Math.min(Math.max(lo, hi), Math.max(Math.min(lo, hi), want))
-    for (const el of els) el.style.translate = horizontal ? `${d}px 0` : `0 ${d}px`
-    // a long list: keep moving it while the pointer rests at an end
-    const pointer = horizontal ? x : y
-    const near = horizontal ? [list.left, list.right] : [list.top, list.bottom]
-    if (pointer < near[0] + EDGE_SCROLL_PX) {
-      if (horizontal) listEl.scrollLeft -= EDGE_SCROLL_STEP
-      else listEl.scrollTop -= EDGE_SCROLL_STEP
-    } else if (pointer > near[1] - EDGE_SCROLL_PX) {
-      if (horizontal) listEl.scrollLeft += EDGE_SCROLL_STEP
-      else listEl.scrollTop += EDGE_SCROLL_STEP
+    const follow = (): void => ride(pointer.x, pointer.y)
+    const ride = (x: number, y: number): void => {
+      const horizontal = !!document.querySelector('.htab-list')
+      const moving = group.includes(id) ? group : [id]
+      const els = moving
+        .map((m) => document.querySelector<HTMLElement>(`[data-tab-id="${m}"].floating`))
+        .filter((el): el is HTMLElement => !!el)
+      const listEl = listOnScreen()
+      if (els.length === 0 || !listEl) return
+      const list = listEl.getBoundingClientRect()
+      const parent = els[0].offsetParent as HTMLElement | null
+      if (!parent) return
+      const origin = parent.getBoundingClientRect()
+      const first = horizontal ? els[0].offsetLeft : els[0].offsetTop
+      const lastEl = els[els.length - 1]
+      const last = horizontal
+        ? lastEl.offsetLeft + lastEl.offsetWidth
+        : lastEl.offsetTop + lastEl.offsetHeight
+      const lo = (horizontal ? list.left - origin.left : list.top - origin.top) - first
+      const hi = (horizontal ? list.right - origin.left : list.bottom - origin.top) - last
+      const want = horizontal ? x - startX : y - startY
+      const d = Math.min(Math.max(lo, hi), Math.max(Math.min(lo, hi), want))
+      for (const el of els) el.style.translate = horizontal ? `${d}px 0` : `0 ${d}px`
+      // a long list: keep moving it while the pointer rests at an end
+      const at = horizontal ? x : y
+      const near = horizontal ? [list.left, list.right] : [list.top, list.bottom]
+      if (at < near[0] + EDGE_SCROLL_PX) {
+        if (horizontal) listEl.scrollLeft -= EDGE_SCROLL_STEP
+        else listEl.scrollTop -= EDGE_SCROLL_STEP
+      } else if (at > near[1] - EDGE_SCROLL_PX) {
+        if (horizontal) listEl.scrollLeft += EDGE_SCROLL_STEP
+        else listEl.scrollTop += EDGE_SCROLL_STEP
+      }
     }
-  }, [x, y, startX, startY, target, id, group])
+    follow()
+    return pointer.subscribe(follow)
+  }, [pointer, startX, startY, target, id, group])
 }

@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
 import { leaves, type LayoutNode } from '@shared/layout'
 import type { TabGroup } from '@shared/tabgroups'
 import type { LoginEdits, PasswordPrompt, Settings, Space, TabInfo, TabsState } from '@shared/types'
-import { TabTitle } from './TabTitle'
+import { TabRow } from './TabRow'
 import { AddressBar } from './AddressBar'
 import { SavePrompt } from './SavePrompt'
 import { SharingBar } from './SharingBar'
@@ -15,22 +15,17 @@ import {
   FeedbackIcon,
   GridIcon,
   MoreIcon,
-  PinIcon,
   ShieldIcon,
   HistoryIcon,
   PlusIcon,
   SettingsIcon,
   SidebarIcon,
-  SpeakerIcon,
   SplitIcon
 } from './icons'
-import { CaptureBadge } from './CaptureBadge'
-import { CallBadge } from './CallBadge'
 import { NavButtons } from './NavButtons'
 import { StatusChips } from './StatusChips'
 import { SpaceSwitcher } from './SpaceSwitcher'
 import { TabGroupHeader } from './TabGroupHeader'
-import { TabFavicon } from './TabFavicon'
 import { WindowControls } from './WindowControls'
 import { useGlider } from '@renderer/hooks/useGlider'
 import { useHostViews } from '@renderer/liveHost'
@@ -76,9 +71,6 @@ interface Props {
   onWheel: (e: WheelEvent) => void
 }
 
-/** How fast a row leaves and the rest close up: a tenth of a second, eased out, with no spring to settle. */
-const CLOSE_MOTION = { duration: 0.1, ease: [0.2, 0, 0, 1] } as const
-
 export function Sidebar({
   tabs,
   tabGroups,
@@ -113,6 +105,15 @@ export function Sidebar({
 }: Props): React.JSX.Element {
   // the tab shown live to a shared space wears a LIVE tag, so it is never forgotten (liveHost.ts)
   const liveTabs = new Set(useHostViews().map((v) => v.tabId))
+  // stable for the memoised rows (TabRow): the latest handler and picked set, read when used
+  const downRef = useRef(onTabPointerDown)
+  const pickedRef = useRef(picked)
+  useEffect(() => {
+    downRef.current = onTabPointerDown
+    pickedRef.current = picked
+  })
+  const onRowDown = useCallback((e: PointerEvent, id: number) => downRef.current(e, id), [])
+  const pickedIds = useCallback(() => [...pickedRef.current], [])
   const group = layout ? leaves(layout) : []
   const [renamingGroup, setRenamingGroup] = useState<number | null>(null)
   useEffect(() => window.api.onRenameGroup(setRenamingGroup), [])
@@ -278,10 +279,9 @@ export function Sidebar({
             const footTop = lone || (pairHasActive && firstDrawn)
             const footBottom = lone || (pairHasActive && lastDrawn)
             const row = (
-              <motion.div
+              <TabRow
                 key={t.id}
-                layout="position"
-                data-tab-id={t.id}
+                tab={t}
                 className={
                   'tab-row' +
                   (t.id === activeId ? ' active' : '') +
@@ -301,84 +301,17 @@ export function Sidebar({
                   (dropIndex === i ? ' drop-before' : '') +
                   (dropIndex === tabs.length && i === tabs.length - 1 ? ' drop-after' : '')
                 }
-                initial={{ opacity: 0, height: 0, scale: 0.96 }}
-                animate={{ opacity: 1, height: rowH, scale: 1 }}
-                // Closing is quick and does not bounce: the rows below slide up into place in about a tenth of a
-                // second, so the next close button is under the pointer again before the next click, however fast
-                // tabs are closed one after another. A spring there was still settling when the click came.
-                exit={{ opacity: 0, height: 0, scale: 0.96, transition: CLOSE_MOTION }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 520,
-                  damping: 38,
-                  mass: 0.7,
-                  layout: CLOSE_MOTION
-                }}
-                style={tg ? ({ ['--gc' as string]: tg.color } as React.CSSProperties) : undefined}
-                onPointerDown={(e) => onTabPointerDown(e, t.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  window.api.tabMenu(t.id, picked.has(t.id) ? [...picked] : undefined)
-                }}
-                onAuxClick={(e) => e.button === 1 && window.api.closeTab(t.id)}
-              >
-                {footTop && <span className="trow-foot t" aria-hidden="true" />}
-                {footBottom && <span className="trow-foot b" aria-hidden="true" />}
-                <TabFavicon tab={t} />
-                <TabTitle tab={t} className="tab-title" />
-                {liveTabs.has(t.id) && (
-                  <span className="tab-live" title="Shown live to your shared space">
-                    Live
-                  </span>
-                )}
-                {inSplit ? (
-                  <button
-                    className="tab-action split-on"
-                    title="Take out of split (tab stays open)"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => window.api.closePane(t.id)}
-                  >
-                    <SplitIcon />
-                  </button>
-                ) : (
-                  t.id !== activeId && (
-                    <button
-                      className="tab-action"
-                      title="Open beside current tab"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => window.api.splitWith(t.id)}
-                    >
-                      <SplitIcon />
-                    </button>
-                  )
-                )}
-                <CallBadge call={t.attention.call} />
-                <CaptureBadge capture={t.capture} />
-                {(t.audible || t.muted) && (
-                  <button
-                    className={'tab-action tab-audio' + (t.muted ? ' muted' : '')}
-                    title={t.muted ? 'Unmute tab' : 'Mute tab'}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => window.api.toggleMute(t.id)}
-                  >
-                    <SpeakerIcon muted={t.muted} />
-                  </button>
-                )}
-                {t.pinned ? (
-                  <span className="tab-pin" title="Pinned tab" aria-label="Pinned tab">
-                    <PinIcon />
-                  </span>
-                ) : (
-                  <button
-                    className="tab-close"
-                    title="Close tab"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => window.api.closeTab(t.id)}
-                  >
-                    <CloseIcon />
-                  </button>
-                )}
-              </motion.div>
+                rowH={rowH}
+                groupColor={tg?.color ?? null}
+                footTop={footTop}
+                footBottom={footBottom}
+                inSplit={inSplit}
+                isActive={t.id === activeId}
+                live={liveTabs.has(t.id)}
+                picked={picked.has(t.id)}
+                onDown={onRowDown}
+                pickedIds={pickedIds}
+              />
             )
             return header ? [header, row] : [row]
           })}

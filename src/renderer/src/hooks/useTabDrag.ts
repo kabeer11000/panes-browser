@@ -3,6 +3,7 @@ import { ROOT_TARGET, type Edge } from '@shared/layout'
 import { groupForSlot } from '@shared/tabgroups'
 import { settleDrag } from './dragSettle'
 import { holdOverlay, releaseOverlay } from '@renderer/overlay'
+import { createPointerFeed, sameFlat, type PointerFeed } from '@shared/dragFeed'
 
 /** Modifier keys held when a tab was clicked. */
 export interface ClickMods {
@@ -32,8 +33,11 @@ export interface DragState {
   startX: number
   startY: number
   source: DragSource
-  x: number
-  y: number
+  /**
+   * Where the pointer is now. Not state: it moves every frame, and the chip and the riding row subscribe to it
+   * (see shared/dragFeed.ts). The rest of this object changes only when the drop would change.
+   */
+  pointer: PointerFeed
   target: DropTarget | null
   /** Where the drop would land. Kept after leaving a pane so the indicator can glide rather than pop. */
   box: Box | null
@@ -285,6 +289,8 @@ export function useTabDrag(
       const sy = e.clientY
       let dragging = false
       let lastBox: Box | null = null
+      const pointer = createPointerFeed(sx, sy)
+      let shown: DragState | null = null
       const count = (): number => {
         return source === 'tab' ? travelling(ctxRef.current(), id).length : 1
       }
@@ -295,19 +301,29 @@ export function useTabDrag(
           dragging = true
           void holdOverlay('drag')
         }
+        pointer.set(ev.clientX, ev.clientY)
         const { target, box } = targetAt(ev.clientX, ev.clientY, id, ctxRef.current())
         if (box) lastBox = box
-        setDrag({
+        const next: DragState = {
           id,
           startX: sx,
           startY: sy,
           source,
-          x: ev.clientX,
-          y: ev.clientY,
+          pointer,
           target,
           box: target?.kind === 'pane' ? box : lastBox,
           count: count()
-        })
+        }
+        // a render only when what a drop would do has changed, not for every move of the pointer
+        if (
+          shown &&
+          sameFlat(shown.target, next.target) &&
+          sameFlat(shown.box, next.box) &&
+          shown.count === next.count
+        )
+          return
+        shown = next
+        setDrag(next)
       }
       const up = (ev: globalThis.PointerEvent): void => {
         window.removeEventListener('pointermove', move)
