@@ -151,3 +151,8 @@ handleKey test passed because of the original line.
 - Regex edits through sed or a python heredoc lose `\b` (it becomes a backspace or a bare `b`), and the file still parses. Make regex edits with the Edit tool, then grep the line back.
 - The dev server does not rebuild preloads reliably on save: after a preload or shared change a page uses, check out/preload/<name>.js has it, or restart `bun run dev`.
 - Python `open(p,'w')` on Windows writes CRLF. Pass `newline=''` or run prettier on every file a script rewrote before committing.
+
+## Infer from the user's own notes before asking (2026-11-30)
+Asked what "Option to chat is not visible" meant although the note sat in the user's tab-view feedback and the code
+showed the chat buttons are hidden while AI is off. The user: "cant you infer that?". Read the item against the code
+and the view it was written in, state the inferred meaning, and only ask when two readings lead to different work.
