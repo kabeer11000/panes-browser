@@ -4,6 +4,8 @@ import type { SpaceChat as Chat, SharePerson } from '@shared/types'
 import { chatRows, recentWriters, unreadAfter, type ChatMessage } from '@shared/share/chat'
 import { formatBytes } from '@shared/downloads'
 import { useShareState } from '@renderer/components/useShare'
+import { InlineMarkdown } from '@renderer/components/chat/Markdown'
+import { useFormatKeys } from '@renderer/hooks/useFormatKeys'
 import { Face } from '@renderer/components/ShareSection'
 import { cancelFetch, fetchFile, holds, postFile, useFetching } from '@renderer/fileSend'
 
@@ -185,7 +187,9 @@ function Messages({
               {r.m.file ? (
                 <FileMsg m={r.m} mine={r.mine} spaceId={spaceId} people={people} />
               ) : (
-                <p title={r.first ? undefined : time(r.m.at)}>{r.m.text}</p>
+                <p title={r.first ? undefined : time(r.m.at)}>
+                  <InlineMarkdown text={r.m.text} />
+                </p>
               )}
             </div>
           </div>
@@ -238,6 +242,7 @@ export function SpaceChat({
   const [seen, setSeen] = useState(() => readSeen(spaceId))
   const [draft, setDraft] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const formatKey = useFormatKeys(box, setDraft, 2000)
   const reduced = useReducedMotion()
   const last = chat?.messages.at(-1) ?? null
   const lastId = last?.id ?? null
@@ -486,6 +491,7 @@ export function SpaceChat({
                   rows={1}
                   value={draft}
                   maxLength={2000}
+                  data-format-keys
                   placeholder="Message everyone"
                   aria-label="Message"
                   onPaste={(e) => {
@@ -496,6 +502,7 @@ export function SpaceChat({
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     e.stopPropagation()
+                    if (formatKey(e)) return
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       send()

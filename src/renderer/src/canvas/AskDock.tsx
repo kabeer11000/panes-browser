@@ -5,7 +5,8 @@ import { exampleAsks, splitBlocks } from '@shared/ai/canvasPlace'
 import { boardStatus } from '@shared/ai/canvasTools'
 import { queueLabel } from '@shared/ai/canvasQueue'
 import { displayHost } from '@shared/url'
-import { Markdown } from '@renderer/components/chat/Markdown'
+import { InlineMarkdown, Markdown } from '@renderer/components/chat/Markdown'
+import { useFormatKeys } from '@renderer/hooks/useFormatKeys'
 import { workingLabel } from '@renderer/components/chat/workingLabel'
 import { Working } from '@renderer/components/chat/Working'
 import { CloseIcon, GripIcon, PlusIcon, StopSquareIcon } from '@renderer/components/icons'
@@ -134,6 +135,9 @@ export function AskDock({
 }: Props): React.JSX.Element {
   const working = ask.streaming || busy
   const [draft, setDraft] = useState('')
+  const ownBox = useRef<HTMLTextAreaElement | null>(null)
+  const boxRef = inputRef ?? ownBox
+  const formatKey = useFormatKeys(boxRef, setDraft)
   const [at, setAt] = useState<string | null>(null)
   const sendDraft = (): void => {
     const q = draft.trim()
@@ -282,7 +286,9 @@ export function AskDock({
                 return (
                   <section key={t.id} className={'cv-dock-turn' + (expanded ? ' open' : '')}>
                     {expanded ? (
-                      <p className="cv-dock-q">{t.q}</p>
+                      <p className="cv-dock-q">
+                        <InlineMarkdown text={t.q} />
+                      </p>
                     ) : (
                       <button
                         type="button"
@@ -458,9 +464,10 @@ export function AskDock({
                 }}
               >
                 <textarea
-                  ref={inputRef}
+                  ref={boxRef}
                   rows={1}
                   value={draft}
+                  data-format-keys
                   placeholder={
                     ask.turns.length ? 'Ask a follow-up' : 'Ask about the board or your tabs'
                   }
@@ -477,6 +484,7 @@ export function AskDock({
                   onKeyDown={(e) => {
                     // the board's own keys (delete, tools) stay out of the text
                     e.stopPropagation()
+                    if (formatKey(e)) return
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       sendDraft()

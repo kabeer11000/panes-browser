@@ -70,3 +70,24 @@ describe('blocks', () => {
     expect(() => parseInline('*'.repeat(2000) + 'x' + '*'.repeat(2000))).not.toThrow()
   })
 })
+
+describe('chat formatting: underline and strikethrough', () => {
+  test('++word++ is underlined, ~~word~~ struck', () => {
+    expect(parseInline('a ++b++ c')).toEqual([
+      { t: 'text', text: 'a ' },
+      { t: 'u', children: [{ t: 'text', text: 'b' }] },
+      { t: 'text', text: ' c' }
+    ])
+    expect(parseInline('~~gone~~')).toEqual([{ t: 's', children: [{ t: 'text', text: 'gone' }] }])
+  })
+  test('they nest with bold', () => {
+    const r = parseInline('**++both++**')
+    expect(r[0].t).toBe('strong')
+    expect(r[0].t === 'strong' && r[0].children[0].t).toBe('u')
+  })
+  test('a lone or spaced marker is text', () => {
+    expect(flat(parseInline('1 ++ 2 = 3'))).toBe('1 ++ 2 = 3')
+    expect(parseInline('c++ is a language').every((n) => n.t === 'text')).toBe(true)
+    expect(parseInline('~~ not ~~').every((n) => n.t === 'text')).toBe(true)
+  })
+})

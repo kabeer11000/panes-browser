@@ -140,6 +140,8 @@ export interface PanesApi {
   suggestLocal(query: string): Promise<LocalSuggestion[]>
   /** Remove a history suggestion: every visit to that address leaves the history. */
   forgetSuggestion(url: string): Promise<void>
+  /** A chat box that takes formatting keys has the keyboard (or lost it): main lets Ctrl+B, Ctrl+U... through. */
+  setFormatFocus(on: boolean): void
   /** Boards, articles to go back to and a usual site for a blank tab; null while AI is off (shared/newtab.ts). */
   newTabSmart(): Promise<SmartNewTab | null>
   /** Switch to the space and open its canvas board. */

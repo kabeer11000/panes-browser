@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { hasMarks, markFor, parseInline, toggleMark } from './noteMarks'
+import { CHAT_KEYS, hasMarks, isFormatKey, markFor, parseInline, toggleMark } from './noteMarks'
 
 describe('bold, italic and struck words in a note', () => {
   test('markers become styles', () => {
@@ -85,5 +85,58 @@ describe('markFor (the formatting keys in notes, labels and shapes)', () => {
     expect(markFor(k('b', { ctrlKey: true, altKey: true }))).toBeUndefined()
     expect(markFor(k('b', { ctrlKey: true, shiftKey: true }))).toBeUndefined()
     expect(markFor(k('a', { ctrlKey: true }))).toBeUndefined()
+  })
+})
+
+describe('chat formatting keys', () => {
+  const key = (
+    k: string,
+    o: { shift?: boolean; alt?: boolean } = {}
+  ): { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean } => ({
+    key: k,
+    ctrlKey: true,
+    metaKey: false,
+    altKey: !!o.alt,
+    shiftKey: !!o.shift
+  })
+  test("the chat map adds underline and code to the notes' three", () => {
+    expect(markFor(key('b'), CHAT_KEYS)).toBe('**')
+    expect(markFor(key('i'), CHAT_KEYS)).toBe('_')
+    expect(markFor(key('u'), CHAT_KEYS)).toBe('++')
+    expect(markFor(key('e'), CHAT_KEYS)).toBe('`')
+    expect(markFor(key('x', { shift: true }), CHAT_KEYS)).toBe('~~')
+    expect(markFor(key('x'), CHAT_KEYS)).toBeUndefined() // Ctrl+X stays cut
+    expect(markFor(key('u'))).toBeUndefined() // notes do not draw underline
+  })
+  test('toggleMark wraps and unwraps any marker', () => {
+    const on = toggleMark('make it plain', 8, 13, '++')
+    expect(on.value).toBe('make it ++plain++')
+    expect(toggleMark(on.value, on.start, on.end, '++').value).toBe('make it plain')
+    expect(toggleMark('run x', 4, 5, '`').value).toBe('run `x`')
+  })
+  test('a marker under another one is taken off, not added again', () => {
+    // **++bold++** with "bold" selected: Ctrl+B takes the bold off, the underline stays
+    const v = 'make this **++bold++** please'
+    const s = v.indexOf('bold')
+    const r = toggleMark(v, s, s + 4, '**')
+    expect(r.value).toBe('make this ++bold++ please')
+    expect(r.value.slice(r.start, r.end)).toBe('bold')
+    // and the inner one, likewise
+    const u = toggleMark(v, s, s + 4, '++')
+    expect(u.value).toBe('make this **bold** please')
+    expect(u.value.slice(u.start, u.end)).toBe('bold')
+  })
+  test('a marker not round the selection is added inside the others', () => {
+    const v = 'a **b** c'
+    const r = toggleMark(v, 4, 5, '_')
+    expect(r.value).toBe('a **_b_** c')
+  })
+  test('isFormatKey reads Electron input', () => {
+    expect(isFormatKey({ key: 'b', control: true })).toBe(true)
+    expect(isFormatKey({ key: 'U', control: true })).toBe(true)
+    expect(isFormatKey({ key: 'b', control: true, alt: true })).toBe(false)
+    expect(isFormatKey({ key: 'b' })).toBe(false)
+    expect(isFormatKey({ key: 'k', control: true })).toBe(false)
+    expect(isFormatKey({ key: 'B', control: true, shift: true })).toBe(false)
   })
 })

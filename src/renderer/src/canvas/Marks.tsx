@@ -355,7 +355,7 @@ function Label({
  * the markers just outside the selection count too, so the same key takes them off again; across lines, the selected
  * text is wrapped as it is. The selection stays on the text. False when nothing is selected.
  */
-function formatSelection(el: HTMLElement, marker: '**' | '_' | '~~'): boolean {
+function formatSelection(el: HTMLElement, marker: string): boolean {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false
   const range = sel.getRangeAt(0)

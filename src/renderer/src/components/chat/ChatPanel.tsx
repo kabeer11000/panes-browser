@@ -8,7 +8,7 @@ import { CloseIcon, FileIcon, HistoryIcon, PlusIcon } from '../icons'
 import { Blocked } from './Blocked'
 import { Composer } from './Composer'
 import { ModelPicker } from './ModelPicker'
-import { Markdown } from './Markdown'
+import { InlineMarkdown, Markdown } from './Markdown'
 import { ConfirmCard, StepRow } from './Steps'
 import { useChat, type ChatApi } from './useChat'
 import { Working } from './Working'
@@ -112,7 +112,9 @@ function Message({
     const text = m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
     return (
       <div className="chat-msg user">
-        <div className="chat-bubble">{text}</div>
+        <div className="chat-bubble">
+          <InlineMarkdown text={text} />
+        </div>
         {m.files && m.files.length > 0 && (
           <div className="chat-used">
             {m.files.map((f) => (

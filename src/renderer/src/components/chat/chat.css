@@ -445,7 +445,11 @@
   border-left: 2px solid var(--border);
   color: var(--fg-dim);
 }
-.chat-md code {
+/* replies, and the messages people type (the chat box's Ctrl+E) */
+.chat-md code,
+.chat-bubble code,
+.cv-dock-q code,
+.cv-chat-msg p code {
   padding: 1px 5px;
   border-radius: var(--r-2);
   background: var(--surface-hover);

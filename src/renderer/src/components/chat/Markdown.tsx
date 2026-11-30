@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import { parseMarkdown, type Block, type Inline } from '@shared/ai/markdown'
+import { parseInline, parseMarkdown, type Block, type Inline } from '@shared/ai/markdown'
 
 function Inlines({ nodes }: { nodes: Inline[] }): React.JSX.Element {
   return (
@@ -21,6 +21,18 @@ function Inlines({ nodes }: { nodes: Inline[] }): React.JSX.Element {
               <em key={i}>
                 <Inlines nodes={n.children} />
               </em>
+            )
+          case 'u':
+            return (
+              <u key={i}>
+                <Inlines nodes={n.children} />
+              </u>
+            )
+          case 's':
+            return (
+              <s key={i}>
+                <Inlines nodes={n.children} />
+              </s>
             )
           case 'link':
             return (
@@ -106,6 +118,27 @@ function BlockView({ b }: { b: Block }): React.JSX.Element {
       return <Code text={b.text} lang={b.lang} />
   }
 }
+
+/**
+ * A message someone typed (Ctrl+B, Ctrl+I, Ctrl+U... in the chat box): its bold, italic, underline, struck and code
+ * words, and links, drawn inline. Lines stay as typed; no headings or lists. Elements only, never HTML.
+ */
+export const InlineMarkdown = memo(function InlineMarkdown({
+  text
+}: {
+  text: string
+}): React.JSX.Element {
+  return (
+    <>
+      {text.split('\n').map((line, i) => (
+        <span key={i}>
+          {i > 0 && <br />}
+          <Inlines nodes={parseInline(line)} />
+        </span>
+      ))}
+    </>
+  )
+})
 
 /** A reply as elements built from a parsed tree: there is no raw HTML anywhere in this path. */
 export const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.Element {

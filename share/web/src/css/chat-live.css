@@ -795,3 +795,15 @@
     animation: none;
   }
 }
+
+/* a word written as code in Panes' chat box (Ctrl+E) */
+.wb-chat-msg p code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  font:
+    12px/1.4 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+}

@@ -5,6 +5,7 @@ import type { TabInfo } from '@shared/types'
 import type { ChatFile } from '@shared/ai/chatConv'
 import { AttachIcon, CloseIcon, FileIcon, SendIcon, StopSquareIcon } from '../icons'
 import { shareable, type Mention } from './useChat'
+import { useFormatKeys } from '@renderer/hooks/useFormatKeys'
 
 const MAX_HEIGHT = 168
 
@@ -87,7 +88,9 @@ export function Composer(p: Props): React.JSX.Element {
     setText('')
   }
 
+  const formatKey = useFormatKeys(ta, setText)
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (formatKey(e)) return
     if (open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -211,6 +214,7 @@ export function Composer(p: Props): React.JSX.Element {
           ref={ta}
           rows={1}
           value={text}
+          data-format-keys
           aria-label="Message"
           disabled={p.disabled}
           placeholder={

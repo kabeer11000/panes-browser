@@ -80,6 +80,9 @@ export function parseInline(text: string): Run[] {
 /** Whether a note has anything to draw beyond its plain text. */
 export const hasMarks = (text: string): boolean => parseInline(text).some((r) => r.b || r.i || r.s)
 
+/** Every marker that can be stacked round a selection, longest first (see toggleMark). */
+const LAYERS = ['**', '~~', '++', '_', '`']
+
 /**
  * Ctrl+B (Ctrl+I, Ctrl+Shift+X) on the note being written: the selection wrapped in the marker, or unwrapped when it
  * already is (markers just inside or just outside it). With nothing selected, a pair is put in with the caret
@@ -89,7 +92,7 @@ export function toggleMark(
   value: string,
   start: number,
   end: number,
-  marker: '**' | '_' | '~~'
+  marker: string
 ): { value: string; start: number; end: number } {
   const n = marker.length
   const sel = value.slice(start, end)
@@ -100,13 +103,24 @@ export function toggleMark(
       start,
       end: end - 2 * n
     }
-  // the markers sit just outside the selection
-  if (value.slice(start - n, start) === marker && value.slice(end, end + n) === marker)
-    return {
-      value: value.slice(0, start - n) + sel + value.slice(end + n),
-      start: start - n,
-      end: end - n
-    }
+  // the marker sits round the selection, just outside it or outside other markers round it (**++word++**: Ctrl+B on
+  // "word" takes the bold off, it does not add another)
+  let os = start
+  let oe = end
+  for (;;) {
+    const m = LAYERS.find(
+      (x) => value.slice(os - x.length, os) === x && value.slice(oe, oe + x.length) === x
+    )
+    if (!m) break
+    os -= m.length
+    oe += m.length
+    if (m === marker)
+      return {
+        value: value.slice(0, os) + value.slice(os + n, oe - n) + value.slice(oe),
+        start: start - n,
+        end: end - n
+      }
+  }
   // spaces at the selection's edges stay outside the markers (a double-clicked word takes its space)
   const lead = sel.length - sel.trimStart().length
   const trail = sel.length - sel.trimEnd().length
@@ -122,16 +136,54 @@ export function toggleMark(
 /** Ctrl+B bold, Ctrl+I italic, Ctrl+Shift+X struck through, as in Figma: the marker each puts round the selection. */
 export const MARK_KEYS: Record<string, '**' | '_' | '~~'> = { b: '**', i: '_', x: '~~' }
 
-/** The marker a key press asks for (see MARK_KEYS), if any. */
-export function markFor(e: {
-  key: string
-  ctrlKey: boolean
-  metaKey: boolean
-  altKey: boolean
-  shiftKey: boolean
-}): '**' | '_' | '~~' | undefined {
+/** The marker a key press asks for in a key map (MARK_KEYS for notes, CHAT_KEYS for chat), if any. */
+export function markFor<M extends string = '**' | '_' | '~~'>(
+  e: {
+    key: string
+    ctrlKey: boolean
+    metaKey: boolean
+    altKey: boolean
+    shiftKey: boolean
+  },
+  keys: Record<string, M> = MARK_KEYS as Record<string, M>
+): M | undefined {
   const key = e.key.toLowerCase()
   return (e.ctrlKey || e.metaKey) && !e.altKey && (key === 'x' ? e.shiftKey : !e.shiftKey)
-    ? MARK_KEYS[key]
+    ? keys[key]
     : undefined
+}
+
+/**
+ * The chat boxes' keys: the notes' three, plus Ctrl+U underline and Ctrl+E code. Underline is `++word++` (chat
+ * markdown draws it; plain Markdown has none).
+ */
+export const CHAT_KEYS: Record<string, '**' | '_' | '~~' | '++' | '`'> = {
+  ...MARK_KEYS,
+  u: '++',
+  e: '`'
+}
+
+/**
+ * A formatting key as the main process sees it (Electron's input): main lets these through to a chat box that has
+ * the keyboard instead of running its own shortcut (Ctrl+B toggles the sidebar, Ctrl+U shows the page source).
+ */
+export function isFormatKey(input: {
+  key: string
+  control?: boolean
+  meta?: boolean
+  alt?: boolean
+  shift?: boolean
+}): boolean {
+  return (
+    markFor(
+      {
+        key: input.key,
+        ctrlKey: !!input.control,
+        metaKey: !!input.meta,
+        altKey: !!input.alt,
+        shiftKey: !!input.shift
+      },
+      CHAT_KEYS
+    ) !== undefined
+  )
 }

@@ -14,6 +14,7 @@ import {
 } from 'electron'
 import type { CaptureKind } from '@shared/capture'
 import { parseWorkerNote } from '@shared/swNotify'
+import { isFormatKey } from '@shared/noteMarks'
 import { createServer } from 'http'
 import { existsSync, statSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -691,7 +692,22 @@ function createWindow(): void {
     }
   })
 
-  win.webContents.on('before-input-event', (e, input) => tabs.handleKey(e, input))
+  // a chat box with the keyboard (renderer formatFocus.ts): its formatting keys are its own, not the window's
+  // shortcuts (Ctrl+B toggles the sidebar, Ctrl+U shows the page source)
+  let formatFocus = false
+  ipcMain.on('ui:format-focus', (e, on: unknown) => {
+    if (e.sender === win.webContents) formatFocus = on === true
+  })
+  const noFormatFocus = (): void => {
+    formatFocus = false
+  }
+  win.on('blur', noFormatFocus)
+  win.webContents.on('did-start-loading', noFormatFocus)
+  win.webContents.on('render-process-gone', noFormatFocus)
+  win.webContents.on('before-input-event', (e, input) => {
+    if (formatFocus && input.type === 'keyDown' && isFormatKey(input)) return
+    tabs.handleKey(e, input)
+  })
   win.webContents.on('context-menu', (_e, p) => showEditMenu(win, win.webContents, p))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

@@ -32,6 +32,18 @@ function Inlines({
               <Inlines nodes={n.children} onLink={onLink} />
             </em>
           )
+        if (n.t === 'u')
+          return (
+            <u key={i}>
+              <Inlines nodes={n.children} onLink={onLink} />
+            </u>
+          )
+        if (n.t === 's')
+          return (
+            <s key={i}>
+              <Inlines nodes={n.children} onLink={onLink} />
+            </s>
+          )
         return (
           <a
             key={i}

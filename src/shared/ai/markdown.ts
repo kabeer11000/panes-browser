@@ -1,7 +1,7 @@
 /**
  * A small Markdown reader for chat replies. It returns a tree, never HTML: the panel builds elements from it, so
  * nothing a model (or a page it read) writes can become markup. Handles what replies use: paragraphs, headings,
- * bullet and numbered lists, quotes, fenced and inline code, bold, italic and links. Half-written Markdown (a
+ * bullet and numbered lists, quotes, fenced and inline code, bold, italic, ++underline++, ~~strikethrough~~ and links. Half-written Markdown (a
  * reply that is still streaming) reads as plain text until it is closed, and a code fence left open runs to the end.
  */
 import { safeWebUrl } from './chatTools'
@@ -11,6 +11,8 @@ export type Inline =
   | { t: 'code'; text: string }
   | { t: 'strong'; children: Inline[] }
   | { t: 'em'; children: Inline[] }
+  | { t: 'u'; children: Inline[] }
+  | { t: 's'; children: Inline[] }
   | { t: 'link'; href: string; children: Inline[] }
 
 export type Block =
@@ -38,6 +40,18 @@ export function parseInline(src: string, depth = 0): Inline[] {
         flush()
         out.push({ t: 'code', text: src.slice(i + 1, end) })
         i = end + 1
+        continue
+      }
+    }
+    // ++underline++ and ~~struck~~ (the chat box's Ctrl+U and Ctrl+Shift+X)
+    if (depth < MAX_DEPTH && (src.startsWith('++', i) || src.startsWith('~~', i))) {
+      const mark = src.slice(i, i + 2)
+      const end = src.indexOf(mark, i + 2)
+      if (end > i + 2 && src[i + 2] !== ' ' && src[end - 1] !== ' ') {
+        flush()
+        const children = parseInline(src.slice(i + 2, end), depth + 1)
+        out.push(mark === '++' ? { t: 'u', children } : { t: 's', children })
+        i = end + 2
         continue
       }
     }

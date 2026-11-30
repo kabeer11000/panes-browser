@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { chatRows, recentWriters, type ChatMessage } from '@shared/share/chat'
 import type { ChatState } from './chatState'
 import { Face } from './Face'
+import { InlineText } from './InlineText'
 import { formatBytes } from '@shared/downloads'
 
 /**
@@ -164,7 +165,9 @@ export function ChatPanel({
                     </span>
                   </div>
                 ) : (
-                  <p title={r.first ? undefined : time(r.m.at)}>{r.m.text}</p>
+                  <p title={r.first ? undefined : time(r.m.at)}>
+                    <InlineText text={r.m.text} />
+                  </p>
                 )}
               </div>
             </div>

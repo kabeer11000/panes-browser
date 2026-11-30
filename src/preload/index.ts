@@ -86,6 +86,7 @@ const api: PanesApi = {
   onSideHover: (cb) => subscribe<['open' | 'close']>('ui:side-hover', cb),
   suggestLocal: (q) => ipcRenderer.invoke('search:local', q),
   forgetSuggestion: (url) => ipcRenderer.invoke('search:forget', url),
+  setFormatFocus: (on) => ipcRenderer.send('ui:format-focus', on),
   newTabSmart: () => ipcRenderer.invoke('newtab:smart'),
   openBoard: (spaceId) => ipcRenderer.send('newtab:open-board', spaceId),
   suggestRemote: (q) => ipcRenderer.invoke('search:remote', q),
