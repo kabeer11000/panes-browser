@@ -1129,7 +1129,8 @@ button {
   padding: 6px 14px;
   border-radius: var(--r-pill);
   background: var(--accent);
-  color: #0b0b10;
+  /* the accent's own text colour: a fixed near-black was unreadable on a dark accent (black on black) */
+  color: var(--accent-fg);
   font-size: var(--fs-s);
   font-weight: 650;
   box-shadow: var(--shadow-2);
