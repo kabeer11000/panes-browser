@@ -156,3 +156,14 @@ handleKey test passed because of the original line.
 Asked what "Option to chat is not visible" meant although the note sat in the user's tab-view feedback and the code
 showed the chat buttons are hidden while AI is off. The user: "cant you infer that?". Read the item against the code
 and the view it was written in, state the inferred meaning, and only ask when two readings lead to different work.
+
+## Measure only fresh code (2026-11-30)
+Half an hour went to chasing renders that came from stale modules: the dev server's watcher missed files written
+by a python edit script, and `location.reload()` run through CDP Runtime.evaluate did not reload the page (the
+counters carried on), so hot-swapped old modules kept running. Instrumented render counts and two perf rounds were
+read on code that was not the code on disk.
+- After a scripted edit, `touch` the file and check the served module (`curl localhost:<port>/src/...`) has it.
+- Reload with CDP `Page.reload` (the reload: step in scratchpad/cdp-board.ts), then confirm a fresh page (a counter
+  or flag set before is gone) before measuring.
+- React's fiber flags stay on subtrees it skipped: counting "rendered" fibers from onCommitFiberRoot over-counts.
+  Count renders with a temporary counter in the component itself.
