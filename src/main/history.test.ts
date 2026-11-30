@@ -5,10 +5,6 @@ import { join } from 'path'
 
 const dir = mkdtempSync(join(tmpdir(), 'panes-history-'))
 mock.module('electron', () => ({ app: { getPath: () => dir } }))
-// bun does not read the @shared alias for main files; importing is not under test here
-mock.module('@shared/importers', () => ({
-  mergeByTime: () => ({ items: [], nextId: 1, added: 0 })
-}))
 const { HistoryStore } = await import('./history')
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
