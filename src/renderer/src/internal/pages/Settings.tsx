@@ -443,6 +443,16 @@ export function Settings(): React.JSX.Element {
               />
             </Row>
             <Row
+              label="Open new tabs from links in the background"
+              hint="A link that opens a new tab leaves you where you are. Ctrl+click and a middle click always open in the background."
+            >
+              <Toggle
+                label="Open new tabs from links in the background"
+                on={s.linksInBackground}
+                onChange={(v) => void update({ linksInBackground: v })}
+              />
+            </Row>
+            <Row
               label="Browse with"
               hint="Canvas makes the board the whole window: no tab sidebar or top bar, and new tabs land on the board. Each space can choose for itself."
             >

@@ -22,6 +22,7 @@ import { applyIdentity, followIdentity } from '../identity'
 import { type Edge } from '@shared/layout'
 import { showContextMenu } from '../contextMenu'
 import { hostOf, httpsUpgrade } from '@shared/httpsFirst'
+import { linkOpensBehind } from '@shared/linkOpen'
 import {
   LEAVE_ASK_MS,
   PINCH_MAX,
@@ -297,12 +298,16 @@ export abstract class TabsEvents extends TabsLayout {
         ? undefined // the driver's right click: no native menu on the host's screen, where they cannot see it
         : showContextMenu(this.win, wc, params, {
             qr: () => void this.showQr(id),
-            openTab: (u) =>
-              tab.tor
-                ? this.create(u, true, this.activeSpaceId, undefined, true, true)
+            // "Open link in new tab" does what the setting says; the menu's other item opens it the other way
+            openTab: (u, other = false) => {
+              const behind = this.deps.settings.get().linksInBackground !== other
+              return tab.tor
+                ? this.create(u, !behind, this.activeSpaceId, undefined, true, true)
                 : tab.private
-                  ? this.newPrivateTab(u)
-                  : this.create(u),
+                  ? this.create(u, !behind, this.activeSpaceId, undefined, true)
+                  : this.create(u, !behind)
+            },
+            linksInBackground: this.deps.settings.get().linksInBackground,
             openPrivate: (u) => this.newPrivateTab(u),
             onBoard: this.canvasMode,
             openSplit: (u) => {
@@ -454,6 +459,8 @@ export abstract class TabsEvents extends TabsLayout {
           overrideBrowserWindowOptions: this.popupOptions(features, tabSession)
         }
       }
+      // Ctrl+click and a middle click ask for a tab behind this one; the setting sends every new tab behind
+      const behind = linkOpensBehind(disposition, this.deps.settings.get().linksInBackground)
       // A tab like any other, but the page that opened it keeps hold of it, as in Chrome: window.open(url) hands
       // back the new window (sites took the null they got as "pop-up blocked"), and the two can talk.
       const adopted = this.adoptable(id, url)
@@ -461,10 +468,10 @@ export abstract class TabsEvents extends TabsLayout {
         return {
           action: 'allow',
           outlivesOpener: true,
-          createWindow: (options) => this.adoptOpened(options, url, id).webContents
+          createWindow: (options) => this.adoptOpened(options, url, id, behind).webContents
         }
       }
-      this.openLink(url, id)
+      this.openLink(url, id, behind)
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e, url) => {
@@ -517,7 +524,8 @@ export abstract class TabsEvents extends TabsLayout {
   protected adoptOpened(
     options: Electron.BrowserWindowConstructorOptions,
     url: string,
-    from: number
+    from: number,
+    behind = false
   ): TabView {
     const view = this.placeView(
       new WebContentsView({
@@ -527,7 +535,10 @@ export abstract class TabsEvents extends TabsLayout {
       })
     )
     const onBoard = this.canvasMode
-    const id = this.create('', !onBoard, this.activeSpaceId, undefined, false, false, { view, url })
+    const id = this.create('', !onBoard && !behind, this.activeSpaceId, undefined, false, false, {
+      view,
+      url
+    })
     if (onBoard) this.send('canvas:link-opened', from, id)
     const group = this.tabs.get(from)?.groupId ?? null
     if (group !== null) this.addToGroup(id, group)
@@ -543,7 +554,8 @@ export abstract class TabsEvents extends TabsLayout {
   }
 
   /** mailto:/tel: go to the OS; everything else becomes a tab. */
-  protected openLink(url: string, from?: number): void {
+  /** `behind`: the new tab opens without being switched to (Ctrl+click, the setting, the menu's background item). */
+  protected openLink(url: string, from?: number, behind = false): void {
     if (this.inviteHandler?.(url)) return
     if (this.externalScheme(url)) {
       if (url.toLowerCase().startsWith('mailto:')) return this.openMailto(url)
@@ -553,12 +565,12 @@ export abstract class TabsEvents extends TabsLayout {
     // on the canvas board the page opens behind it, as a card the board draws an arrow to, shown in the preview
     const onBoard = this.canvasMode && from !== undefined && !opener?.private && !opener?.tor
     const id = opener?.tor
-      ? this.create(url, true, this.activeSpaceId, undefined, true, true)
+      ? this.create(url, !behind, this.activeSpaceId, undefined, true, true)
       : opener?.private
-        ? this.newPrivateTab(url)
+        ? this.create(url, !behind, this.activeSpaceId, undefined, true)
         : onBoard
           ? this.create(url, false)
-          : this.create(url)
+          : this.create(url, !behind)
     if (onBoard) this.send('canvas:link-opened', from, id)
     // A link opened from a tab in a group joins that group, at its bottom.
     const group = from === undefined ? null : (this.tabs.get(from)?.groupId ?? null)

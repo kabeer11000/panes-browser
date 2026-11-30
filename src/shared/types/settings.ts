@@ -137,6 +137,8 @@ export interface Settings {
   privacySignal: boolean
   /** Ask http: pages over https: first, back to http: when a site has no https (Chrome's HTTPS upgrades). */
   httpsFirst: boolean
+  /** A link that opens a new tab opens it behind the page you are on (Ctrl+click always does): shared/linkOpen.ts. */
+  linksInBackground: boolean
   /** Unload background tabs to free memory. They reload when you open them. */
   memorySaver: boolean
   /** Playing videos show live on their board cards (a tab stream each); off, cards keep a still picture. */

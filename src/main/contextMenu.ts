@@ -6,10 +6,13 @@ import {
   type WebContents
 } from 'electron'
 import { highlightLink } from '@shared/textFragment'
+import { linkMenuLabels } from '@shared/linkOpen'
 import { popupMenu } from './menuFloat'
 
 interface Actions {
-  openTab: (url: string) => void
+  /** `other`: the opposite of the linksInBackground setting (the menu's second link item). */
+  openTab: (url: string, other?: boolean) => void
+  linksInBackground: boolean
   openPrivate: (url: string) => void
   openSplit: (url: string) => void
   pip: () => void
@@ -103,9 +106,18 @@ export function showContextMenu(
   if (p.linkURL) {
     items.push(
       {
-        label: a.onBoard ? 'Open link as a new card' : 'Open link in new tab',
+        label: a.onBoard ? 'Open link as a new card' : linkMenuLabels(a.linksInBackground).usual,
         click: () => a.openTab(p.linkURL)
       },
+      // on the board a link always opens behind, as a card: no second way to offer there
+      ...(a.onBoard
+        ? []
+        : [
+            {
+              label: linkMenuLabels(a.linksInBackground).other,
+              click: () => a.openTab(p.linkURL, true)
+            }
+          ]),
       { label: 'Open link in private tab', click: () => a.openPrivate(p.linkURL) },
       {
         label: a.onBoard ? 'Open link side by side' : 'Open link in split view',

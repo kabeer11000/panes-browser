@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quic: true,
   privacySignal: true,
   httpsFirst: true,
+  linksInBackground: false,
   adblockOffSites: [],
   adblockCosmeticOffSites: [],
   adblockAggressive: false,
