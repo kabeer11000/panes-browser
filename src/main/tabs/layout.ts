@@ -277,6 +277,7 @@ export abstract class TabsLayout extends TabsNavigation {
     // looked at in the preview (and the one just left was, until now): it counts as used, for pre-loading
     const prevTab = prevId !== null ? this.tabs.get(prevId) : undefined
     if (prevTab && changed) prevTab.usedAt = Date.now()
+    if (changed) this.left(prevId)
     if (t) t.usedAt = Date.now()
     // the window's recent rows go by these times: it hears them now, not with whatever changes next
     if (changed) this.pushSoon()
@@ -462,7 +463,17 @@ export abstract class TabsLayout extends TabsNavigation {
       // window's own page has it
       if (!this.win.isDestroyed()) this.win.webContents.focus()
       this.send('canvas:new')
-    } else this.create()
+    } else
+      this.create(
+        '',
+        true,
+        this.activeSpaceId,
+        undefined,
+        false,
+        false,
+        undefined,
+        this.activeId ?? undefined
+      )
   }
 
   /**

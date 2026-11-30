@@ -28,9 +28,19 @@ import {
   NOTE_W,
   PAD,
   PRIVATE_ID,
+  ROW_GAP,
   VIEWS_MAX
 } from './model'
-import { boundsOf, cardBox, contains, frameBox, freeSpot } from './geometry'
+import {
+  boundsOf,
+  cardBox,
+  colsOf,
+  contains,
+  frameBox,
+  freeSpot,
+  intersects,
+  slotAt
+} from './geometry'
 import {
   cardRoom,
   dropIfEmpty,
@@ -41,6 +51,8 @@ import {
   makeRoom,
   markBoxes,
   memberMarks,
+  memberNotes,
+  members,
   regridFrame,
   seat,
   settleFrame,
@@ -391,6 +403,81 @@ export function setPreview(s: CanvasState, url: string, live: boolean): CanvasSt
   const keys = Object.keys(next)
   for (const k of keys.slice(0, Math.max(0, keys.length - VIEWS_MAX))) delete next[k]
   return { ...s, previews: next }
+}
+
+/**
+ * A tab opened from another (a link on its page, Ctrl+T from its preview) gets its card right beside the card of the
+ * tab it came from, never far away: in the same section, right of it, else below it. In a section laid out by hand,
+ * the first of those two spots nothing covers (else the nearest free spot to its right); in a gridded section, the
+ * slot right after it in its row (under it at the row's end), the cards after it moving on a slot. Beside a loose
+ * card it is loose too, clear of what is there. Left as it is when either card is private or missing.
+ */
+export function placeBeside(s: CanvasState, id: number, opener: number): CanvasState {
+  const c = s.cards.find((x) => x.id === id)
+  const o = s.cards.find((x) => x.id === opener)
+  if (!c || !o || id === opener || c.private || o.private) return s
+  const size = { w: c.w ?? CARD_W, h: c.h ?? CARD_H }
+  const right = { x: o.x + (o.w ?? CARD_W) + GAP, y: o.y }
+  const below = { x: o.x, y: o.y + (o.h ?? CARD_H) + ROW_GAP }
+  const f = o.frame !== null ? s.frames.find((x) => x.id === o.frame) : undefined
+  /** The first of right and below that none of `others` covers, else the free spot nearest to the right. */
+  const spot = (others: Box[]): { x: number; y: number } =>
+    [right, below].find(
+      (p) => !others.some((b) => intersects({ ...p, ...size }, b, GAP / 2 - 1))
+    ) ?? freeSpot(size, others, right, GAP)
+  const from = c.frame
+  let next: CanvasState
+  if (!f) {
+    const others = [
+      ...s.frames.map(titled),
+      ...looseNotes(s),
+      ...s.cards.filter((x) => x.id !== id && x.frame === null).map(cardBox),
+      ...markBoxes(s)
+    ]
+    const at = spot(others)
+    next = {
+      ...s,
+      cards: s.cards.map((x) => (x.id === id ? { ...x, ...at, frame: null, manual: true } : x))
+    }
+  } else if (f.free) {
+    const others = [
+      ...members(s, f.id)
+        .filter((x) => x.id !== id)
+        .map(cardBox),
+      ...memberNotes(s, f.id),
+      ...memberMarks(s, f.id)
+    ]
+    const at = spot(others)
+    next = {
+      ...s,
+      cards: s.cards.map((x) => (x.id === id ? { ...x, ...at, frame: f.id, manual: true } : x))
+    }
+    const hug = hugBox(next, f.id)
+    if (hug) next = withFrame(next, { ...f, ...(boundsOf([f, hug]) as Box) })
+    next = settleFrame(next, f.id)
+  } else {
+    // the grid in reading order (as regridFrame reads it), the new card put in after the one it came from, or one
+    // row on at the row's end; every card is given its slot in that order and the section is laid out again from it
+    const order = members(s, f.id)
+      .filter((x) => x.id !== id)
+      .sort((a, b) => a.y - b.y || a.x - b.x || a.id - b.id)
+      .map((x) => x.id)
+    const cols = colsOf(f)
+    const col = Math.max(0, Math.round((o.x - f.x - PAD) / (CARD_W + GAP)))
+    const at = order.indexOf(opener) + (col < cols - 1 ? 1 : cols)
+    order.splice(Math.min(at, order.length), 0, id)
+    const slot = new Map(order.map((cid, i) => [cid, slotAt(f, i)]))
+    next = {
+      ...s,
+      cards: s.cards.map((x) =>
+        slot.has(x.id)
+          ? { ...x, ...slot.get(x.id)!, ...(x.id === id ? { frame: f.id, manual: true } : {}) }
+          : x
+      )
+    }
+    next = settleFrame(regridFrame(next, f.id, true), f.id)
+  }
+  return from !== next.cards.find((x) => x.id === id)?.frame ? dropIfEmpty(next, from) : next
 }
 
 /** Put a card loose with its middle at a point (or into the frame there), as if dropped there. */

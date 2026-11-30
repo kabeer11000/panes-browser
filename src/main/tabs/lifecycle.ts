@@ -270,7 +270,9 @@ export abstract class TabsLifecycle extends TabsBase {
     isTor = false,
     /** A page a script opened (window.open): its view, adopted as it is, still linked to the page that opened it,
      * and the address it is on its way to (it loads that itself; loading it again would drop a form's POST). */
-    opened?: { view: TabView; url: string }
+    opened?: { view: TabView; url: string },
+    /** The tab it is opened from (see TabInfo.opener): known from its first update, as its card is placed by it. */
+    opener?: number
   ): number {
     const url = opened ? '' : resolveInput(input, this.deps.settings.searchUrl())
     const unloaded = !!(url && lazy)
@@ -323,9 +325,11 @@ export abstract class TabsLifecycle extends TabsBase {
       usedAt: 0,
       // a restored tab is not new: only one opened now counts as recent from its opening (the recent tabs rows)
       openedAt: lazy ? 0 : Date.now(),
+      opener: null,
       firstUrl: ''
     }
     this.tabs.set(id, tab)
+    if (opener !== undefined) this.setOpener(id, opener)
     if (!unloaded) this.wire(id, tab)
     if (opened) {
       tab.hasUrl = true
@@ -446,11 +450,29 @@ export abstract class TabsLifecycle extends TabsBase {
     const tab = this.tabs.get(id)
     if (!tab) return
     if (tab.spaceId !== this.activeSpaceId) this.enterSpace(tab.spaceId)
+    if (this.activeId !== id) this.left(this.activeId)
     this.activeId = id
     const group = tab.groupId === null ? undefined : this.groups.get(tab.groupId)
     if (group) group.collapsed = false // opening a tab in a folded group unfolds it
     this.refresh()
     this.focusActive(askForAddress)
+  }
+
+  /** Tab `id` was opened from `from` (both open, in one space): see TabInfo.opener. */
+  setOpener(id: number, from: number | null): void {
+    const tab = this.tabs.get(id)
+    const src = from === null ? undefined : this.tabs.get(from)
+    if (!tab || !src || id === from || src.spaceId !== tab.spaceId) return
+    tab.opener = from
+    this.pushSoon()
+  }
+
+  /** A tab was left for another: closing it later no longer goes back to the tab it was opened from. */
+  protected left(id: number | null): void {
+    const tab = id === null ? undefined : this.tabs.get(id)
+    if (!tab || tab.opener === null) return
+    tab.opener = null
+    this.pushSoon()
   }
 
   /**

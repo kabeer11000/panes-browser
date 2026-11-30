@@ -536,10 +536,16 @@ export abstract class TabsEvents extends TabsLayout {
       })
     )
     const onBoard = this.canvasMode
-    const id = this.create('', !onBoard && !behind, this.activeSpaceId, undefined, false, false, {
-      view,
-      url
-    })
+    const id = this.create(
+      '',
+      !onBoard && !behind,
+      this.activeSpaceId,
+      undefined,
+      false,
+      false,
+      { view, url },
+      from
+    )
     if (onBoard) this.send('canvas:link-opened', from, id)
     const group = this.tabs.get(from)?.groupId ?? null
     if (group !== null) this.addToGroup(id, group)
@@ -572,6 +578,7 @@ export abstract class TabsEvents extends TabsLayout {
         : onBoard
           ? this.create(url, false)
           : this.create(url, !behind)
+    if (from !== undefined) this.setOpener(id, from)
     if (onBoard) this.send('canvas:link-opened', from, id)
     // A link opened from a tab in a group joins that group, at its bottom.
     const group = from === undefined ? null : (this.tabs.get(from)?.groupId ?? null)

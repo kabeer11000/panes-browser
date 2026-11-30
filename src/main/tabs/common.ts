@@ -282,6 +282,8 @@ export interface Tab {
   usedAt: number
   /** When it was opened this run (ms since epoch); 0 for a restored tab. */
   openedAt: number
+  /** The tab it was opened from, until it is left for another (see TabInfo.opener). */
+  opener: number | null
   /** Where the first load went, so the tab has an address while the page has not committed yet. */
   firstUrl: string
   /** What is new in the tab since the person last looked (see shared/attention). */

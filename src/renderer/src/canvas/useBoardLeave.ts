@@ -8,9 +8,9 @@ import {
   type SetStateAction
 } from 'react'
 import { flushSync } from 'react-dom'
-import { CARD_H, CARD_W, GAP, placeCard, type CanvasState, type Viewport } from '@shared/ai/canvas'
+import { CARD_H, CARD_W, placeBeside, type CanvasState, type Viewport } from '@shared/ai/canvas'
 import { leaves, type LayoutNode } from '@shared/layout'
-import { addConnector, connectorsOf } from '@shared/ai/connectors'
+import { addConnector } from '@shared/ai/connectors'
 import { SHOW_CARD_WAIT, type Phase, type Pos, EASE, px, type BoardLate } from './boardShared'
 
 /** Leaving: the chosen card grows into the page. */
@@ -146,14 +146,10 @@ export function useBoardLeave({
   /** The board with the new page's card beside the page it came from, and an arrow between them. */
   const withLink = useCallback(
     (s0: CanvasState, link: { from: number; id: number }): CanvasState => {
-      const src = s0.cards.find((c) => c.id === link.from)
-      if (!src || !s0.cards.some((c) => c.id === link.id)) return s0
-      // a little lower for each link already opened from the same page
-      const n = connectorsOf(s0).filter(
-        (k) => k.from.kind === 'card' && k.from.id === link.from
-      ).length
-      const at = { x: src.x + CARD_W * 1.5 + 72, y: src.y + CARD_H / 2 + n * (CARD_H + GAP) }
-      const next = placeCard(s0, link.id, at)
+      if (!s0.cards.some((c) => c.id === link.from) || !s0.cards.some((c) => c.id === link.id))
+        return s0
+      // right beside the page's card, in its section (shared/ai/canvas placeBeside)
+      const next = placeBeside(s0, link.id, link.from)
       return (
         addConnector(next, { kind: 'card', id: link.from }, { kind: 'card', id: link.id })?.state ??
         next

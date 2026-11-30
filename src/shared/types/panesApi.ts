@@ -50,7 +50,8 @@ export interface PanesApi {
   onStackWheel(cb: (dy: number) => void): () => void
   /** Ctrl key released (commit point for the tab stack). */
   onStackRelease(cb: () => void): () => void
-  createTab(input?: string): void
+  /** `opener`: the tab it is opened from (Ctrl+T from that tab's preview): see TabInfo.opener. */
+  createTab(input?: string, opener?: number): void
   closeTab(id: number): void
   /** Close several at once: one update for them all (the board's bulk close). */
   closeTabs(ids: number[]): void

@@ -36,7 +36,7 @@ import {
   type BlockKind
 } from '@shared/ai/canvasMarks'
 import type { BoardClip } from './useBoardClip'
-import { type Phase, type Incoming, type Pos, isEditable } from './boardShared'
+import { type Phase, type Incoming, type NewAt, type Pos, isEditable } from './boardShared'
 
 /** Something new: Ctrl+T (main asks), and a link or text pasted onto the board. */
 export function useBoardIncoming({
@@ -55,6 +55,7 @@ export function useBoardIncoming({
   stRef,
   reveal,
   expandedRef,
+  expandedNow,
   boardClip
 }: {
   root: RefObject<HTMLDivElement | null>
@@ -75,9 +76,7 @@ export function useBoardIncoming({
     stop: () => void
     warm: () => void
   }
-  setNewAt: Dispatch<
-    SetStateAction<{ sx: number; sy: number; wx: number; wy: number; fill?: number } | null>
-  >
+  setNewAt: Dispatch<SetStateAction<NewAt | null>>
   goneAt: RefObject<Map<number, { x: number; y: number }>>
   placeNext: RefObject<{ x: number; y: number; t: number } | null>
   tabsRef: RefObject<TabInfo[]>
@@ -92,6 +91,8 @@ export function useBoardIncoming({
   stRef: RefObject<CanvasState | null>
   reveal: (b: Box) => Viewport
   expandedRef: RefObject<boolean>
+  /** The card open in the preview (null: none). */
+  expandedNow: RefObject<number | null>
   boardClip: BoardClip
 }): {
   privateNow: () => boolean
@@ -101,17 +102,25 @@ export function useBoardIncoming({
   incoming: (f: File) => Incoming
 } {
   const askNew = useCallback(
-    (sx?: number, sy?: number): void => {
+    (sx?: number, sy?: number, from?: number): void => {
       const r = root.current?.getBoundingClientRect()
       if (!r || phaseRef.current !== 'open') return
       const x = sx ?? r.width / 2
       const y = sy ?? r.height * 0.42
       const v = vp.get()
-      setNewAt({ sx: x, sy: y, wx: (x - v.x) / v.k, wy: (y - v.y) / v.k })
+      setNewAt({ sx: x, sy: y, wx: (x - v.x) / v.k, wy: (y - v.y) / v.k, from })
     },
     [root, vp, phaseRef, setNewAt]
   )
-  useEffect(() => window.api.canvas.onNew(() => askNew()), [askNew])
+  // Ctrl+T: with a page in the preview (closing as this comes), the new tab is opened from that page's tab
+  useEffect(
+    () =>
+      window.api.canvas.onNew(() => {
+        const open = expandedNow.current
+        askNew(undefined, undefined, open !== null && open > 0 ? open : undefined)
+      }),
+    [askNew, expandedNow]
+  )
   // a closed tab reopened: its new card lands where the old one was
   useEffect(
     () =>

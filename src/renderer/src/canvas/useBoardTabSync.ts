@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react'
 import {
   moveToFrame,
   OTHER_ID,
+  placeBeside,
   placeCard,
   syncTabs,
   type CanvasState,
@@ -73,24 +74,29 @@ export function useBoardTabSync({
           while (goneAt.current.size > 25)
             goneAt.current.delete(goneAt.current.keys().next().value!)
         }
+        let next = r.state
         const link = linkOpened.current
+        const want = placeNext.current
         if (link && Date.now() - link.at < 8000 && added.includes(link.id)) {
           linkOpened.current = null
           placed = link.id
-          return withLink(r.state, link)
-        }
-        const want = placeNext.current
-        if (want && Date.now() - want.t < 8000) {
+          next = withLink(next, link)
+        } else if (want && Date.now() - want.t < 8000) {
           const id = added.find((i) => !r.state.cards.find((c) => c.id === i)?.private)
           if (id !== undefined) {
             placeNext.current = null
             placed = id
-            return placeCard(r.state, id, want)
+            next = placeCard(next, id, want)
           }
         }
-        return r.state.cards === s.cards && r.state.frames === s.frames && added.length === 0
-          ? s
-          : r.state
+        // a tab opened from another (Ctrl+T from its preview, a link, a page's own window): beside that tab's card
+        for (const id of added) {
+          const from = allTabs.find((t) => t.id === id)?.opener
+          if (id === placed || from === undefined) continue
+          next = placeBeside(next, id, from)
+          placed ??= id
+        }
+        return next.cards === s.cards && next.frames === s.frames && added.length === 0 ? s : next
         // a tab closed or opened elsewhere: what fills its place glides there (the one that went leaves, leaveGone)
       },
       { flip: true }

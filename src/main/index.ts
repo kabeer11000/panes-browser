@@ -873,7 +873,18 @@ function createWindow(): void {
 
   ipcMain.handle('tabs:get', () => tabs.initialData())
   ipcMain.handle('tabs:edge-get', () => tabs.edgeRunsNow())
-  ipcMain.on('tabs:create', (_e, input?: string) => tabs.create(input))
+  ipcMain.on('tabs:create', (_e, input?: string, opener?: number) =>
+    tabs.create(
+      input,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      undefined,
+      typeof opener === 'number' ? opener : undefined
+    )
+  )
   ipcMain.on('tabs:close', (_e, id: number) => tabs.close(id, true))
   ipcMain.on('tabs:close-many', (_e, ids: unknown) => {
     if (Array.isArray(ids)) tabs.closeMany(ids.filter((id): id is number => typeof id === 'number'))

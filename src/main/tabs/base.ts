@@ -462,6 +462,7 @@ export abstract class TabsBase {
         unloaded: t.unloaded,
         usedAt: t.usedAt,
         openedAt: t.openedAt,
+        ...(t.opener !== null && this.tabs.has(t.opener) ? { opener: t.opener } : {}),
         audible: this.sounding(t, wc),
         muted: wc.audioMuted,
         attention: attention.get(id) ?? NO_ATTENTION,

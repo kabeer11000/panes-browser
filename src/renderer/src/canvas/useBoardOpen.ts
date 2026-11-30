@@ -12,6 +12,7 @@ import {
   type SetStateAction
 } from 'react'
 import {
+  boundsOf,
   CARD_H,
   CARD_W,
   cardBox,
@@ -29,7 +30,7 @@ import { isMirror, samePage } from '@shared/share/doc'
 import { watchLive } from '@renderer/liveWatch'
 import { READER } from './model'
 import { type ExpandSource } from './Expanded'
-import { SHOW_CARD_WAIT, type Phase, type Pos } from './boardShared'
+import { SHOW_CARD_WAIT, type NewAt, type Phase, type Pos } from './boardShared'
 
 /** Opening a card to read it. */
 export function useBoardOpen({
@@ -103,9 +104,7 @@ export function useBoardOpen({
     stop: () => void
     warm: () => void
   }
-  setNewAt: Dispatch<
-    SetStateAction<{ sx: number; sy: number; wx: number; wy: number; fill?: number } | null>
-  >
+  setNewAt: Dispatch<SetStateAction<NewAt | null>>
   byId: Map<number, TabInfo>
   contents: Record<number, CanvasPageContent>
   calls: Set<number>
@@ -157,7 +156,11 @@ export function useBoardOpen({
     }
     showTab.current = null
     if (expandedNow.current === card.id) return // already open in the preview
-    const v = reveal(cardBox(card)) // the card's place once the board has glided to it
+    // the card's place once the board has glided to it; a tab opened from another brings that tab's card into view with
+    // it, so the board behind the preview (and after it closes) shows where it went and where it came from
+    const opener = tabsRef.current.find((t) => t.id === card.id)?.opener
+    const beside = s0?.cards.find((c) => c.id === opener)
+    const v = reveal(beside ? boundsOf([cardBox(card), cardBox(beside)])! : cardBox(card))
     setSel(new Set([`c:${card.id}`]))
     setExpanded({
       id: card.id,

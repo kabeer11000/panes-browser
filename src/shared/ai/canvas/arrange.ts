@@ -39,7 +39,7 @@ import {
 export const members = (s: CanvasState, frameId: string): CanvasCard[] =>
   s.cards.filter((c) => c.frame === frameId)
 
-const memberNotes = (s: CanvasState, frameId: string): CanvasNote[] =>
+export const memberNotes = (s: CanvasState, frameId: string): CanvasNote[] =>
   s.notes.filter((n) => n.frame === frameId)
 
 /** Tables, shapes and drawings that belong to a section. */

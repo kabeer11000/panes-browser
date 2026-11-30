@@ -35,6 +35,11 @@ export interface TabInfo {
   usedAt: number
   /** When it was opened this run (ms since epoch); 0 for a tab restored from the last run. */
   openedAt: number
+  /**
+   * The tab it was opened from (a link on that tab's page, Ctrl+T while on it), until it is left for another: where
+   * closing it goes back to, and where its card goes on the board (beside that tab's).
+   */
+  opener?: number
   /** The page is currently making sound. */
   audible: boolean
   /** Its media plays (sound or not, muted or not): what a play/pause button shows. Asked of the page itself. */

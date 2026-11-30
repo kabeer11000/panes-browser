@@ -123,6 +123,20 @@ export interface Incoming {
 
 export type Pos = Map<string, { x: number; y: number }>
 
+/**
+ * Something new asked for at a spot of the board: the screen point in the root, and where on the board. `fill`: a
+ * blank tab's card that was clicked (what is typed goes into that tab, in that spot). `from`: the tab open in the
+ * preview when Ctrl+T came (the new tab is opened from it, its card beside that tab's).
+ */
+export interface NewAt {
+  sx: number
+  sy: number
+  wx: number
+  wy: number
+  fill?: number
+  from?: number
+}
+
 export interface Item {
   key: string
   el: HTMLElement

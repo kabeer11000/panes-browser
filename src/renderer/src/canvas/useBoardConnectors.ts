@@ -35,7 +35,7 @@ import type { CardModel } from './model'
 import { markBox, marksOf } from '@shared/ai/canvasMarks'
 import { type Tool } from './Toolbar'
 import type { PendingConfirm } from './useFinder'
-import { CHROME, type Phase, type Pos, type Gesture, hit } from './boardShared'
+import { CHROME, type Phase, type Pos, type Gesture, type NewAt, hit } from './boardShared'
 import { useStableCallback } from '@renderer/hooks/useStableCallback'
 
 /** Connectors. */
@@ -133,11 +133,9 @@ export function useBoardConnectors({
   byId: Map<number, TabInfo>
   closeCards: (all: number[]) => void
   setSel: (s: Set<string>) => void
-  newAt: { sx: number; sy: number; wx: number; wy: number; fill?: number } | null
+  newAt: NewAt | null
   activeId: number | null
-  setNewAt: Dispatch<
-    SetStateAction<{ sx: number; sy: number; wx: number; wy: number; fill?: number } | null>
-  >
+  setNewAt: Dispatch<SetStateAction<NewAt | null>>
   showTab: RefObject<{ id: number; at: number } | null>
   findItems: (model: (card: { id: number }) => CardModel | null) => FindItem[]
   reveal: (b: Box) => Viewport
@@ -420,6 +418,9 @@ export function useBoardConnectors({
       showTab.current = { id, at: Date.now() }
       return
     }
+    // Ctrl+T from a page in the preview: opened from that tab, its card goes beside that tab's (useBoardTabSync)
+    if (at.from !== undefined && stRef.current?.cards.some((c) => c.id === at.from))
+      return window.api.createTab(text, at.from)
     placeNext.current = { x: at.wx, y: at.wy, t: Date.now() }
     window.api.createTab(text)
   }

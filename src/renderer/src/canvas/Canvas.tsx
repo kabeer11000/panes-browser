@@ -49,7 +49,8 @@ import {
   type Gesture,
   isEditable,
   EMPTY_MODEL,
-  type BoardLate
+  type BoardLate,
+  type NewAt
 } from './boardShared'
 import { useBoardPresence } from './useBoardPresence'
 import { useBoardSurroundings } from './useBoardSurroundings'
@@ -280,15 +281,8 @@ export function Canvas({
   const [linkStyle, setLinkStyle] = useState<Style>({ shape: 'curved', heads: 'end' })
   const linkStyleRef = useRef(linkStyle)
   const guides = useRef<SVGSVGElement>(null)
-  /** Something new asked for at a spot of the board (screen point in the root, and where on the board). */
-  // `fill`: a blank tab's card that was clicked: what is typed goes into that tab, in that spot
-  const [newAt, setNewAt] = useState<{
-    sx: number
-    sy: number
-    wx: number
-    wy: number
-    fill?: number
-  } | null>(null)
+  /** Something new asked for at a spot of the board (see NewAt). */
+  const [newAt, setNewAt] = useState<NewAt | null>(null)
   /** A tab opened from the board: its card goes where it was asked for. */
   const placeNext = useRef<{ x: number; y: number; t: number } | null>(null)
   /** Where the cards of tabs closed lately were (by tab id), for Ctrl+Shift+T to put them back. */
@@ -586,6 +580,7 @@ export function Canvas({
     stRef,
     reveal,
     expandedRef,
+    expandedNow,
     boardClip
   })
 
