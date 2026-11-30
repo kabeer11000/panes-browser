@@ -1190,16 +1190,13 @@ button {
    over it, nor draw over it) and names the pane whose header comes (Panes: head-shown). Its room opens at once and
    the page moves down in one step (no resizing every frame: a native view resized shows a stale frame), while the
    header slides down into the room; going, it slides up first (head-leaving), then the page takes the room back.
-   In a drag every header is out, as the drop targets are read from them. */
+   A drag leaves them as they are: its preview then has the layout the drop will make (no header rows that go again
+   on drop), and no strip opens above the pages where the page picture under the preview showed through. Drop
+   targets come from .pane-hit, not from the headers. */
 .app.heads-hover .pane:not(.head-shown) .pane-head {
   height: 0;
   margin-bottom: 0;
   overflow: hidden;
-}
-.app.heads-hover .panes.any-drag .pane .pane-head {
-  height: calc(20px * var(--d));
-  margin-bottom: 4px;
-  overflow: visible;
 }
 .app.heads-hover .pane.head-shown .pane-head {
   overflow: hidden;

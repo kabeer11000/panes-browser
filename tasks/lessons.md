@@ -167,3 +167,8 @@ read on code that was not the code on disk.
   or flag set before is gone) before measuring.
 - React's fiber flags stay on subtrees it skipped: counting "rendered" fibers from onCommitFiberRoot over-counts.
   Count renders with a temporary counter in the component itself.
+
+## Releases from GitHub add a commit (2026-11-30)
+The windows.yml workflow commits `chore(release)` on GitHub. After it runs, local main is behind: a push is rejected,
+and a release started right after the rejected push builds without the new commits (one was cancelled for that).
+Before pushing after a GitHub release: `git fetch` and `git rebase origin/main`, then push, then start the next run.
