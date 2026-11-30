@@ -147,7 +147,10 @@ export abstract class TabsLayout extends TabsNavigation {
   protected focusPane(id: number): void {
     // a pane of the canvas preview (its page or a split's other page): page actions go to the one being used
     if (this.canvasMode && (id === this.liveId || this.companions.has(id))) {
+      if (this.previewFocus === id) return
       this.previewFocus = id
+      // the preview shows which pane has the keyboard (its ring, its address) and points its header there
+      this.send('canvas:preview-focus', id)
       return
     }
     if (this.overlay || this.activeId === id || !this.visibleIds().includes(id)) return
@@ -367,6 +370,8 @@ export abstract class TabsLayout extends TabsNavigation {
   /** The canvas preview opened, changed card or closed (see pageTab). */
   setPreview(open: boolean, tab: number | null): void {
     if (open && !this.previewOpen) this.onScreen?.('preview')
+    // another card (or none): the keyboard is back on the card's own page until a pane is clicked
+    if (!open || tab !== this.previewTab) this.previewFocus = null
     this.previewOpen = open
     this.previewTab = open ? tab : null
   }

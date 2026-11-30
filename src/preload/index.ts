@@ -204,6 +204,7 @@ const api: PanesApi = {
     liveNav: (tabId, what) => ipcRenderer.send('canvas:live-nav', tabId, what),
     preview: (open, tab) => ipcRenderer.send('canvas:preview', open, tab),
     onPreviewKey: (cb) => subscribe<[PreviewKey]>('canvas:preview-key', cb),
+    onPreviewFocus: (cb) => subscribe<[number]>('canvas:preview-focus', cb),
     onLivePic: (cb) => subscribe<[number, string]>('canvas:live-pic', cb),
     navigate: (tab, input) => ipcRenderer.invoke('canvas:navigate', tab, input),
     onTool: (cb) => subscribe<[string, string, unknown]>('canvas:tool', cb),

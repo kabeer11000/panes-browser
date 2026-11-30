@@ -337,6 +337,8 @@ export interface PanesApi {
     preview(open: boolean, tab: number | null): void
     /** A page shortcut meant for the open preview (pressed in its live page, or anywhere while it is open). */
     onPreviewKey(cb: (key: PreviewKey) => void): () => void
+    /** A pane of the preview's split was clicked or typed in: page actions go to that tab from here on. */
+    onPreviewFocus(cb: (tabId: number) => void): () => void
     /** A fresh picture of the preview's live page, taken once it was still after being used or loaded. */
     onLivePic(cb: (tabId: number, pic: string) => void): () => void
     /** Load an address or search in a card's tab (null: a new background tab); the tab's id, or null. */

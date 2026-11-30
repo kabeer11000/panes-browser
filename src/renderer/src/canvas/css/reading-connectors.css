@@ -285,14 +285,19 @@
   background: var(--stage-bg);
 }
 /* a split view in the preview: its pages side by side, each a slot of its own */
-/* a split in the preview: the tab view's own panes (Panes.tsx), filling the page area */
+/* a split in the preview: the tab view's own panes (Panes.tsx), filling the page area. Inset like the tab view's
+   stage (.stage-wrap): each pane is a rounded page of its own with room round it, and the focused pane's ring, drawn
+   outside the pane, is not cut off by the panel's clipped edges */
 .cv-live-split {
   position: absolute;
   inset: 0;
 }
 .cv-live-split > .panes {
   position: absolute;
-  inset: 0;
+  inset: var(--edge);
+  /* the tab view's .panes fills its stage at 100%: here the inset sets the size, on all four sides */
+  width: auto;
+  height: auto;
 }
 /* over a single page while a strip tab is dragged: the whole page is a drop target */
 .cv-live-split.cv-drop-only {

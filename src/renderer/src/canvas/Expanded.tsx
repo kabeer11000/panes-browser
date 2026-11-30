@@ -27,6 +27,7 @@ import { Panes } from '@renderer/components/Panes'
 import { DropIndicator } from '@renderer/components/DragLayer'
 import { useTabDrag } from '@renderer/hooks/useTabDrag'
 import { applyDrop, leaves } from '@shared/layout'
+import { siteOf } from '@shared/screenTime'
 import { menuTook } from './useDismiss'
 import { EdgeSwipe, SWIPE_ZONES } from '@shared/edgeSwipe'
 import { Spring, reducedMotion } from '@renderer/motion'
@@ -231,10 +232,23 @@ export function Expanded({
       })
       .catch(() => undefined)
   }, [])
+  // In a split, the pane with the keyboard (main says which when a pane is clicked or typed in): its ring, and the
+  // header's address, title and buttons are that pane's. Back to the card's own page when the split or card changes.
+  const [paneFocus, setPaneFocus] = useState<number | null>(null)
+  useEffect(() => window.api.canvas.onPreviewFocus((id) => setPaneFocus(id)), [])
+  const splitIds = layout ? leaves(layout) : []
+  const inSplit = tab !== undefined && splitIds.includes(tab)
+  const focusTab = inSplit && paneFocus !== null && splitIds.includes(paneFocus) ? paneFocus : tab
+  const onPartner = focusTab !== undefined && focusTab !== tab
+  const focusPage = onPartner ? allTabs.find((t) => t.id === focusTab) : page
   // the address the page is at now (it moves on as the person browses in it), else the card's. A tab waking up
   // passes through about:blank for a moment on its way back: the card's address stands in, so the header holds still.
-  const href = (page?.url && page.url !== 'about:blank' ? page.url : '') || url
-  const caps = pageCaps(href, !!page && (page.private || page.tor))
+  const href =
+    (focusPage?.url && focusPage.url !== 'about:blank' ? focusPage.url : '') ||
+    (onPartner ? '' : url)
+  const caps = pageCaps(href, !!focusPage && (focusPage.private || focusPage.tor))
+  const headTitle = onPartner ? focusPage?.title || href : m.title
+  const headSite = onPartner ? (siteOf(href ?? '') ?? '') : m.site
   const canEditUrl = (m.kind === 'page' || m.kind === 'video') && (tab !== undefined || !!url)
   const editRef = useRef<() => void>(() => undefined)
   const liveReq = useRef(0)
@@ -715,7 +729,7 @@ export function Expanded({
     // (kept fresh, so there is no wait) while the popover is up, and comes back where it was
     grabShot()
     flushSync(() => setAddressOpen(true))
-    const text = await askSearch(anchorOver(titleEl.current), href ?? '', tab)
+    const text = await askSearch(anchorOver(titleEl.current), href ?? '', focusTab)
     asking.current = false
     setAddressOpen(false)
     if (text) void submitUrl(text)
@@ -723,6 +737,11 @@ export function Expanded({
   const submitUrl = async (input: string): Promise<void> => {
     const text = input.trim()
     if (!text || text === href) return
+    // the split's other pane: it goes there, in its own pane (the card's page and its live state are not touched)
+    if (onPartner && focusTab !== undefined) {
+      void window.api.canvas.navigate(focusTab, text)
+      return
+    }
     const id = await window.api.canvas.navigate(tab ?? null, text)
     if (id === null) return
     if (tab === undefined) onTab(id)
@@ -880,7 +899,7 @@ export function Expanded({
     if (r) window.api.toggleSitePanel({ x: r.x, y: r.y, width: r.width, height: r.height })
   }
   const nav = (how: 'back' | 'forward' | 'reload' | 'stop'): void => {
-    const id = tabRef.current
+    const id = onPartner && focusTab !== undefined ? focusTab : tabRef.current
     if (id !== null) window.api.canvas.liveNav(id, how)
   }
   const zoomLabel =
@@ -1041,19 +1060,19 @@ export function Expanded({
                 className={canEditUrl ? 'edit' : undefined}
                 onClick={canEditUrl ? () => void editAddress() : undefined}
               >
-                {m.title}
+                {headTitle}
               </strong>
               {canEditUrl ? (
                 <button
                   type="button"
                   className="cv-panel-site"
-                  title={`${href ?? m.site} (Ctrl+L to change)`}
+                  title={`${href || headSite} (Ctrl+L to change)`}
                   onClick={() => void editAddress()}
                 >
-                  {m.site || href}
+                  {headSite || href}
                 </button>
               ) : (
-                m.site && <span>{m.site}</span>
+                headSite && <span>{headSite}</span>
               )}
             </div>
             {live !== 'off' && caps.bookmark && page && (
@@ -1297,7 +1316,7 @@ export function Expanded({
                   <div className="cv-live-split">
                     <Panes
                       tabs={allTabs}
-                      activeId={tab ?? null}
+                      activeId={focusTab ?? null}
                       layout={layout}
                       preview={
                         drag?.target?.kind === 'pane'
