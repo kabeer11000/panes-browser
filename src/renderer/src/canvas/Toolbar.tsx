@@ -146,6 +146,15 @@ export function Toolbar({
   const [at, setAt] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const barWidth = useSelfWidth<HTMLDivElement>()
+  // stable: an inline ref callback is called again on every render (null, then the element), and each call
+  // re-attached the width observer
+  const barRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      box.current = el
+      barWidth(el)
+    },
+    [barWidth]
+  )
   const shapesBox = useRef<HTMLDivElement>(null)
   const blocksBox = useRef<HTMLDivElement>(null)
   const widgetsBox = useRef<HTMLDivElement>(null)
@@ -207,15 +216,7 @@ export function Toolbar({
     }
   })
   return (
-    <div
-      className="cv-bar"
-      role="toolbar"
-      aria-label="Canvas tools"
-      ref={(el) => {
-        box.current = el
-        barWidth(el)
-      }}
-    >
+    <div className="cv-bar" role="toolbar" aria-label="Canvas tools" ref={barRef}>
       <i className="cv-bar-pill" aria-hidden="true" />
       {NAV.map(toolButton)}
       <span className="cv-sep" aria-hidden="true" />
