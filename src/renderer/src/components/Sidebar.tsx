@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import {
   memo,
   useCallback,
@@ -12,6 +12,7 @@ import { leaves, type LayoutNode } from '@shared/layout'
 import type { TabGroup } from '@shared/tabgroups'
 import type { LoginEdits, PasswordPrompt, Settings, Space, TabInfo, TabsState } from '@shared/types'
 import { TabRow } from './TabRow'
+import { useKeyedPresence } from '@renderer/hooks/useKeyedPresence'
 import { AddressBar } from './AddressBar'
 import { SavePrompt } from './SavePrompt'
 import { SharingBar } from './SharingBar'
@@ -37,6 +38,9 @@ import { TabGroupHeader } from './TabGroupHeader'
 import { WindowControls } from './WindowControls'
 import { useGlider } from '@renderer/hooks/useGlider'
 import { useHostViews } from '@renderer/liveHost'
+
+/** How long a closed row or label is kept to fold away (the slower of the two: the label's spring). */
+const LIST_EXIT_MS = 350
 
 interface Props {
   tabs: TabInfo[]
@@ -161,6 +165,63 @@ export const Sidebar = memo(function Sidebar({
     />
   )
 
+  // The rows and group labels, in and out by a light keyed presence (useKeyedPresence): a change of the list (the
+  // drop of a split, a reorder) draws only the rows that changed, not all of them through AnimatePresence.
+  const listItems: React.JSX.Element[] = tabs.flatMap((t, i) => {
+    const tg = t.groupId === null ? undefined : groupById.get(t.groupId)
+    // A folded group shows only its header (and the tab you are on, so you never lose it).
+    if (tg?.collapsed && t.id !== activeId) {
+      return tg && tabs[i - 1]?.groupId !== t.groupId ? [headerFor(tg)] : []
+    }
+    const header = tg && tabs[i - 1]?.groupId !== t.groupId ? headerFor(tg) : null
+    const gi = group.indexOf(t.id)
+    const inSplit = gi !== -1
+    // The split as drawn (a folded group hides some tiles): its first and last tile carry the curved ends.
+    const firstDrawn = inSplit && drawnSplit[0] === t.id
+    const lastDrawn = inSplit && drawnSplit[drawnSplit.length - 1] === t.id
+    const lone = t.id === activeId && !inSplit
+    const footTop = lone || (pairHasActive && firstDrawn)
+    const footBottom = lone || (pairHasActive && lastDrawn)
+    const row = (
+      <TabRow
+        key={t.id}
+        tab={t}
+        className={
+          'tab-row' +
+          (t.id === activeId ? ' active' : '') +
+          (picked.has(t.id) ? ' picked' : '') +
+          (t.pinned ? ' pinned' : '') +
+          (tg ? ' grouped' : '') +
+          (inSplit ? ' in-split' : '') +
+          (inSplit && pairHasActive ? ' pair-active' : '') +
+          (firstDrawn ? ' pair-first' : '') +
+          (lastDrawn ? ' pair-last' : '') +
+          (t.unloaded ? ' unloaded' : '') +
+          (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
+          (t.attention.call === 'ringing' ? ' ringing' : '') +
+          (gi === 0 ? ' group-first' : '') +
+          (inSplit && gi === group.length - 1 ? ' group-last' : '')
+        }
+        rowH={rowH}
+        groupColor={tg?.color ?? null}
+        footTop={footTop}
+        footBottom={footBottom}
+        inSplit={inSplit}
+        isActive={t.id === activeId}
+        live={liveTabs.has(t.id)}
+        picked={picked.has(t.id)}
+        onDown={onRowDown}
+        pickedIds={pickedIds}
+      />
+    )
+    return header ? [header, row] : [row]
+  })
+  const listNodes = useKeyedPresence(
+    listItems.map((node) => ({ key: String(node.key), node })),
+    LIST_EXIT_MS,
+    activeSpaceId // the list is remounted per space (below): it starts over too
+  )
+
   return (
     <div className="sidebar-inner">
       <div className="sidebar-top drag">
@@ -271,57 +332,7 @@ export const Sidebar = memo(function Sidebar({
         }}
       >
         <span className="tab-glider" ref={gliderRef} aria-hidden="true" />
-        <AnimatePresence initial={false}>
-          {tabs.flatMap((t, i) => {
-            const tg = t.groupId === null ? undefined : groupById.get(t.groupId)
-            // A folded group shows only its header (and the tab you are on, so you never lose it).
-            if (tg?.collapsed && t.id !== activeId) {
-              return tg && tabs[i - 1]?.groupId !== t.groupId ? [headerFor(tg)] : []
-            }
-            const header = tg && tabs[i - 1]?.groupId !== t.groupId ? headerFor(tg) : null
-            const gi = group.indexOf(t.id)
-            const inSplit = gi !== -1
-            // The split as drawn (a folded group hides some tiles): its first and last tile carry the curved ends.
-            const firstDrawn = inSplit && drawnSplit[0] === t.id
-            const lastDrawn = inSplit && drawnSplit[drawnSplit.length - 1] === t.id
-            const lone = t.id === activeId && !inSplit
-            const footTop = lone || (pairHasActive && firstDrawn)
-            const footBottom = lone || (pairHasActive && lastDrawn)
-            const row = (
-              <TabRow
-                key={t.id}
-                tab={t}
-                className={
-                  'tab-row' +
-                  (t.id === activeId ? ' active' : '') +
-                  (picked.has(t.id) ? ' picked' : '') +
-                  (t.pinned ? ' pinned' : '') +
-                  (tg ? ' grouped' : '') +
-                  (inSplit ? ' in-split' : '') +
-                  (inSplit && pairHasActive ? ' pair-active' : '') +
-                  (firstDrawn ? ' pair-first' : '') +
-                  (lastDrawn ? ' pair-last' : '') +
-                  (t.unloaded ? ' unloaded' : '') +
-                  (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
-                  (t.attention.call === 'ringing' ? ' ringing' : '') +
-                  (gi === 0 ? ' group-first' : '') +
-                  (inSplit && gi === group.length - 1 ? ' group-last' : '')
-                }
-                rowH={rowH}
-                groupColor={tg?.color ?? null}
-                footTop={footTop}
-                footBottom={footBottom}
-                inSplit={inSplit}
-                isActive={t.id === activeId}
-                live={liveTabs.has(t.id)}
-                picked={picked.has(t.id)}
-                onDown={onRowDown}
-                pickedIds={pickedIds}
-              />
-            )
-            return header ? [header, row] : [row]
-          })}
-        </AnimatePresence>
+        {listNodes}
         <button className="tab-row new" onClick={() => window.api.createTab()}>
           <PlusIcon />
           <span className="tab-title">New tab</span>

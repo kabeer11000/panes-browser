@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { memo, type PointerEvent } from 'react'
 import type { TabInfo } from '@shared/types'
+import type { PresenceProps } from '@renderer/hooks/useKeyedPresence'
 import { TabTitle } from './TabTitle'
 import { TabFavicon } from './TabFavicon'
 import { CallBadge } from './CallBadge'
@@ -23,7 +24,7 @@ const TRANSITION = {
 } as const
 const stop = (e: PointerEvent): void => e.stopPropagation()
 
-interface Props {
+interface Props extends PresenceProps {
   tab: TabInfo
   /** Every state class of the row (active, picked, in a split, dragged, a drop line...), worked out by the list. */
   className: string
@@ -62,18 +63,23 @@ export const TabRow = memo(function TabRow({
   live,
   picked,
   onDown,
-  pickedIds
+  pickedIds,
+  appear = false,
+  exiting = false
 }: Props): React.JSX.Element {
+  // in and out by the list's presence (useKeyedPresence): a closed tab's row stays a tenth of a second to fold away
   return (
     <motion.div
       layout="position"
-      data-tab-id={t.id}
+      data-tab-id={exiting ? undefined : t.id}
       className={className}
-      initial={INITIAL}
-      animate={{ opacity: 1, height: rowH, scale: 1 }}
-      exit={EXIT}
+      initial={appear ? INITIAL : false}
+      animate={exiting ? EXIT : { opacity: 1, height: rowH, scale: 1 }}
       transition={TRANSITION}
-      style={groupColor ? ({ ['--gc' as string]: groupColor } as React.CSSProperties) : undefined}
+      style={{
+        ...(groupColor ? { ['--gc' as string]: groupColor } : null),
+        ...(exiting ? { pointerEvents: 'none' as const } : null)
+      }}
       onPointerDown={(e) => onDown(e, t.id)}
       onContextMenu={(e) => {
         e.preventDefault()

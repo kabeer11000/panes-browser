@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { TabGroup } from '@shared/tabgroups'
 import type { TabInfo } from '@shared/types'
+import type { PresenceProps } from '@renderer/hooks/useKeyedPresence'
 import { ChevronIcon, SpeakerIcon } from './icons'
 
 /**
@@ -29,7 +30,7 @@ export function GroupAudio({ members }: { members: TabInfo[] }): React.JSX.Eleme
   )
 }
 
-interface Props {
+interface Props extends PresenceProps {
   group: TabGroup
   count: number
   members: TabInfo[]
@@ -85,7 +86,9 @@ export function TabGroupHeader({
   height,
   renaming,
   onStartRename,
-  onDoneRenaming
+  onDoneRenaming,
+  appear = false,
+  exiting = false
 }: Props): React.JSX.Element {
   const toggle = (): void => window.api.updateGroup(group.id, { collapsed: !group.collapsed })
 
@@ -96,9 +99,9 @@ export function TabGroupHeader({
       data-group-drop={group.id}
       className={'group-head no-drag' + (group.collapsed ? ' collapsed' : '')}
       style={{ ['--gc' as string]: group.color }}
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height }}
-      exit={{ opacity: 0, height: 0 }}
+      // in and out by the list's presence (useKeyedPresence)
+      initial={appear ? { opacity: 0, height: 0 } : false}
+      animate={exiting ? { opacity: 0, height: 0 } : { opacity: 1, height }}
       transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.7 }}
       role="button"
       tabIndex={0}
