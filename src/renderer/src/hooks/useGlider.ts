@@ -73,9 +73,11 @@ export function useGlider(
     }
     follow()
     // shown later, or resized (a hidden Settings category opened, the window narrowed): measured again then. It
-    // stayed empty before, until the value changed.
+    // stayed empty before, until the value changed. The border box, so a change of padding counts too: side tabs
+    // joining the page pad the list (redesign.css, .tabs-join), which moves every row with no change of content size,
+    // and after a switch from top tabs the card sat that far above the tab until the next tab switch.
     const ro = new ResizeObserver(() => measure())
-    ro.observe(box)
+    ro.observe(box, { box: 'border-box' })
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
