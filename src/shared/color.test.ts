@@ -109,12 +109,17 @@ describe('contrast guard', () => {
   })
 })
 
-import { accentFor, chromeVars, hexToHsl } from './color'
+import { accentFor, chromeVars, hexToHsl, safeAccent, spaceAccent } from './color'
 
 describe('accentFor', () => {
   const DEF = '#8b8bff'
-  test('a colour chosen in settings always wins', () => {
+  test('a colour chosen in settings wins when it shows', () => {
     expect(accentFor('#ff0000', DEF, '#2bb3a3', true)).toBe('#ff0000')
+  })
+  test('a chosen colour that would not show is made safe, keeping its hue', () => {
+    const a = accentFor('#fff6a8', DEF, '#2bb3a3', false) // a pale yellow on a light window
+    expect(contrastRatio(a, '#eeeef4')).toBeGreaterThanOrEqual(3)
+    expect(Math.abs(hexToHsl(a).h - hexToHsl('#fff6a8').h)).toBeLessThan(4)
   })
   test('a space lends its own muted hue, whatever its tint', () => {
     const a = hexToHsl(accentFor(DEF, DEF, '#2bb36a', true))
@@ -141,5 +146,60 @@ describe('chromeVars', () => {
     const v = chromeVars({ color: '#f2d94e', color2: null, tint: 0.7 }, true, '#8b8bff', '#8b8bff')
     expect(Number.parseInt(v['--tint'])).toBeLessThan(40)
     expect(v['--space2']).toBe('#f2d94e')
+  })
+})
+
+describe('safeAccent', () => {
+  const LIGHT = '#eeeef4'
+  const DARK = '#15151b'
+  const shows = (c: string, dark: boolean): boolean => contrastRatio(c, dark ? DARK : LIGHT) >= 3
+  test('pure white and pure black never come out as they are, in either theme', () => {
+    for (const dark of [false, true]) {
+      for (const c of ['#ffffff', '#000000']) {
+        const a = safeAccent(c, dark)
+        expect(a).not.toBe(c)
+        expect(shows(a, dark)).toBe(true)
+        const l = hexToHsl(a).l
+        expect(l).toBeGreaterThan(0.2)
+        expect(l).toBeLessThan(0.9)
+      }
+    }
+  })
+  test('greys stay grey and show', () => {
+    for (const c of ['#888888', '#dddddd', '#222222'])
+      for (const dark of [false, true]) {
+        const a = safeAccent(c, dark)
+        expect(hexToHsl(a).s).toBeLessThan(0.05)
+        expect(shows(a, dark)).toBe(true)
+      }
+  })
+  test('a colour that already shows is kept exactly', () => {
+    expect(safeAccent('#5b5bd6', false)).toBe('#5b5bd6')
+    expect(safeAccent('#8b8bff', true)).toBe('#8b8bff')
+  })
+  test('very light and very dark colours keep their hue and show', () => {
+    const cases: Array<[string, boolean]> = [
+      ['#e8f4ff', false],
+      ['#0a1a40', true],
+      ['#fff200', false],
+      ['#3a0050', true]
+    ]
+    for (const [c, dark] of cases) {
+      const a = safeAccent(c, dark)
+      expect(shows(a, dark)).toBe(true)
+      expect(Math.abs(hexToHsl(a).h - hexToHsl(c).h)).toBeLessThan(6)
+    }
+  })
+})
+
+describe('spaceAccent', () => {
+  test('a purple space lends a purple accent, not black (the reported case)', () => {
+    for (const dark of [false, true]) {
+      const a = spaceAccent('#6e7bff', dark)
+      const hsl = hexToHsl(a)
+      expect(hsl.s).toBeGreaterThan(0.25)
+      expect(hsl.l).toBeGreaterThan(0.28)
+      expect(Math.abs(hsl.h - hexToHsl('#6e7bff').h)).toBeLessThan(6)
+    }
   })
 })

@@ -335,15 +335,21 @@ export function Settings(): React.JSX.Element {
             </Row>
             <Row label="Accent colour">
               <div className="swatches">
-                {ACCENTS.map((c) => (
-                  <button
-                    key={c}
-                    className={'swatch' + (s.accent.toLowerCase() === c ? ' on' : '')}
-                    style={{ background: c }}
-                    aria-label={c}
-                    onClick={() => void update({ accent: c })}
-                  />
-                ))}
+                {ACCENTS.map((c) => {
+                  // the default is not this colour: it means "the space's own", shown as the accent the space
+                  // lends now (--space-accent, shared/color.ts spaceAccent), so the swatch is what you get
+                  const space = c === DEFAULT_SETTINGS.accent
+                  return (
+                    <button
+                      key={c}
+                      className={'swatch' + (s.accent.toLowerCase() === c ? ' on' : '')}
+                      style={{ background: space ? `var(--space-accent, ${c})` : c }}
+                      aria-label={space ? 'Space colour' : c}
+                      title={space ? 'Space colour: follows the space you are in' : undefined}
+                      onClick={() => void update({ accent: c })}
+                    />
+                  )
+                })}
                 <input
                   type="color"
                   value={s.accent}

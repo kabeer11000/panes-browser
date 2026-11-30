@@ -179,10 +179,41 @@ const ACCENT_MIN_CONTRAST = 3 // loaders, switches and focus rings need to be se
 
 const ACCENT_CHROMA = 0.6 // how much of the space colour's saturation the accent keeps: calm, not neon
 
+/** An accent is never this close to black or white: it would read as ink or as the page, not as a highlight. */
+const ACCENT_MIN_L = 0.28
+const ACCENT_MAX_L = 0.82
+
 /**
- * The interface highlight. A colour the user picked in Settings wins. Otherwise the accent is the space's own
- * hue, muted, and nudged toward light or dark until it shows against the window. It does not depend on how
- * strongly the background is tinted, so every space has an accent that belongs to it.
+ * A colour made fit to be the accent in this theme: kept as it is when it already shows, else only its lightness moves
+ * (hue and saturation stay), first out of the near-black and near-white ends, then just far enough to reach
+ * ACCENT_MIN_CONTRAST against the window. Pure white, pure black, greys and very light or very dark picks all land on
+ * a usable colour, and the result is the nearest one to what was asked for.
+ */
+export function safeAccent(color: string, dark: boolean): string {
+  const base = dark ? UI_TEXT.dark.base : UI_TEXT.light.base
+  const { h, s } = hexToHsl(color)
+  const l0 = Math.min(ACCENT_MAX_L, Math.max(ACCENT_MIN_L, hexToHsl(color).l))
+  const at = (l: number): string => hslToHex({ h, s, l })
+  const shows = (l: number): boolean => contrastRatio(at(l), base) >= ACCENT_MIN_CONTRAST
+  const start = l0 === hexToHsl(color).l ? color : at(l0)
+  if (contrastRatio(start, base) >= ACCENT_MIN_CONTRAST) return start
+  // the window is dark: lighter until it shows; light: darker. The nearest lightness that shows, found by halving.
+  let near = l0
+  let far = dark ? 1 : 0
+  if (!shows(far)) return at(far)
+  for (let i = 0; i < 24; i++) {
+    const mid = (near + far) / 2
+    if (shows(mid)) far = mid
+    else near = mid
+  }
+  return at(far)
+}
+
+/**
+ * The interface highlight. A colour the user picked in Settings wins, made safe for the theme (safeAccent). Otherwise
+ * the accent is the space's own hue, muted, made safe the same way: only its lightness moves, so it stays a colour
+ * (mixing it toward black, as before, turned a purple space's accent near-black). It does not depend on how strongly
+ * the background is tinted, so every space has an accent that belongs to it.
  */
 export function accentFor(
   setting: string,
@@ -190,16 +221,14 @@ export function accentFor(
   color: string,
   dark: boolean
 ): string {
-  if (setting.toLowerCase() !== defaultAccent.toLowerCase()) return setting
-  const base = dark ? UI_TEXT.dark.base : UI_TEXT.light.base
-  const toward = dark ? '#ffffff' : '#000000'
+  if (setting.toLowerCase() !== defaultAccent.toLowerCase()) return safeAccent(setting, dark)
+  return spaceAccent(color, dark)
+}
+
+/** The accent a space lends when none is picked: its hue, muted (ACCENT_CHROMA), made safe for the theme. */
+export function spaceAccent(color: string, dark: boolean): string {
   const { h, s, l } = hexToHsl(color)
-  const muted = hslToHex({ h, s: s * ACCENT_CHROMA, l })
-  let c = muted
-  for (let t = 0; t <= 0.9 && contrastRatio(c, base) < ACCENT_MIN_CONTRAST; t += 0.1) {
-    c = mixHex(muted, toward, t)
-  }
-  return c
+  return safeAccent(hslToHex({ h, s: s * ACCENT_CHROMA, l }), dark)
 }
 
 /** The CSS variables that make a view wear the window's colours: shared by the window and its popover views. */
@@ -216,6 +245,8 @@ export function chromeVars(
     '--space2': theme.color2 ?? theme.color,
     '--tint': `${Math.round(safe * 100)}%`,
     '--accent': accent,
+    // the accent the space itself would lend (Settings shows it on the "Space colour" swatch)
+    '--space-accent': spaceAccent(theme.color, dark),
     // what reads on a solid accent surface (a chosen tool, a primary button): white or near-black, whichever is clearer
     '--accent-fg':
       contrastRatio(accent, '#ffffff') >= contrastRatio(accent, '#16161a') ? '#ffffff' : '#16161a'
