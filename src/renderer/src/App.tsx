@@ -1236,6 +1236,7 @@ function App(): React.JSX.Element {
                     spaceId={activeSpaceId}
                     spaces={spaces}
                     nowPlaying={nowPlaying}
+                    notice={notice}
                     layout={layout}
                     onExit={(pick) => {
                       setQuiet(false)

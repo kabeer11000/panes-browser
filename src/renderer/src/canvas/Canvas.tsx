@@ -13,7 +13,7 @@ import {
 import { type LayoutNode } from '@shared/layout'
 import { type CanvasPageContent } from '@shared/ai/canvasItems'
 import { openerOf } from '@shared/ai/connectors'
-import type { PlayingTab, Space, TabInfo } from '@shared/types'
+import type { PlayingTab, Space, TabInfo, TabsState } from '@shared/types'
 import { WindowControls } from '@renderer/components/WindowControls'
 import { AiGlow } from './AiGlow'
 import { FrameBar } from './Cards'
@@ -98,6 +98,8 @@ interface Props {
   spaces?: Space[]
   /** Now playing in every space (TabsState.nowPlaying): the island in the strip and the preview. */
   nowPlaying?: PlayingTab[]
+  /** What main has to say (TabsState.notice: a session saved, tabs dumped): shown as the board's toast. */
+  notice?: TabsState['notice']
 }
 
 export function Canvas({
@@ -107,6 +109,7 @@ export function Canvas({
   spaceId,
   spaces = [],
   nowPlaying,
+  notice = null,
   onExit,
   dim = false,
   layout = null,
@@ -517,6 +520,15 @@ export function Canvas({
     setToolBoth,
     setFirstKey
   })
+  // Main's short messages (a saved session...) were shown only by the tab view's status chips, and the board has no
+  // sidebar or strip: Save tabs as session said nothing there. A new one is the board's toast; one already showing
+  // when the board opens is not shown again.
+  const shownNotice = useRef<number | null>(notice?.id ?? null)
+  useEffect(() => {
+    if (!notice || notice.id === shownNotice.current) return
+    shownNotice.current = notice.id
+    toastNow(notice.text)
+  }, [notice, toastNow])
 
   // ---- keyboard ----
   useBoardKeys({
