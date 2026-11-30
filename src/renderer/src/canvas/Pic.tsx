@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from 'react'
-import { bad, full, prepare, small } from './pics'
+import { bad, full, prepare, small, smallTurns } from './pics'
 import { useBoardLod } from './boardLod'
 
 /**
@@ -24,15 +24,33 @@ export function Pic({
   const low = lowProp ?? boardLow
   const fullOk = full.has(src)
   const smallUrl = small.peek(src)
+  // Zoomed far out, a card showing its full picture moves to the small copy on its turn (smallTurns, a few cards a
+  // frame). Drawn thirty times smaller than it is, the full picture aliased (hard dots, colour speckle, shimmer as the
+  // board moved); the small copy is shrunk properly beforehand. Swapping every card at once was the stall that made
+  // cards keep their full picture outright, and with it nearly every card kept it (its small copy was rarely ready
+  // as it mounted).
+  const [turned, setTurned] = useState(false)
+  const [turnLow, setTurnLow] = useState(low)
+  if (turnLow !== low) {
+    setTurnLow(low)
+    setTurned(false)
+  }
+  useEffect(() => {
+    if (!low) return
+    let dead = false
+    void smallTurns.turn().then(() => {
+      if (!dead) setTurned(true)
+    })
+    return () => {
+      dead = true
+    }
+  }, [low])
   // a new picture of the same card (the page changed) replaces the old one once it is decoded, not before
-  // A card already showing its picture keeps it as the board zooms far out: swapping every card on screen to its small
-  // copy the moment the board settled was a new picture for the graphics card to take in for each of them at once (a
-  // stall of a third of a second). Only cards that come into view zoomed out start with the small copy.
   const pick = (keep: string | null): string | null =>
     bad.has(src)
       ? null
       : low
-        ? keep === src
+        ? keep === src && (!turned || !smallUrl)
           ? src
           : (smallUrl ?? (fullOk ? src : null))
         : fullOk

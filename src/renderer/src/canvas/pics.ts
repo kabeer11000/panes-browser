@@ -1,4 +1,5 @@
 import { Lru } from '@shared/lru'
+import { Paced } from '@shared/paced'
 import ShrinkWorker from './shrinkWorker?worker&inline'
 
 /**
@@ -19,6 +20,11 @@ const SMALL_KEEP = 1000
 const AT_ONCE = 3
 
 export const full = new Lru<string, HTMLImageElement>(FULL_PX)
+/**
+ * Cards moving to their small copy as the board goes far out take turns, a few a frame: all at once was a new texture
+ * each for the graphics card on the same frame (a third of a second's stall).
+ */
+export const smallTurns = new Paced(4, (run) => requestAnimationFrame(() => run()))
 export const small = new Lru<string, string>(SMALL_KEEP, (_k, url) => {
   if (url.startsWith('blob:')) URL.revokeObjectURL(url)
 })
