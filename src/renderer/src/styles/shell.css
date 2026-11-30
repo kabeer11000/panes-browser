@@ -1080,8 +1080,8 @@ button {
 .pane-head {
   background: none;
   border-radius: 0;
-  height: calc(24px * var(--d));
-  margin-bottom: 5px;
+  height: calc(20px * var(--d));
+  margin-bottom: 4px;
   padding: 0 2px;
   font-size: var(--fs-s);
   position: relative;
@@ -1159,25 +1159,22 @@ button {
   box-shadow: var(--shadow-2);
 }
 
-/* focus marker in the rim: a dot, not a line, so it never clashes with the rounded body ring */
-.pane-head::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-left: 2px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
+/* Headers on hover (the paneHeadsOnHover setting): the strip keeps its place, so the page under it never moves (the
+   page is a native view: nothing can float over it), and only its contents fade. They come in at once on the strip
+   and leave a moment after the pointer does, so passing over the gap between pages does not flicker them. In a drag
+   every header shows, as the drop targets are read from them. */
+.app.heads-hover .pane-head > * {
   opacity: 0;
-  transform: scale(0.4);
-  transition:
-    opacity var(--dur),
-    transform var(--dur-slow) var(--ease);
+  transition: opacity var(--dur-fast) 0.25s;
 }
-.pane.focused .pane-head::before {
+.app.heads-hover .pane-head:hover > *,
+.app.heads-hover .panes.any-drag .pane-head > * {
   opacity: 1;
-  transform: scale(1);
+  transition-delay: 0s;
+}
+/* a hidden header's close button stays out of reach until the header is out */
+.app.heads-hover .pane-head:not(:hover) .pane-btn {
+  pointer-events: none;
 }
 
 /* ---- stack cards: one consistent size, split groups drawn as a mini tiled layout ---- */

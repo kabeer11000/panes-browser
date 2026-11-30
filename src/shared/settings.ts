@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   newTabDither: true,
   autoHideTopBar: false,
   frostedGlass: false,
+  paneHeadsOnHover: true,
   tooltips: true,
   menuShortcuts: false,
   usageStats: false,

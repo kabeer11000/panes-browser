@@ -945,6 +945,8 @@ function App(): React.JSX.Element {
     <div
       className={
         'app themed' +
+        // split view headers show on hover: in the tab view and in the board's preview alike (shell.css)
+        (settings.paneHeadsOnHover ? ' heads-hover' : '') +
         (showSidebar ? '' : ' sidebar-closed') +
         (hoverShown ? ' hover-open' : '') +
         (barOver ? ' bar-over' : '') +

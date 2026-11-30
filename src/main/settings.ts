@@ -26,7 +26,7 @@ import { serverOrigin, turnServer } from '@shared/share/servers'
 type Listener = (settings: Settings) => void
 
 /** Validates untrusted patches (they can come from a panes:// page) before applying them. */
-function sanitize(patch: Partial<Settings>): Partial<Settings> {
+export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   const out: Partial<Settings> = {}
   if (patch.searchEngine && patch.searchEngine in SEARCH_ENGINES)
     out.searchEngine = patch.searchEngine
@@ -61,6 +61,7 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
   }
   if (typeof patch.autoHideTopBar === 'boolean') out.autoHideTopBar = patch.autoHideTopBar
   if (typeof patch.frostedGlass === 'boolean') out.frostedGlass = patch.frostedGlass
+  if (typeof patch.paneHeadsOnHover === 'boolean') out.paneHeadsOnHover = patch.paneHeadsOnHover
   if (typeof patch.tooltips === 'boolean') out.tooltips = patch.tooltips
   if (typeof patch.menuShortcuts === 'boolean') out.menuShortcuts = patch.menuShortcuts
   if (typeof patch.usageStats === 'boolean') out.usageStats = patch.usageStats

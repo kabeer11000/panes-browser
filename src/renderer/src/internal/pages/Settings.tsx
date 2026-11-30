@@ -302,6 +302,16 @@ export function Settings(): React.JSX.Element {
               />
             </Row>
             <Row
+              label="Split view headers on hover"
+              hint="A page's title bar in a split shows when you point at the strip above the page, or while you drag."
+            >
+              <Toggle
+                label="Split view headers on hover"
+                on={s.paneHeadsOnHover}
+                onChange={(v) => void update({ paneHeadsOnHover: v })}
+              />
+            </Row>
+            <Row
               label="Tooltips"
               hint="Names and shortcuts shown when you rest the pointer on a button."
             >

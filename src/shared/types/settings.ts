@@ -68,6 +68,8 @@ export interface Settings {
   autoHideTopBar: boolean
   /** The board's bars and popovers translucent with a blur behind (off in efficient mode, whatever this says). */
   frostedGlass: boolean
+  /** Split view: a pane's header (its title, grip and close) shows only while the pointer is on its strip, or in a drag. */
+  paneHeadsOnHover: boolean
   /** Panes' own tooltips on its buttons (and no system ones in their place when off). */
   tooltips: boolean
   /** Keyboard shortcuts listed beside the items in menus (right-click menus, the board's space list). Off by

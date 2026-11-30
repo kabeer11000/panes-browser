@@ -243,7 +243,14 @@ export function Panes({
   useEffect(() => () => endRef.current(), [])
 
   return (
-    <div className={'panes' + (resizing || windowResizing ? ' resizing' : '')} ref={containerRef}>
+    <div
+      className={
+        'panes' +
+        (resizing || windowResizing ? ' resizing' : '') +
+        (dragId !== null ? ' any-drag' : '')
+      }
+      ref={containerRef}
+    >
       {/* no fade on mount: Panes mounts again on leaving the canvas, and the page must be there at once */}
       <AnimatePresence initial={false}>
         {frames &&
