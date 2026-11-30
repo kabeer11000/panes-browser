@@ -173,8 +173,10 @@ export function useBoardScroll({
     const el = root.current
     if (!el) return
     const wheel = (e: WheelEvent): void => {
-      // what scrolls on its own: text boxes, the preview, the space editor and the board's menus
-      if ((e.target as HTMLElement).closest('textarea,.cv-expand,.space-popover,.cv-menu')) return
+      // what scrolls on its own: text boxes, the preview, the space editor, the board's menus and the side panels
+      // (the assistant and the space chat)
+      if ((e.target as HTMLElement).closest('textarea,.cv-expand,.space-popover,.cv-menu,.cv-dock'))
+        return
       e.preventDefault()
       e.stopPropagation() // App turns Ctrl + wheel into the tab stack
       if (phaseRef.current !== 'open') return
