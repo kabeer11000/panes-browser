@@ -30,3 +30,18 @@ export function mapRect(r: Rect, from: Rect, to: Rect): Rect {
     height: r.height * fy
   }
 }
+
+/**
+ * A native view placed where it can be seen, at least in part, in a window of this content size. A view parked off
+ * screen (the tab view's pages while an overlay is up) is not.
+ */
+export function onScreen(r: Rect, width: number, height: number): boolean {
+  return (
+    r.width > 0 &&
+    r.height > 0 &&
+    r.x < width &&
+    r.y < height &&
+    r.x + r.width > 0 &&
+    r.y + r.height > 0
+  )
+}

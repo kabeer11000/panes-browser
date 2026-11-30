@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { innerRect, mapRect } from './geometry'
+import { innerRect, mapRect, onScreen } from './geometry'
 
 describe('innerRect', () => {
   test('whole pixels stay as they are', () => {
@@ -46,5 +46,17 @@ describe('mapRect', () => {
   test('at rest it changes nothing', () => {
     const r = { x: 20, y: 50, width: 600, height: 400 }
     expect(mapRect(r, rest, rest)).toEqual(r)
+  })
+})
+
+describe('onScreen', () => {
+  test('a view in the window, even in part', () => {
+    expect(onScreen({ x: 10, y: 10, width: 100, height: 100 }, 800, 600)).toBe(true)
+    expect(onScreen({ x: 750, y: 550, width: 200, height: 200 }, 800, 600)).toBe(true)
+  })
+  test('a view parked off screen, or empty', () => {
+    expect(onScreen({ x: -20000, y: 0, width: 800, height: 600 }, 800, 600)).toBe(false)
+    expect(onScreen({ x: 800, y: 0, width: 100, height: 100 }, 800, 600)).toBe(false)
+    expect(onScreen({ x: 0, y: 0, width: 0, height: 100 }, 800, 600)).toBe(false)
   })
 })

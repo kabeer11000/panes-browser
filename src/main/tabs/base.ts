@@ -9,6 +9,7 @@ import {
   type WebContents
 } from 'electron'
 import { type TabGroup } from '@shared/tabgroups'
+import { onScreen } from '@shared/geometry'
 import { siteKey, siteThemeCss } from '@shared/sitetheme'
 import { isCapturing } from '@shared/capture'
 import {
@@ -164,8 +165,13 @@ export abstract class TabsBase {
   circleTarget(): { wc: WebContents; bounds: Rect; kind: TabKind } | null {
     const t = this.pageTab()
     const wc = t && !t.unloaded ? liveContents(t) : null
-    if (!t || !wc || wc.isDestroyed() || !t.view.getVisible() || this.overlay) return null
-    return { wc, bounds: t.view.getBounds(), kind: kindOf(t) }
+    if (!t || !wc || wc.isDestroyed() || !t.view.getVisible()) return null
+    // On screen, not "no overlay": the board holds the overlay for as long as it is open, and its preview's page is
+    // on screen all the same (circling it never started). A tab view page parked off screen under an overlay is not.
+    const bounds = t.view.getBounds()
+    const [w, h] = this.win.getContentSize()
+    if (!onScreen(bounds, w, h)) return null
+    return { wc, bounds, kind: kindOf(t) }
   }
   /** Ctrl+P (our print view) and Ctrl+Shift+P (the system dialog). */
   onPrint: ((system: boolean) => void) | null = null

@@ -24,6 +24,9 @@ import {
 import type { TabKind } from '@shared/tabkind'
 
 const LENS_TIMEOUT_MS = 20_000
+/** Started with the page out of sight for a moment (the command bar closing over it): wait this long for it. */
+const TARGET_WAIT_MS = 600
+const TARGET_POLL_MS = 40
 
 /** A world of our own in the page: the page's scripts cannot see or change what reads its text. */
 const WORLD = 1207
@@ -193,9 +196,12 @@ export class CircleSearch {
 
   async start(): Promise<void> {
     if (this.running || this.d.win.isDestroyed()) return
-    const t = this.d.target()
-    if (!t || t.wc.isDestroyed() || t.bounds.width < 40 || t.bounds.height < 40) return
-    this.running = true
+    this.running = true // a second start while this one waits for the page does nothing
+    const t = await this.targetSoon()
+    if (!t || t.wc.isDestroyed() || t.bounds.width < 40 || t.bounds.height < 40) {
+      this.running = false
+      return
+    }
     const stop = (): void => this.close()
     // the page leaving: not a same-document change (a hash, a history push), which a page makes on its own
     const left = (d: { isMainFrame: boolean; isSameDocument: boolean }): void => {
@@ -211,6 +217,18 @@ export class CircleSearch {
       t.wc.removeListener('did-start-navigation', left)
       t.wc.removeListener('destroyed', stop)
       this.close()
+    }
+  }
+
+  /**
+   * The page to circle, or null. Started from the command bar, the page is still out of sight under it for a moment
+   * (the bar closes, then the page comes back): it is waited for, up to TARGET_WAIT_MS.
+   */
+  private async targetSoon(): Promise<Target | null> {
+    for (let waited = 0; ; waited += TARGET_POLL_MS) {
+      const t = this.d.target()
+      if (t || waited >= TARGET_WAIT_MS || this.d.win.isDestroyed()) return t
+      await new Promise((r) => setTimeout(r, TARGET_POLL_MS))
     }
   }
 
