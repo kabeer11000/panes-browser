@@ -117,7 +117,7 @@ export function useBoardActions({
   addBlockAt: (kind: BlockKind | 'heading' | 'body', where?: { x: number; y: number }) => void
   onNoteText: (id: string, text: string | null) => void
   onWidget: (id: string, fn: (w: Widget) => Widget) => void
-  onNoteColor: (id: string) => void
+  onNoteColor: (ids: string[], c: number) => void
   onNoteSize: (id: string, textH: number) => void
   onRename: (id: string, name: string | null) => void
   deleteLinks: (ids: string[]) => void
@@ -315,16 +315,19 @@ export function useBoardActions({
       })),
     [edit]
   )
+  /** The notes' bar: these notes take colour `c`. */
   const onNoteColor = useCallback(
-    (id: string): void =>
+    (ids: string[], c: number): void =>
       void edit(
         (s) => ({
           ...s,
           notes: s.notes.map((n) =>
-            n.id === id ? { ...n, color: (n.color + 1) % NOTE_COLORS } : n
+            ids.includes(n.id)
+              ? { ...n, color: ((c % NOTE_COLORS) + NOTE_COLORS) % NOTE_COLORS }
+              : n
           )
         }),
-        { undo: 'Recoloured a note' }
+        { undo: ids.length === 1 ? 'Recoloured a note' : `Recoloured ${ids.length} notes` }
       ),
     [edit]
   )

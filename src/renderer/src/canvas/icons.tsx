@@ -308,3 +308,46 @@ export const StickyArt = ({ color = '#ffd966' }: { color?: string }): React.JSX.
     <path d="M5 30c6 1 11 6 12 13-5-4-9-6-12-6Z" fill="url(#sa-curl)" opacity="0.9" />
   </svg>
 )
+/* the selection bar's own icons */
+export const PencilIcon = (): React.JSX.Element => (
+  <Svg>
+    <path d="M10.6 2.9a1.5 1.5 0 0 1 2.1 2.1L5.6 12.1 2.8 13l.9-2.8Z" />
+    <path d="m9.4 4.1 2.1 2.1" />
+  </Svg>
+)
+export const LockIcon = (): React.JSX.Element => (
+  <Svg>
+    <rect x="3.4" y="7" width="9.2" height="6.6" rx="1.4" />
+    <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" />
+  </Svg>
+)
+export const UnlockIcon = (): React.JSX.Element => (
+  <Svg>
+    <rect x="3.4" y="7" width="9.2" height="6.6" rx="1.4" />
+    <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5-1" />
+  </Svg>
+)
+export const OutlineIcon = (): React.JSX.Element => (
+  <Svg>
+    <rect x="3" y="3" width="10" height="10" rx="1.6" />
+  </Svg>
+)
+export const ArrangeIcon = (): React.JSX.Element => (
+  <Svg>
+    <path d="M2.6 2.6v10.8" />
+    <rect x="5" y="4" width="8.4" height="3" rx="0.8" />
+    <rect x="5" y="9" width="5.4" height="3" rx="0.8" />
+  </Svg>
+)
+export const GroupIcon = (): React.JSX.Element => (
+  <Svg>
+    <path d="M2.6 4.6v-2h2M11.4 2.6h2v2M13.4 11.4v2h-2M4.6 13.4h-2v-2" />
+    <rect x="5.4" y="5.4" width="5.2" height="5.2" rx="0.8" />
+  </Svg>
+)
+export const UngroupIcon = (): React.JSX.Element => (
+  <Svg>
+    <rect x="2.6" y="2.6" width="5.4" height="5.4" rx="0.8" />
+    <rect x="8" y="8" width="5.4" height="5.4" rx="0.8" />
+  </Svg>
+)

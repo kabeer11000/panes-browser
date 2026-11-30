@@ -16,7 +16,6 @@ import { openerOf } from '@shared/ai/connectors'
 import type { PlayingTab, Space, TabInfo, TabsState } from '@shared/types'
 import { WindowControls } from '@renderer/components/WindowControls'
 import { AiGlow } from './AiGlow'
-import { FrameBar } from './Cards'
 import { NowPlaying, StripInbox, StripTab } from './TabStrip'
 import { ShareMenuContext } from './shareMenu'
 import { SearchGlyph } from './icons'
@@ -41,7 +40,6 @@ import { resetLift } from './lift'
 import { warmPics } from './pics'
 import {
   CHROME,
-  FRAME_HEAD_PX,
   type Phase,
   boardSwap,
   holdLeaving,
@@ -1061,7 +1059,7 @@ export function Canvas({
           if (
             s0 &&
             toolRef.current === 'select' &&
-            !t.closest('.cv-fbar,.cv-bar,button,input,textarea')
+            !t.closest('.cv-sbar,.cv-bar,button,input,textarea')
           ) {
             const w0 = world(e.clientX, e.clientY)
             const mk = markAt(s0, w0.x, w0.y, 6 / vp.get().k)
@@ -1159,29 +1157,14 @@ export function Canvas({
           groupSel={groupSel}
           duplicateSel={duplicateSel}
           deleteSelected={deleteSelected}
+          barFrame={
+            selFrame && editing !== selFrame.id && phase === 'open' && barShut !== sel
+              ? selFrame
+              : null
+          }
+          onFrameColor={onFrameColor}
+          onFrameDelete={onFrameDelete}
         />
-        {selFrame &&
-          editing !== selFrame.id &&
-          phase === 'open' &&
-          barShut !== sel &&
-          (() => {
-            const v = vp.get()
-            const top = selFrame.y * v.k + v.y
-            const below = top < 64
-            return (
-              <FrameBar
-                frame={selFrame}
-                at={{
-                  x: (selFrame.x + selFrame.w / 2) * v.k + v.x,
-                  y: below ? Math.max(top, 0) + FRAME_HEAD_PX : top,
-                  below
-                }}
-                onColor={onFrameColor}
-                onRename={startRename}
-                onDelete={onFrameDelete}
-              />
-            )
-          })()}
         {phase !== 'loading' && (
           <div
             className={'cv-top' + (expanded ? ' under' : '')}

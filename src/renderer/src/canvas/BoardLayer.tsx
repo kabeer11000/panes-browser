@@ -1,7 +1,9 @@
 import {
   CARD_H,
   CARD_W,
+  boundsOf,
   emptyState,
+  type CanvasFrame,
   fitView,
   type Box,
   shownCards,
@@ -17,6 +19,8 @@ import type { CardModel } from './model'
 import { RemoteCursors } from './Presence'
 import { Marks } from './Marks'
 import { MarkBar } from './MarkBar'
+import { FrameBar } from './FrameBar'
+import { NoteBar } from './NoteBar'
 import {
   alignMarks,
   distributeMarks,
@@ -27,7 +31,7 @@ import {
 } from '@shared/ai/canvasMarks'
 import { selectionBox } from '@shared/ai/canvasSelection'
 import { type Tool } from './Toolbar'
-import type { RefObject, Dispatch, SetStateAction } from 'react'
+import { useCallback, type RefObject, type Dispatch, type SetStateAction } from 'react'
 import type { SharePerson } from '@shared/types'
 import type { BoardLabel } from '@shared/ai/canvasLabels'
 import { type Phase, type Pos, BAR_ROOM } from './boardShared'
@@ -92,7 +96,10 @@ export function BoardLayer({
   edit,
   groupSel,
   duplicateSel,
-  deleteSelected
+  deleteSelected,
+  barFrame,
+  onFrameColor,
+  onFrameDelete
 }: {
   layer: RefObject<HTMLDivElement | null>
   presence: {
@@ -109,7 +116,7 @@ export function BoardLayer({
   onNoteText: (id: string, text: string | null) => void
   onWidget: (id: string, fn: (w: Widget) => Widget) => void
   setEditing: Dispatch<SetStateAction<string | null>>
-  onNoteColor: (id: string) => void
+  onNoteColor: (ids: string[], c: number) => void
   onNoteSize: (id: string, textH: number) => void
   firstKey: string | null
   splitFrame: (Box & { inFrame: boolean }) | null
@@ -181,9 +188,25 @@ export function BoardLayer({
   groupSel: (on: boolean) => void
   duplicateSel: () => void
   deleteSelected: () => void
+  /** The section whose bar shows (one section selected, its name not being edited), else null. */
+  barFrame: CanvasFrame | null
+  onFrameColor: (id: string, c: number | null) => void
+  onFrameDelete: (id: string) => void
 }): React.JSX.Element {
   // several things selected: one box round them (a group of drawings is outlined only as a whole)
   const many = s ? selectionBox(s, sel) : null
+  // only sticky notes selected, none being written in: their bar
+  const barNotes = (() => {
+    if (!s || phase !== 'open' || sel.size === 0) return null
+    const notes = s.notes.filter((n) => sel.has(`n:${n.id}`) && !n.widget)
+    if (notes.length !== sel.size || notes.some((n) => n.id === editing)) return null
+    const box = boundsOf(notes)
+    return box ? { notes, box } : null
+  })()
+  // where the bars are placed, as the board is drawn (they move with it after)
+  const view = vp.get()
+  const boardW = size().w
+  const where = useCallback(() => ({ view: vp.get(), boardW: size().w }), [vp, size])
   return (
     <div ref={layer} className={'cv-board' + (many ? ' many' : '')}>
       <RemoteCursors people={presence.people} />
@@ -214,7 +237,6 @@ export function BoardLayer({
             editing={editing === n.id}
             onText={onNoteText}
             onEdit={setEditing}
-            onColor={onNoteColor}
             onSize={onNoteSize}
             first={editing === n.id ? firstKey : null}
           />
@@ -338,6 +360,7 @@ export function BoardLayer({
           onPatch={onLinkPatch}
           onEditLabel={setEditing}
           onDelete={deleteLinks}
+          where={where}
         />
       )}
       <svg ref={guides} className="cv-guides" width="1" height="1" overflow="visible" />
@@ -367,7 +390,8 @@ export function BoardLayer({
         <MarkBar
           marks={selMarkBar.marks}
           box={selMarkBar.box}
-          below={selMarkBar.box.y * vp.get().k + vp.get().y < 72}
+          view={view}
+          boardW={boardW}
           units={selMarkBar.units}
           onPatch={(p) =>
             patchSel(p, p.locked !== undefined ? (p.locked ? 'Locked' : 'Unlocked') : 'Restyled')
@@ -388,6 +412,35 @@ export function BoardLayer({
             })
           }}
           onDuplicate={duplicateSel}
+          onDelete={deleteSelected}
+        />
+      )}
+      {barFrame && (
+        <FrameBar
+          frame={barFrame}
+          view={view}
+          boardW={boardW}
+          onColor={onFrameColor}
+          onRename={startRename}
+          onDelete={onFrameDelete}
+        />
+      )}
+      {barNotes && (
+        <NoteBar
+          box={barNotes.box}
+          view={view}
+          boardW={boardW}
+          color={
+            barNotes.notes.every((n) => n.color === barNotes.notes[0].color)
+              ? barNotes.notes[0].color
+              : null
+          }
+          onColor={(c) =>
+            onNoteColor(
+              barNotes.notes.map((n) => n.id),
+              c
+            )
+          }
           onDelete={deleteSelected}
         />
       )}

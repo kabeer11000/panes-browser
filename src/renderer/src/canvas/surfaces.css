@@ -377,13 +377,6 @@
 .cv .cv-toast button:active {
   scale: 0.95;
 }
-.cv .cv-kbar,
-.cv .cv-fbar {
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--float-shadow);
-}
 
 /* efficient mode: no frosted glass */
 [data-fx='low'] .cv .cv-menu,
@@ -922,9 +915,7 @@
     .cv-quick,
     .cv-toast,
     .cv-confirm,
-    .cv-aioff,
-    .cv-kbar,
-    .cv-fbar
+    .cv-aioff
   ) {
   border-radius: var(--r-menu);
   box-shadow: var(--float-shadow);

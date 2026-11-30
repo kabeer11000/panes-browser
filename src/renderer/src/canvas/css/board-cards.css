@@ -891,9 +891,18 @@
 }
 
 /* ---- notes: the theme's own colours ---- */
+/* the paper colours, also the notes' bar swatches (NoteBar) */
+.cv {
+  --note-0: #ffe27a;
+  --note-1: #ffb3c7;
+  --note-2: #b5e8a8;
+  --note-3: #a9d4ff;
+  --note-4: #d4b8ff;
+  --note-5: #ffc58a;
+}
 /* sticky notes: paper colours of their own (not the space's), with dark ink, the same in light and dark */
 .cv-note {
-  --n: #ffe27a;
+  --n: var(--note-0);
   position: absolute;
   left: 0;
   top: 0;
@@ -908,19 +917,19 @@
   line-height: 1.4;
 }
 .cv-note.c1 {
-  --n: #ffb3c7;
+  --n: var(--note-1);
 }
 .cv-note.c2 {
-  --n: #b5e8a8;
+  --n: var(--note-2);
 }
 .cv-note.c3 {
-  --n: #a9d4ff;
+  --n: var(--note-3);
 }
 .cv-note.c4 {
-  --n: #d4b8ff;
+  --n: var(--note-4);
 }
 .cv-note.c5 {
-  --n: #ffc58a;
+  --n: var(--note-5);
 }
 .cv-note p {
   margin: 0;
@@ -944,16 +953,6 @@
   font: inherit;
   color: inherit;
   user-select: text;
-}
-.cv-note-color {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--n);
-  box-shadow: 0 0 0 2px var(--card-bg);
 }
 
 /* ---- rubber band, drawn frame ---- */

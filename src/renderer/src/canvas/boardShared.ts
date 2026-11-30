@@ -13,7 +13,7 @@ import { reducedMotion, springAnimate } from '@renderer/motion'
 /** The board's own bars and panels over it: pointer input there is theirs, never the board's (hover, press, double
  * click, the board's menu). One list, so no handler forgets one. */
 export const CHROME =
-  '.cv-bar,.cv-toast,.cv-kbar,.cv-confirm,.cv-expand,.cv-top,.cv-new,.cv-fbar,.cv-dock,.cv-dock-handle,.cv-strip-row,.cv-strip,.cv-ctx,.cv-quick,.cv-aioff'
+  '.cv-bar,.cv-toast,.cv-sbar,.cv-confirm,.cv-expand,.cv-top,.cv-new,.cv-dock,.cv-dock-handle,.cv-strip-row,.cv-strip,.cv-ctx,.cv-quick,.cv-aioff'
 
 export const FRAME_HEAD_PX = 44
 

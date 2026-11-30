@@ -207,7 +207,7 @@
 .cv-kend:hover {
   scale: calc(var(--gs, 1) * 1.25);
 }
-/* the dots that start a new arrow from what is under the pointer: white, blue edged, 12px out from each side */
+/* the dots that start a new arrow from what is under the pointer: white, blue edged, 7px out from each side */
 .cv-handle {
   fill: var(--grip-fill);
   stroke: var(--sel);
@@ -218,7 +218,8 @@
   transform-box: fill-box;
   transform-origin: center;
   scale: var(--gs, 1);
-  translate: calc(var(--nx) * var(--gs, 1) * 12px) calc(var(--ny) * var(--gs, 1) * 12px);
+  /* close enough to clear the selection bar's 12px gap above it */
+  translate: calc(var(--nx) * var(--gs, 1) * 7px) calc(var(--ny) * var(--gs, 1) * 7px);
   animation: cv-fade 0.14s ease-out both;
 }
 .cv-handle:hover {
@@ -249,6 +250,156 @@
   display: none;
 }
 
+/* ---- the bar over a selection (SelectionBar.tsx), one for every kind ----
+   On the board at the selection's top middle (its bottom when it goes below), so it pans with it; counter-scaled by
+   the zoom (--vk) so it keeps its size on screen, and the 12px gap is on screen too. */
+.cv-sbar-at {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  width: 0;
+  height: 0;
+  transition: opacity 0.12s ease;
+}
+/* put away while things are carried or resized; back when that ends */
+.cv.dragging .cv-sbar-at,
+.cv.grabbing .cv-sbar-at,
+.cv.resizing .cv-sbar-at {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.cv-sbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 4px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  white-space: nowrap;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  transform-origin: 0 0;
+  transform: scale(calc(1 / var(--vk, 1)))
+    translate(
+      calc(-50% + var(--bx, 0px)),
+      calc(-100% - 12px - var(--head, 0) * max(var(--vk, 1), 0.95) * 1px)
+    );
+  animation: cv-sbar-in 0.12s ease-out both;
+}
+.cv-sbar.below {
+  transform: scale(calc(1 / var(--vk, 1))) translate(calc(-50% + var(--bx, 0px)), 12px);
+}
+@keyframes cv-sbar-in {
+  from {
+    opacity: 0;
+  }
+}
+.cv-sbtn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--fg) 80%, transparent);
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-sbtn.wide {
+  width: auto;
+  min-width: 32px;
+  padding: 0 8px;
+}
+.cv-sbtn svg {
+  width: 16px;
+  height: 16px;
+}
+.cv-sbtn:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.cv-sbtn:active {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+[data-scheme='light'] .cv .cv-sbtn:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+[data-scheme='light'] .cv .cv-sbtn:active {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.cv-sbtn.on {
+  color: var(--sel);
+  background: var(--sel-tint);
+}
+.cv-sbtn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cv-ssep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.cv-sbar .cv-msize {
+  flex: none;
+  width: 56px;
+  min-width: 0;
+  font-size: 13px;
+}
+/* a colour: a 20px disc in a 32px button; the chosen one ringed in the text colour */
+.cv-swatch {
+  --fc: var(--space);
+  --ring-in: rgb(255 255 255 / 0.16);
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: none;
+}
+[data-scheme='light'] .cv .cv-swatch {
+  --ring-in: rgb(0 0 0 / 0.12);
+}
+.cv-swatch::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--fc);
+  box-shadow: inset 0 0 0 1px var(--ring-in);
+}
+.cv-swatch:hover::before {
+  box-shadow:
+    inset 0 0 0 1px var(--ring-in),
+    0 0 0 2px var(--popover-bg),
+    0 0 0 3.5px color-mix(in srgb, var(--fg) 30%, transparent);
+}
+.cv-swatch.on::before {
+  box-shadow:
+    inset 0 0 0 1px var(--ring-in),
+    0 0 0 2px var(--popover-bg),
+    0 0 0 3.5px var(--fg);
+}
+.cv-swatch:active::before {
+  filter: brightness(0.92);
+}
+.cv-swatch.none::before {
+  background:
+    linear-gradient(135deg, transparent 45%, var(--m2) 45% 55%, transparent 55%), var(--popover-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 20%, transparent);
+}
 /* only the outline while the board is a map, or while things are carried */
 .cv.lod .cv-grip,
 .cv.dragging .cv-grip,

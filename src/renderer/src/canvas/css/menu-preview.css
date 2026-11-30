@@ -989,11 +989,7 @@
   background: var(--surface-hover);
 }
 
-/* ---- the bar over selected drawings ---- */
-.cv-swatch.none {
-  background:
-    linear-gradient(135deg, transparent 45%, var(--m2) 45% 55%, transparent 55%), var(--surface);
-}
+/* ---- the bar over selected drawings (SelectionBar, selection.css) ---- */
 .cv-msize {
   min-width: 52px;
   font-size: var(--fs-s);
@@ -1020,21 +1016,7 @@
   justify-content: space-between;
   align-items: center;
 }
-/* the frame popover is drawn on the screen, not the board: no counter-scale, and it never leaves the window */
-.cv-fbar.screen {
-  z-index: 11;
-  transform-origin: 50% 100%;
-  transform: translate(-50%, calc(-100% - 10px));
-}
-.cv-fbar.screen.below {
-  transform-origin: 50% 0;
-  transform: translate(-50%, 10px);
-}
-.cv-mbar.below {
-  transform-origin: 50% 0;
-  transform: translate(-50%, 14px) scale(calc(1 / var(--vk, 1)));
-}
-.cv-mbar.below .cv-mmenu {
+.cv-sbar.below .cv-mmenu {
   top: auto;
   bottom: calc(100% + var(--pop-gap));
 }

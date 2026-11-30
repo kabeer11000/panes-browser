@@ -1,6 +1,6 @@
 import { LiveCardVideo } from './LiveShare'
 import { Inline } from './Inline'
-import { memo, useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   CARD_H,
   CARD_UNDER,
@@ -26,14 +26,7 @@ import { useBoardLod } from './boardLod'
 import { LiveTab } from './LiveTab'
 import { Grips } from './Grips'
 import { ALL_GRIPS } from './selectionGrips'
-import {
-  ExpandIcon,
-  MiniPauseIcon,
-  MiniPlayIcon,
-  ReaderIcon,
-  SnapshotIcon,
-  TrashIcon
-} from './icons'
+import { ExpandIcon, MiniPauseIcon, MiniPlayIcon, ReaderIcon, SnapshotIcon } from './icons'
 
 /**
  * Placed on the board. A 2D translate, not translate3d: a 3D one gives every card a layer of its own, and a board of
@@ -752,84 +745,12 @@ export const FrameHead = memo(function FrameHead({
   )
 })
 
-/**
- * The popover for a selected frame: its colour, rename and delete. It sits on the screen, not on the board: above
- * the frame (below it when there is no room), moved in from the window's sides so it is never cut off.
- */
-export function FrameBar({
-  frame,
-  at,
-  onColor,
-  onRename,
-  onDelete
-}: {
-  frame: CanvasFrame
-  /** The middle of the frame's top edge (its bottom when `below`), in px within the board's box. */
-  at: { x: number; y: number; below: boolean }
-  onColor: (id: string, c: number | null) => void
-  onRename: (id: string) => void
-  onDelete: (id: string) => void
-}): React.JSX.Element {
-  const bar = useRef<HTMLDivElement>(null)
-  const [left, setLeft] = useState(at.x)
-  useLayoutEffect(() => {
-    const el = bar.current
-    const room = el?.offsetParent?.clientWidth
-    if (!el || !room) return
-    const half = el.offsetWidth / 2
-    const margin = 10
-    setLeft(Math.min(room - margin - half, Math.max(margin + half, at.x)))
-  }, [at.x])
-  const swatches: Array<number | null> = [
-    null,
-    ...Array.from({ length: FRAME_COLORS }, (_, i) => i)
-  ]
-  return (
-    <div
-      ref={bar}
-      className={'cv-fbar screen' + (at.below ? ' below' : '')}
-      style={{ left, top: Math.max(10, at.y) }}
-      role="toolbar"
-      aria-label="Frame"
-      onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-    >
-      {swatches.map((c) => (
-        <button
-          key={String(c)}
-          type="button"
-          className={
-            'cv-swatch' + (c === null ? '' : ` fc${c}`) + ((frame.color ?? null) === c ? ' on' : '')
-          }
-          aria-label={c === null ? 'Space colour' : `Colour ${c + 1}`}
-          title={c === null ? 'Space colour' : 'Colour'}
-          onClick={() => onColor(frame.id, c)}
-        />
-      ))}
-      <span className="cv-ksep" aria-hidden="true" />
-      <button type="button" className="cv-kbtn wide" onClick={() => onRename(frame.id)}>
-        Rename
-      </button>
-      <button
-        type="button"
-        className="cv-kbtn"
-        aria-label="Delete section and close its tabs"
-        title="Delete section and close its tabs (Undo brings them back)"
-        onClick={() => onDelete(frame.id)}
-      >
-        <TrashIcon />
-      </button>
-    </div>
-  )
-}
-
 interface NoteProps {
   note: CanvasNote
   selected: boolean
   editing: boolean
   onText: (id: string, text: string | null) => void
   onEdit: (id: string) => void
-  onColor: (id: string) => void
   /** The text's height at the note's width (the note sizes itself to it). */
   onSize: (id: string, textH: number) => void
   /** The key that started typing into it (the first character), when it is being edited. */
@@ -842,7 +763,6 @@ export const NoteView = memo(function NoteView({
   editing,
   onText,
   onEdit,
-  onColor,
   onSize,
   first = null
 }: NoteProps): React.JSX.Element {
@@ -937,16 +857,6 @@ export const NoteView = memo(function NoteView({
           on={selected}
           dirs={ALL_GRIPS}
           attrs={(d) => ({ 'data-nrz': d, 'data-nrzn': note.id })}
-        />
-      )}
-      {selected && !editing && (
-        <button
-          type="button"
-          className="cv-note-color"
-          aria-label="Change note colour"
-          title="Change colour"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => onColor(note.id)}
         />
       )}
     </div>

@@ -11,8 +11,17 @@ import {
   type CanvasMark,
   type MarkPatch
 } from '@shared/ai/canvasMarks'
-import type { Box } from '@shared/ai/canvas'
-import { TrashIcon } from './icons'
+import type { Box, Viewport } from '@shared/ai/canvas'
+import {
+  ArrangeIcon,
+  GroupIcon,
+  LockIcon,
+  OutlineIcon,
+  TrashIcon,
+  UngroupIcon,
+  UnlockIcon
+} from './icons'
+import { BarButton, BarSep, BarSwatch, SelectionBar } from './SelectionBar'
 
 const SIZES = [12, 14, TEXT_SIZES.body, 20, TEXT_SIZES.heading, 40, 56]
 const ALIGN: Array<{ how: Align; label: string }> = [
@@ -23,12 +32,16 @@ const ALIGN: Array<{ how: Align; label: string }> = [
   { how: 'middle', label: 'Align middles' },
   { how: 'bottom', label: 'Align bottom' }
 ]
+/** The drawing colours the bar offers: m1 (the space's accent) is left out, it is ink on a light board. */
+const BAR_COLORS = Array.from({ length: MARK_COLORS }, (_, c) => c).filter((c) => c !== 1)
+const COLOR_NAMES = ['Ink', 'Accent', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet']
 
 interface Props {
   marks: CanvasMark[]
   /** The box around them, in board units: the bar sits above it (below, when there is no room above). */
   box: Box
-  below: boolean
+  view: Viewport
+  boardW: number
   /** How many things move on their own (a group counts once): align needs 2, distribute 3. */
   units: number
   onPatch: (p: MarkPatch) => void
@@ -50,7 +63,8 @@ const sizeOf = (m: CanvasMark): number =>
 export function MarkBar({
   marks,
   box,
-  below,
+  view,
+  boardW,
   units,
   onPatch,
   onAlign,
@@ -71,6 +85,7 @@ export function MarkBar({
   const texty = marks.filter((m) => !m.pts)
   const locked = marks.every((m) => m.locked)
   const grouped = marks.some((m) => m.group)
+  const outlined = shapes.every((m) => m.stroke !== false)
   const one = marks[0]
   const colour = marks.every(
     (m) => (isShape(m.kind) ? m.fill : m.color) === (isShape(one.kind) ? one.fill : one.color)
@@ -86,86 +101,63 @@ export function MarkBar({
     if (next !== undefined) onPatch({ size: next })
   }
   return (
-    <div
-      className={'cv-fbar cv-mbar' + (below ? ' below' : '')}
-      style={{ left: box.x + box.w / 2, top: below ? box.y + box.h : box.y }}
-      role="toolbar"
-      aria-label="Drawing"
-      onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-    >
+    <SelectionBar box={box} view={view} boardW={boardW} label="Drawing">
       {!locked && (
         <>
-          {Array.from({ length: MARK_COLORS }, (_, c) => (
-            <button
+          {BAR_COLORS.map((c) => (
+            <BarSwatch
               key={c}
-              type="button"
-              className={'cv-swatch' + (colour === c ? ' on' : '')}
-              style={{ '--fc': `var(--m${c})` } as React.CSSProperties}
-              aria-label={`Colour ${c + 1}`}
-              title="Colour"
+              label={COLOR_NAMES[c] ?? `Colour ${c + 1}`}
+              color={`var(--m${c})`}
+              on={colour === c}
               // a shape takes the colour as its fill and outline; a line, text or block as its ink
               onClick={() => onPatch(shapes.length ? { fill: c, color: c } : { color: c })}
             />
           ))}
           {shapes.length > 0 && (
             <>
-              <button
-                type="button"
-                className={'cv-swatch none' + (colour === -1 ? ' on' : '')}
-                aria-label="No fill"
-                title="No fill"
+              <BarSwatch
+                label="No fill"
+                cls="none"
+                on={colour === -1}
                 onClick={() => onPatch({ fill: -1 })}
               />
-              <span className="cv-ksep" aria-hidden="true" />
-              <button
-                type="button"
-                className={'cv-kbtn wide' + (shapes.every((m) => m.stroke !== false) ? ' on' : '')}
-                aria-pressed={shapes.every((m) => m.stroke !== false)}
-                title="Outline"
-                onClick={() => onPatch({ stroke: !shapes.every((m) => m.stroke !== false) })}
+              <BarSep />
+              <BarButton
+                label="Outline"
+                on={outlined}
+                aria-pressed={outlined}
+                onClick={() => onPatch({ stroke: !outlined })}
               >
-                Outline
-              </button>
+                <OutlineIcon />
+              </BarButton>
             </>
           )}
           {size !== null && (
             <>
-              <span className="cv-ksep" aria-hidden="true" />
-              <button
-                type="button"
-                className="cv-kbtn"
-                aria-label="Smaller text"
-                title="Smaller text"
-                onClick={() => step(-1)}
-              >
-                <span aria-hidden="true">A-</span>
-              </button>
-              <span className="cv-msize" title="Text size">
+              <BarSep />
+              <BarButton label="Smaller text" wide onClick={() => step(-1)}>
+                <span aria-hidden="true">A−</span>
+              </BarButton>
+              <span className="cv-msize" aria-label="Text size">
                 {size >= HEADING_MIN ? 'Heading' : size}
               </span>
-              <button
-                type="button"
-                className="cv-kbtn"
-                aria-label="Larger text"
-                title="Larger text"
-                onClick={() => step(1)}
-              >
+              <BarButton label="Larger text" wide onClick={() => step(1)}>
                 <span aria-hidden="true">A+</span>
-              </button>
+              </BarButton>
             </>
           )}
-          <span className="cv-ksep" aria-hidden="true" />
+          <BarSep />
           <div className="cv-mmenu-host" ref={menuBox}>
-            <button
-              type="button"
-              className={'cv-kbtn wide' + (menu ? ' on' : '')}
+            <BarButton
+              label="Arrange"
+              on={menu}
               aria-haspopup="menu"
               aria-expanded={menu}
               onClick={() => setMenu((m) => !m)}
             >
-              Arrange
-            </button>
+              <ArrangeIcon />
+            </BarButton>
             <Presence>
               {menu && (
                 <div className="cv-menu cv-mmenu" role="menu" onClick={() => setMenu(false)}>
@@ -210,37 +202,29 @@ export function MarkBar({
             </Presence>
           </div>
           {(marks.length > 1 || grouped) && (
-            <button
-              type="button"
-              className="cv-kbtn wide"
-              title={grouped ? 'Ungroup (Ctrl+Shift+G)' : 'Group (Ctrl+G)'}
+            <BarButton
+              label={grouped ? 'Ungroup' : 'Group'}
+              keys={grouped ? 'Ctrl+Shift+G' : 'Ctrl+G'}
               onClick={() => onGroup(!grouped)}
             >
-              {grouped ? 'Ungroup' : 'Group'}
-            </button>
+              {grouped ? <UngroupIcon /> : <GroupIcon />}
+            </BarButton>
           )}
         </>
       )}
-      <button
-        type="button"
-        className={'cv-kbtn wide' + (locked ? ' on' : '')}
+      <BarButton
+        label={locked ? 'Unlock' : 'Lock in place'}
+        on={locked}
         aria-pressed={locked}
-        title={locked ? 'Unlock' : 'Lock in place'}
         onClick={() => onPatch({ locked: !locked })}
       >
-        {locked ? 'Unlock' : 'Lock'}
-      </button>
+        {locked ? <UnlockIcon /> : <LockIcon />}
+      </BarButton>
       {!locked && (
-        <button
-          type="button"
-          className="cv-kbtn"
-          aria-label="Delete"
-          title="Delete"
-          onClick={onDelete}
-        >
+        <BarButton label="Delete" keys="Del" onClick={onDelete}>
           <TrashIcon />
-        </button>
+        </BarButton>
       )}
-    </div>
+    </SelectionBar>
   )
 }

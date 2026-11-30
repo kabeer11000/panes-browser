@@ -7,7 +7,7 @@ import {
   useRef,
   useState
 } from 'react'
-import type { CanvasState } from '@shared/ai/canvas'
+import type { CanvasState, Viewport } from '@shared/ai/canvas'
 import {
   anchorOn,
   connectorsOf,
@@ -33,6 +33,7 @@ import {
   TrashIcon
 } from './icons'
 import { onFollow } from './lift'
+import { BarButton, BarSep, SelectionBar } from './SelectionBar'
 
 export interface Draft {
   from: End
@@ -67,6 +68,8 @@ interface Props {
   onPatch: (id: string, patch: Partial<Style>) => void
   onEditLabel: (id: string) => void
   onDelete: (ids: string[]) => void
+  /** The viewport and the board's width now, for placing the style bar. */
+  where: () => { view: Viewport; boardW: number }
   ref?: React.Ref<ConnectorsHandle>
 }
 
@@ -109,6 +112,7 @@ export const Connectors = memo(function Connectors({
   onPatch,
   onEditLabel,
   onDelete,
+  where,
   ref
 }: Props): React.JSX.Element {
   // a drawing being dragged (marks): only whether one is, for the handles; where its lines go is written directly
@@ -310,35 +314,21 @@ export const Connectors = memo(function Connectors({
         )
       )}
       {one?.r && !draft && !off && editing !== one.c.id && (
-        <div
-          className={'cv-kbar' + (one.c.label ? ' above' : '')}
-          style={{ left: one.r.mid.x, top: one.r.mid.y }}
-          role="toolbar"
-          aria-label="Connector style"
-          onPointerDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
+        <SelectionBar
+          // the line's middle (above its label when it has one)
+          box={{ x: one.r.mid.x, y: one.r.mid.y - (one.c.label ? 16 : 0), w: 0, h: 0 }}
+          {...where()}
+          label="Connector style"
         >
           <StyleButtons c={one.c} onPatch={onPatch} />
-          <span className="cv-ksep" aria-hidden="true" />
-          <button
-            type="button"
-            className="cv-kbtn"
-            title="Label (double-click the line)"
-            aria-label="Edit label"
-            onClick={() => onEditLabel(one.c.id)}
-          >
+          <BarSep />
+          <BarButton label="Label (double-click the line)" onClick={() => onEditLabel(one.c.id)}>
             <LabelIcon />
-          </button>
-          <button
-            type="button"
-            className="cv-kbtn"
-            title="Delete (Delete)"
-            aria-label="Delete connector"
-            onClick={() => onDelete([one.c.id])}
-          >
+          </BarButton>
+          <BarButton label="Delete" keys="Del" onClick={() => onDelete([one.c.id])}>
             <TrashIcon />
-          </button>
-        </div>
+          </BarButton>
+        </SelectionBar>
       )}
     </>
   )
@@ -364,36 +354,31 @@ function StyleButtons({
   return (
     <>
       {shapes.map(([v, label, icon]) => (
-        <button
+        <BarButton
           key={v}
-          type="button"
-          className={'cv-kbtn' + (c.shape === v ? ' on' : '')}
+          label={label}
+          on={c.shape === v}
           aria-pressed={c.shape === v}
-          aria-label={label}
-          title={label}
           onClick={() => onPatch(c.id, { shape: v })}
         >
           {icon}
-        </button>
+        </BarButton>
       ))}
-      <span className="cv-ksep" aria-hidden="true" />
+      <BarSep />
       {heads.map(([v, label, icon]) => (
-        <button
+        <BarButton
           key={v}
-          type="button"
-          className={'cv-kbtn' + (c.heads === v ? ' on' : '')}
+          label={label}
+          on={c.heads === v}
           aria-pressed={c.heads === v}
-          aria-label={label}
-          title={label}
           onClick={() => onPatch(c.id, { heads: v })}
         >
           {icon}
-        </button>
+        </BarButton>
       ))}
     </>
   )
 }
-
 function LabelInput({
   id,
   value,
