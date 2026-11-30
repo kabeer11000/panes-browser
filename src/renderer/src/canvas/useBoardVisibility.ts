@@ -277,7 +277,16 @@ export function useBoardVisibility({
     (v: Viewport): void => {
       lastView.current = v
       updateVisible(v)
-      if (zoomText.current) zoomText.current.textContent = `${Math.round(v.k * 100)}%`
+      // only when the number changes, and into the text node it has: setting textContent each frame replaced the
+      // node every frame of a pan, a layout and a :has() check of the toolbar and the board each time
+      const zt = zoomText.current
+      if (zt) {
+        const pct = `${Math.round(v.k * 100)}%`
+        const node = zt.firstChild
+        if (node && node.nodeType === Node.TEXT_NODE) {
+          if (node.nodeValue !== pct) node.nodeValue = pct
+        } else if (zt.textContent !== pct) zt.textContent = pct
+      }
       if (!boardMoving()) commitZoom(v)
       saveSoon()
     },
