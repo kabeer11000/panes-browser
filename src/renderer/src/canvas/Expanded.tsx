@@ -1,5 +1,5 @@
 import { Img } from './Img'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TabStream } from '@renderer/components/TabStream'
 import { tabFrameSize } from '@shared/capture'
 import { flushSync } from 'react-dom'
@@ -160,6 +160,17 @@ export function Expanded({
   // a divider being dragged: the pages step aside for their pictures, as in the tab view
   const [splitHold, setSplitHold] = useState(false)
   // dragging a pane's head, or a strip tab onto the page: the tab view's own drag, its targets in this preview
+  // A pane head pressed in the split: every pane is pictured now, full size, before the drag steps the pages aside.
+  // The board's card pictures stood in before, small (480 px stretched over the pane) and as old as the card's.
+  const [paneShots, setPaneShots] = useState<Record<number, string>>({})
+  const pictureSplit = useCallback((): void => {
+    if (!layout) return
+    for (const id of leaves(layout))
+      void window.api.canvas.liveShot(id, { thumb: false }).then((pic) => {
+        if (pic) setPaneShots((s) => ({ ...s, [id]: pic })) // a later picture of a pane replaces its earlier one
+      })
+  }, [layout])
+  const splitThumbs = useMemo(() => ({ ...thumbs, ...paneShots }), [thumbs, paneShots])
   const { drag, start: startDrag } = useTabDrag(
     (id) => {
       if (id !== m.id) onSwitch?.(id)
@@ -1391,9 +1402,12 @@ export function Expanded({
                           ? applyDrop(layout, drag.id, drag.target.tabId, drag.target.edge)
                           : undefined
                       }
-                      thumbs={thumbs}
+                      thumbs={splitThumbs}
                       dragId={drag?.id ?? null}
-                      onHeaderPointerDown={(e, id) => startDrag(e, id, 'pane')}
+                      onHeaderPointerDown={(e, id) => {
+                        pictureSplit()
+                        startDrag(e, id, 'pane')
+                      }}
                       report={reportSplit}
                       paused={splitPaused}
                       measureNow={splitMeasure}

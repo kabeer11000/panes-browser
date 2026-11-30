@@ -10,12 +10,14 @@ import { installSpringTokens } from './motion'
 import { installTooltips } from './tooltip'
 import { installNoHiddenScroll } from './noHiddenScroll'
 import { installFormatFocus } from './formatFocus'
+import { installPixelRatio } from './pixelRatio'
 
 document.documentElement.dataset.platform = window.api.platform
 installSpringTokens()
 installTooltips()
 installNoHiddenScroll() // focus near the board's edge never scrolls the interface away
 installFormatFocus() // Ctrl+B / Ctrl+U format in a chat box instead of running their shortcuts
+installPixelRatio() // --dpr for CSS (page pictures at their own size)
 
 // before anything else listens: Ctrl+T then typing at once keeps every key (typeAhead.ts)
 installTypeAhead()

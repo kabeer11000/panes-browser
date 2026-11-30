@@ -38,12 +38,17 @@ export const useOverlayLive = (): boolean =>
     () => live
   )
 
-/** `sharp`: the pictures must match the pages exactly (an overlay that leaves most of the page in view). */
+/**
+ * `sharp`: full-size pictures, taken fresh when the old one is not (most overlays leave the page in view). Drags too:
+ * a split being made shows the pages in its preview for the whole drag, and the small thumbnail stretched to the pane
+ * was blurry and could be from a while ago. The drag starts at once either way; the pages step aside when the
+ * pictures are in (capped by main's SNAPSHOT_TIMEOUT_MS).
+ */
 /** `liveUnder`: the pages stay in view around it, so they go on live under it (see useOverlayLive). */
 export function holdOverlay(
   owner: string,
   snapshot: boolean | 'changed' = true,
-  sharp = owner !== 'drag',
+  sharp = true,
   livePages = !STILL.has(owner)
 ): Promise<void> {
   // held again before a delayed release came due (a popover reopened as it left): the hold carries on
