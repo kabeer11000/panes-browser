@@ -119,20 +119,17 @@
 }
 
 /* the menu's highlight: one pill that glides to the row under the pointer (ContextMenu), behind the rows' text */
+/* placed and sized by useGlider (a spring on transform, the row's own box), so only the fade is CSS */
 .cv-ctx-pill {
   position: absolute;
-  left: 4px;
-  right: 4px;
+  left: 0;
   top: 0;
   z-index: -1;
   border-radius: 6px;
   background: var(--ctx-hover, color-mix(in srgb, var(--fg) 8%, transparent));
   opacity: 0;
   pointer-events: none;
-  transition:
-    translate var(--spring-snappy-dur) var(--spring-snappy),
-    height var(--spring-snappy-dur) var(--spring-snappy),
-    opacity 0.08s ease-out;
+  transition: opacity 0.08s ease-out;
 }
 .cv-ctx.pill button[data-i]:not(.danger) {
   background: transparent;

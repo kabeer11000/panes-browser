@@ -13,6 +13,7 @@ import {
 import { SPRINGS, springCurve } from '@shared/spring'
 import { reducedMotion } from '@renderer/motion'
 import { Backdrop } from '@renderer/components/Backdrop'
+import { useGlider } from '@renderer/hooks/useGlider'
 
 export type { MenuEntry }
 
@@ -438,31 +439,30 @@ function Level({
     // once, as it is first placed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])
-  // the highlight is one pill gliding to the row under the pointer (or the keys), as on the toolbar
+  // The highlight is one pill gliding to the row under the pointer (or the keys): the same glider as the space
+  // settings and the toolbar (useGlider). The row it is on is state; it is cleared only when the pointer leaves the
+  // menu, never between two rows: leaving a row focuses the menu box for a moment, and clearing on that made the
+  // pill blink out and snap back on every row instead of gliding.
   const pill = useRef<HTMLDivElement>(null)
-  const lit = useRef(false)
-  /** The pill onto a row (gliding there once one is lit), or away (null, or a row that cannot be picked). */
+  const [hot, setHot] = useState<number | null>(null)
+  /** The pill onto a row, or away (null, or a row that cannot be picked: a danger or disabled one). */
   const light = (row: HTMLElement | null): void => {
-    const p = pill.current
-    if (!p) return
-    if (!row || row.classList.contains('danger') || row.getAttribute('aria-disabled')) {
-      p.style.opacity = '0'
-      lit.current = false
-      return
-    }
-    // the first row lit appears in place; after that the pill glides between rows
-    p.style.transition = lit.current ? '' : 'none'
-    p.style.translate = `0 ${row.offsetTop}px`
-    p.style.height = `${row.offsetHeight}px`
-    p.style.opacity = '1'
-    lit.current = true
+    const pickable =
+      !!row && !row.classList.contains('danger') && !row.getAttribute('aria-disabled')
+    setHot(pickable ? Number(row.dataset.i) : null)
   }
+  useGlider(box, pill, `[data-i="${hot ?? -1}"]`, String(hot), hot === null)
   const openRow = (): HTMLElement | null =>
     open === undefined
       ? null
       : (box.current?.querySelector<HTMLElement>(`[data-i="${open}"]`) ?? null)
-  const onFocus = (e: React.FocusEvent): void =>
-    light((e.target as HTMLElement).closest<HTMLElement>('[data-i]'))
+  // focus on a row lights it; focus on the menu box itself (a row just left) keeps the pill where it is
+  const onFocus = (e: React.FocusEvent): void => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')
+    if (row) light(row)
+  }
+  // off the menu: the pill goes, unless a submenu is open (its row stays lit)
+  const onMenuLeave = (): void => light(openRow())
   // Off into its submenu (or elsewhere): the row whose submenu is open stays lit, as in every system menu; it lost
   // its highlight the moment the pointer went in, so the submenu seemed to come from nowhere.
   const onBlur = (e: React.FocusEvent): void => {
@@ -503,6 +503,7 @@ function Level({
       }}
       onFocus={onFocus}
       onBlur={onBlur}
+      onPointerLeave={onMenuLeave}
     >
       <Backdrop />
       <div className="cv-ctx-pill" ref={pill} aria-hidden="true" />
