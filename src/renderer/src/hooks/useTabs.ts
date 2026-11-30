@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Space, TabInfo, TabsState } from '@shared/types'
+import { reuse } from '@shared/reuse'
 
 export interface TabsView extends TabsState {
   thumbs: Record<number, string>
@@ -31,7 +32,8 @@ export function useTabs(): TabsView {
       setState(d.state)
       setThumbs((t) => ({ ...d.thumbs, ...t }))
     })
-    const offState = window.api.onState(setState)
+    // unchanged tabs keep their objects, and a push that changed nothing renders nothing (see shared/reuse.ts)
+    const offState = window.api.onState((s) => setState((prev) => reuse(prev, s)))
     const offThumb = window.api.onThumb((id, url) => setThumbs((t) => ({ ...t, [id]: url })))
     return () => {
       alive = false
