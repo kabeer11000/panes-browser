@@ -84,7 +84,11 @@ export class CanvasService {
   /** Tab ids restart with the app, so a saved board says which run it belongs to. */
   readonly boot = randomBytes(6).toString('hex')
 
-  constructor(private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter }) {}
+  constructor(private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter }) {
+    // the tabs did not come back as saved: the boards drop the cards of missing tabs on their first save, so the
+    // boards as they were are kept beside them first
+    if (deps.tabs.sessionRecovered) this.store.keepCopy(`before-restore-${Date.now()}`)
+  }
 
   private get thumbDir(): string {
     return join(aiRoot(), 'thumbs')

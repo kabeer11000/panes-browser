@@ -781,6 +781,10 @@ export class TabManager {
     /** Per space: its split view and the tab it was on, tabs by their place in `tabs`. */
     spaces?: Array<{ spaceId: number; active: number | null; layout: LayoutNode | null }>
   }>('session-v2', { tabs: [], active: 0 })
+  /** The saved session could not be read as it was written (a crash): an older copy or nothing came back. */
+  get sessionRecovered(): boolean {
+    return this.sessionStore.source === 'backup' || this.sessionStore.source === 'broken'
+  }
   private sessionTimer: NodeJS.Timeout | null = null
   private pushTimer: NodeJS.Timeout | NodeJS.Immediate | null = null
   private pushedAt = 0
