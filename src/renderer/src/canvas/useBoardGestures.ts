@@ -55,6 +55,7 @@ import {
   addStroke,
   duplicateMarks,
   isBlock,
+  MIN_SHAPE,
   markAt,
   markBox,
   marksOf,
@@ -65,6 +66,7 @@ import {
 import { type Tool } from './Toolbar'
 import { drop, lift, moveHeld } from './lift'
 import { sizeLabel } from './selectionGrips'
+import { angleAbout, resizeTurned } from '@shared/ai/markResize'
 import {
   atEdge,
   EDGE_PAN_REST,
@@ -400,6 +402,7 @@ export function useBoardGestures({
         beginG({
           kind: 'markop',
           op: grip.dataset.mh === 'rotate' ? 'rotate' : 'resize',
+          dir: grip.dataset.dir ?? 'se',
           id: m.id,
           sx: e.clientX,
           sy: e.clientY,
@@ -709,27 +712,38 @@ export function useBoardGestures({
       if (!g.moved) {
         g.moved = true
         pushUndo('Changed a drawing')
+        // the size label shows while it is resized (selection.css)
+        if (g.op === 'resize') root.current!.classList.add('resizing')
       }
       const dx = (e.clientX - g.sx) / v.k
       const dy = (e.clientY - g.sy) / v.k
       const m = g.start
       if (g.op === 'resize') {
-        let w2 = m.w + dx
-        let h2 = isBlock(m.kind) || m.kind === 'text' ? m.h : m.h + dy
-        if (e.shiftKey && m.w > 0 && m.h > 0 && !isBlock(m.kind) && m.kind !== 'text') {
-          const r = m.w / m.h
-          if (Math.abs(dx) > Math.abs(dy)) h2 = w2 / r
-          else w2 = h2 * r
-        }
+        // text and blocks only take a new width (their sides); a shape any side or corner, Shift keeping its shape
+        const widthOnly = isBlock(m.kind) || m.kind === 'text'
+        const b = resizeTurned(m, widthOnly ? g.dir.replace(/[ns]/g, '') || 'e' : g.dir, dx, dy, {
+          min: MIN_SHAPE,
+          aspect: e.shiftKey && !widthOnly
+        })
         // a text label resized by hand wraps at its new width from then on
         edit((st) =>
-          patchMark(st, g.id, m.kind === 'text' ? { w: w2, wrap: true } : { w: w2, h: h2 })
+          patchMark(
+            st,
+            g.id,
+            m.kind === 'text'
+              ? { x: b.x, y: b.y, w: b.w, wrap: true }
+              : widthOnly
+                ? { x: b.x, y: b.y, w: b.w }
+                : b
+          )
         )
       } else {
+        // turned by as much as the pointer went round its middle since the press (from a corner's rotate zone)
         const r = rootRect.current
         const cx = (m.x + m.w / 2) * v.k + v.x + r.left
         const cy = (m.y + m.h / 2) * v.k + v.y + r.top
-        let deg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI + 90
+        let deg =
+          (m.rot ?? 0) + angleAbout(cx, cy, e.clientX, e.clientY) - angleAbout(cx, cy, g.sx, g.sy)
         if (e.shiftKey) deg = Math.round(deg / 15) * 15
         edit((st) => patchMark(st, g.id, { rot: deg }))
       }
@@ -1031,6 +1045,7 @@ export function useBoardGestures({
         })
     } else if (g.kind === 'markop') {
       // already applied while dragging
+      el.classList.remove('resizing')
     } else if (g.kind === 'pan') {
       const a = g.samples[0]
       const b = g.samples[g.samples.length - 1]

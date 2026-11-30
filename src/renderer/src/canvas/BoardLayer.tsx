@@ -298,6 +298,7 @@ export function BoardLayer({
         <Marks
           marks={marksOf(s)}
           selected={sel}
+          only={sel.size === 1 && [...sel][0].startsWith('m:') ? [...sel][0].slice(2) : null}
           editing={markEdit}
           onText={onMarkText}
           onToggle={onMarkToggle}

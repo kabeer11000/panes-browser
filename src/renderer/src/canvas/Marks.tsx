@@ -15,6 +15,8 @@ import {
 import { heightFor, textInset } from '@shared/ai/canvasText'
 import { markFor, toggleMark } from '@shared/noteMarks'
 import { Inline } from './Inline'
+import { Grips } from './Grips'
+import { ALL_GRIPS, SIDE_GRIPS, sizeText } from './selectionGrips'
 
 const col = (c: number): string => `var(--m${((c % 8) + 8) % 8})`
 const fillOf = (m: CanvasMark): string =>
@@ -110,9 +112,32 @@ function BlockView({
   )
 }
 
+/**
+ * A selected drawing's outline and grips (the board's one set, Grips.tsx), in its own turned box: an HTML layer in the
+ * drawing's group, so it turns and moves with it. Resized and turned only when it is the whole selection (`only`); in a
+ * selection of several it is outlined. A pen line is never resized (no grips); a locked drawing has none either.
+ */
+function MarkGrips({ m, only }: { m: CanvasMark; only: boolean }): React.JSX.Element {
+  const live = only && !m.locked && !m.pts
+  const block = isBlock(m.kind)
+  return (
+    <foreignObject className="cv-msel" x={0} y={0} width={m.w} height={m.h}>
+      <Grips
+        on
+        dirs={live ? (block || m.kind === 'text' ? SIDE_GRIPS : ALL_GRIPS) : []}
+        attrs={(d) => ({ 'data-mh': 'resize', 'data-mid': m.id, 'data-dir': d })}
+        rotate={live && !block ? { 'data-mh': 'rotate', 'data-mid': m.id } : null}
+        size={sizeText(m.w, m.h)}
+      />
+    </foreignObject>
+  )
+}
+
 interface Props {
   marks: CanvasMark[]
   selected: ReadonlySet<string>
+  /** The drawing that is the whole selection, if one is: only it shows grips. */
+  only: string | null
   editing: string | null
   onText: (id: string, text: string | null) => void
   onToggle: (id: string, line: number) => void
@@ -126,6 +151,7 @@ interface Props {
 export const Marks = memo(function Marks({
   marks,
   selected,
+  only,
   editing,
   onText,
   onToggle,
@@ -137,10 +163,10 @@ export const Marks = memo(function Marks({
       {marks.map((m) => {
         const sel = selected.has(`m:${m.id}`)
         if (m.pts) {
-          return (
+          const line = (
             <path
               key={m.id}
-              data-mid={m.id}
+              data-mid={sel ? undefined : m.id}
               d={linePath(m.pts)}
               fill="none"
               stroke={col(m.color)}
@@ -148,8 +174,19 @@ export const Marks = memo(function Marks({
               strokeOpacity={m.kind === 'marker' ? 0.35 : 1}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={sel ? 'sel' : ''}
             />
+          )
+          // selected, a line is outlined by its box like everything else (it is not resized: no grips); the box goes
+          // with it in one group, which is what a drag moves
+          return sel ? (
+            <g key={m.id} data-mid={m.id} className={'sel' + (m.locked ? ' locked' : '')}>
+              {line}
+              <g transform={`translate(${m.x} ${m.y})`}>
+                <MarkGrips m={m} only={false} />
+              </g>
+            </g>
+          ) : (
+            line
           )
         }
         const rot = m.rot ? `rotate(${m.rot} ${m.w / 2} ${m.h / 2})` : ''
@@ -191,35 +228,7 @@ export const Marks = memo(function Marks({
                 onFit={onFit}
               />
             )}
-            {sel && (
-              <g className="cv-mark-handles">
-                <rect className="outline" x={-3} y={-3} width={m.w + 6} height={m.h + 6} />
-                {!m.locked && (
-                  <>
-                    <rect
-                      data-mh="resize"
-                      data-mid={m.id}
-                      className={'grip' + (block || m.kind === 'text' ? ' ew' : '')}
-                      x={m.w - 5}
-                      y={(block || m.kind === 'text' ? m.h / 2 : m.h) - 5}
-                      width={10}
-                      height={10}
-                      rx={2}
-                    />
-                    {!block && (
-                      <circle
-                        data-mh="rotate"
-                        data-mid={m.id}
-                        className="grip"
-                        cx={m.w / 2}
-                        cy={-18}
-                        r={5}
-                      />
-                    )}
-                  </>
-                )}
-              </g>
-            )}
+            {sel && <MarkGrips m={m} only={only === m.id} />}
           </g>
         )
       })}

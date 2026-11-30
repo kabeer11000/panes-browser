@@ -166,6 +166,8 @@ export type Gesture =
       /** Resizing or turning a drawn mark. */
       kind: 'markop'
       op: 'resize' | 'rotate'
+      /** The side or corner pressed, for a resize ('n', 'se', ...). */
+      dir: string
       id: string
       sx: number
       sy: number

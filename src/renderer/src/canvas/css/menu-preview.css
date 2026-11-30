@@ -212,10 +212,6 @@
   overflow: visible;
   pointer-events: none;
 }
-.cv-marks .sel > path,
-.cv-marks path.sel {
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 80%, transparent));
-}
 .cv-mark-text {
   width: 100%;
   height: 100%;
@@ -247,28 +243,6 @@
   color: var(--fg);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   user-select: text;
-}
-.cv-mark-handles .outline {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-  vector-effect: non-scaling-stroke;
-}
-.cv-mark-handles .grip {
-  pointer-events: all;
-  fill: var(--overlay-solid);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-  cursor: nwse-resize;
-}
-.cv-mark-handles circle.grip {
-  /* a curved arrow (rotate), with the usual hand where custom cursors are off */
-  cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M2 9l3 4 3-4' fill='black' stroke='white' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E")
-      12 12,
-    grab;
 }
 .cv-draft {
   fill: none;
@@ -1013,12 +987,6 @@
 .cv-table-more button:hover {
   color: var(--fg);
   background: var(--surface-hover);
-}
-.cv-mark-handles .grip.ew {
-  cursor: ew-resize;
-}
-.cv-marks .locked .cv-mark-handles .outline {
-  stroke: var(--fg-dim);
 }
 
 /* ---- the bar over selected drawings ---- */

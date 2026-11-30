@@ -167,6 +167,17 @@
 .sizing > .cv-grips > .cv-size:not(:empty) {
   display: block;
 }
+/* a drawing's grips live in its own SVG group (Marks.tsx MarkGrips), so they turn and move with it */
+.cv-marks foreignObject.cv-msel {
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-marks .locked .cv-selbox {
+  box-shadow: 0 0 0 calc(1px * var(--gs, 1)) var(--fg-dim);
+}
+.cv.resizing .cv-msel .cv-size:not(:empty) {
+  display: block;
+}
 /* only the outline while the board is a map, or while things are carried */
 .cv.lod .cv-grip,
 .cv.dragging .cv-grip,
