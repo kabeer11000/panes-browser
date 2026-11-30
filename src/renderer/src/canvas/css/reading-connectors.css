@@ -489,15 +489,8 @@
   pointer-events: stroke;
   cursor: pointer;
 }
-.cv-link:hover {
-  --k: color-mix(in srgb, var(--accent) 70%, var(--fg));
-}
-.cv-link.sel {
-  --k: var(--accent);
-}
-.cv-link.sel .cv-kline {
-  stroke-width: 2.25;
-}
+/* under the pointer or selected, a line keeps its own colour: the selection's 1px blue path is drawn on it
+   (selection.css .cv-ksel) */
 .cv-link.draft {
   --k: var(--accent);
   opacity: 0.85;
@@ -511,37 +504,7 @@
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }
-.cv-handle,
-.cv-kend {
-  fill: var(--card-bg);
-  stroke: var(--accent);
-  stroke-width: 2px;
-  vector-effect: non-scaling-stroke;
-  pointer-events: all;
-  cursor: crosshair;
-  transform-box: fill-box;
-  transform-origin: center;
-  scale: var(--hs, 1);
-}
-.cv-handle {
-  translate: calc(var(--nx) * var(--hs, 1) * 16px) calc(var(--ny) * var(--hs, 1) * 16px);
-  animation: cv-fade 0.14s ease-out both;
-  transition: scale var(--dur-fast) var(--ease);
-}
-.cv-handle:hover {
-  fill: var(--accent);
-  scale: calc(var(--hs, 1) * 1.35);
-}
-.cv-kend {
-  cursor: move;
-}
-.cv-kend:hover {
-  fill: var(--accent);
-}
-.cv.dragging .cv-handle,
-.cv.grabbing .cv-handle {
-  display: none;
-}
+/* an arrow's ends and the dots that start a new one: selection.css */
 .cv-klabel {
   position: absolute;
   left: 0;
@@ -562,7 +525,7 @@
   cursor: pointer;
 }
 .cv-klabel.sel {
-  box-shadow: 0 0 0 1.5px var(--accent);
+  box-shadow: 0 0 0 1px var(--sel);
 }
 .cv-klabel-input {
   border: 0;

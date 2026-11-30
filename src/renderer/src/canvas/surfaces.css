@@ -547,15 +547,6 @@
   }
 }
 
-/* arrow ends: a white dot with the accent ring, like the grips */
-.cv .cv-handle {
-  fill: #fff;
-  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3));
-}
-.cv .cv-handle:hover {
-  fill: var(--accent);
-}
-
 /* ---- chrome: what stays on screen over the board (the toolbar, the tab strip, the spaces). One flat material and a
    hairline edge, no drop shadow, as a macOS or Arc toolbar: shadows are for what floats for a moment (menus, lists),
    and those all use --float-shadow. ---- */

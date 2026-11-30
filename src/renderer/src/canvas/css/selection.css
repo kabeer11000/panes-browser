@@ -178,6 +178,77 @@
 .cv.resizing .cv-msel .cv-size:not(:empty) {
   display: block;
 }
+/* ---- arrows ---- */
+/* the line keeps its colour; under the pointer or selected, a 1px blue path is drawn on it */
+.cv-ksel {
+  display: none;
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.cv-link:hover > .cv-ksel,
+.cv-link.sel > .cv-ksel {
+  display: inline;
+}
+/* its ends, once selected: blue dots in a white ring, dragged to move them */
+.cv-kend {
+  fill: var(--sel);
+  stroke: #fff;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: move;
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: var(--gs, 1);
+}
+.cv-kend:hover {
+  scale: calc(var(--gs, 1) * 1.25);
+}
+/* the dots that start a new arrow from what is under the pointer: white, blue edged, 12px out from each side */
+.cv-handle {
+  fill: var(--grip-fill);
+  stroke: var(--sel);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: crosshair;
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: var(--gs, 1);
+  translate: calc(var(--nx) * var(--gs, 1) * 12px) calc(var(--ny) * var(--gs, 1) * 12px);
+  animation: cv-fade 0.14s ease-out both;
+}
+.cv-handle:hover {
+  fill: var(--sel);
+}
+.cv.dragging .cv-handle,
+.cv.grabbing .cv-handle,
+.cv.resizing .cv-handle,
+.cv.lod .cv-handle {
+  display: none;
+}
+
+/* ---- several things selected: one box round them all (BoardLayer), each also outlined ---- */
+.cv-gbox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  box-shadow: 0 0 0 calc(1px * var(--gs, 1)) var(--sel);
+  pointer-events: none;
+}
+.cv.dragging .cv-gbox,
+.cv.grabbing .cv-gbox {
+  display: none;
+}
+/* in a selection of several, each thing is only outlined: no grips, no new arrows from it */
+.cv-board.many :is(.cv-grip, .cv-handle) {
+  display: none;
+}
+
 /* only the outline while the board is a map, or while things are carried */
 .cv.lod .cv-grip,
 .cv.dragging .cv-grip,

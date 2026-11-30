@@ -138,6 +138,8 @@ interface Props {
   selected: ReadonlySet<string>
   /** The drawing that is the whole selection, if one is: only it shows grips. */
   only: string | null
+  /** The selection is one group of drawings: the board outlines the group, not its members. */
+  bare: boolean
   editing: string | null
   onText: (id: string, text: string | null) => void
   onToggle: (id: string, line: number) => void
@@ -152,6 +154,7 @@ export const Marks = memo(function Marks({
   marks,
   selected,
   only,
+  bare,
   editing,
   onText,
   onToggle,
@@ -161,7 +164,7 @@ export const Marks = memo(function Marks({
   return (
     <svg className="cv-marks" role="group" aria-label="Drawings">
       {marks.map((m) => {
-        const sel = selected.has(`m:${m.id}`)
+        const sel = selected.has(`m:${m.id}`) && !bare
         if (m.pts) {
           const line = (
             <path

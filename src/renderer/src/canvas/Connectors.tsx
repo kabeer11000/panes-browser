@@ -234,6 +234,8 @@ export const Connectors = memo(function Connectors({
               {r.heads.map((h, i) => (
                 <path key={i} className="cv-khead" d={h} />
               ))}
+              {/* under the pointer or selected: the selection's 1px path on the line (selection.css) */}
+              <path className="cv-ksel" d={r.d} />
             </g>
           )
         )}
@@ -261,7 +263,7 @@ export const Connectors = memo(function Connectors({
               className="cv-kend"
               cx={one.r.a.x}
               cy={one.r.a.y}
-              r="5"
+              r="4"
               data-kend="from"
               data-kid={one.c.id}
             />
@@ -269,7 +271,7 @@ export const Connectors = memo(function Connectors({
               className="cv-kend"
               cx={one.r.b.x}
               cy={one.r.b.y}
-              r="5"
+              r="4"
               data-kend="to"
               data-kid={one.c.id}
             />
@@ -286,7 +288,7 @@ export const Connectors = memo(function Connectors({
                 className="cv-handle"
                 cx={p.x}
                 cy={p.y}
-                r="5"
+                r="4"
                 style={{ '--nx': nx, '--ny': ny } as React.CSSProperties}
                 data-handle={side}
                 data-hkind={hover.kind}

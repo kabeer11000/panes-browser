@@ -25,6 +25,7 @@ import {
   type CanvasMark,
   type MarkPatch
 } from '@shared/ai/canvasMarks'
+import { selectionBox } from '@shared/ai/canvasSelection'
 import { type Tool } from './Toolbar'
 import type { RefObject, Dispatch, SetStateAction } from 'react'
 import type { SharePerson } from '@shared/types'
@@ -181,8 +182,10 @@ export function BoardLayer({
   duplicateSel: () => void
   deleteSelected: () => void
 }): React.JSX.Element {
+  // several things selected: one box round them (a group of drawings is outlined only as a whole)
+  const many = s ? selectionBox(s, sel) : null
   return (
-    <div ref={layer} className="cv-board">
+    <div ref={layer} className={'cv-board' + (many ? ' many' : '')}>
       <RemoteCursors people={presence.people} />
       {s?.frames.map((f) => (
         <FrameView
@@ -299,6 +302,7 @@ export function BoardLayer({
           marks={marksOf(s)}
           selected={sel}
           only={sel.size === 1 && [...sel][0].startsWith('m:') ? [...sel][0].slice(2) : null}
+          bare={!!many?.oneGroup}
           editing={markEdit}
           onText={onMarkText}
           onToggle={onMarkToggle}
@@ -309,6 +313,17 @@ export function BoardLayer({
       <svg className="cv-marks" aria-hidden="true">
         <path ref={draft} className="cv-draft" d="" />
       </svg>
+      {many && (
+        <div
+          className="cv-gbox"
+          aria-hidden="true"
+          style={{
+            transform: `translate(${many.box.x}px, ${many.box.y}px)`,
+            width: many.box.w,
+            height: many.box.h
+          }}
+        />
+      )}
       {s && (
         <Connectors
           ref={conn}
