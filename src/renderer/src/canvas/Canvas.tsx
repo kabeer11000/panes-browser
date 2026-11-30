@@ -1321,7 +1321,8 @@ export function Canvas({
             onAsk={aiAvailable ? askInDock : undefined}
             m={modelFor({ id: expanded.id }) ?? EMPTY_MODEL}
             from={expanded.from}
-            stage={asker.open ? { w: Math.max(320, stage.w - dockShown), h: stage.h } : stage}
+            // either side panel (the assistant or the shared space's chat) takes the right edge from the preview
+            stage={dockOpen ? { w: Math.max(320, stage.w - dockShown), h: stage.h } : stage}
             tab={isVirtual(expanded.id) ? st?.items[String(expanded.id)]?.tab : expanded.id}
             page={byId.get(
               (isVirtual(expanded.id) ? st?.items[String(expanded.id)]?.tab : expanded.id) ?? -1
@@ -1391,7 +1392,7 @@ export function Canvas({
             title={ctx.title}
             items={ctx.items}
             avoid={
-              asker.open
+              dockOpen
                 ? [{ x: Math.max(0, stage.w - dockShown), y: 0, w: dockShown, h: stage.h }]
                 : []
             }
