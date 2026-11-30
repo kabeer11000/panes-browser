@@ -423,21 +423,26 @@ function Level({
     const el = box.current
     if (!at || !el || shown.current || reducedMotion()) return
     shown.current = true
-    if (depth === 0) {
-      el.style.transformOrigin = `${anchor - at.x}px ${anchorY - at.y}px`
-      el.animate([{ scale: '0.96' }, { scale: '1' }], {
-        duration: IN_MS,
-        easing: snappy.easing
-      })
-    } else {
-      const parent = levelAt(depth - 1)
-      const fromLeft = !parent || at.x >= parent.offsetLeft
-      el.animate([{ translate: `${fromLeft ? -6 : 6}px 0` }, { translate: '0 0' }], {
-        duration: IN_MS,
-        easing: snappy.easing
-      })
+    // over a page, the card is held back until its frost is in (Backdrop's bd-wait): it opens then, frosted
+    const play = (): void => {
+      if (depth === 0) {
+        el.style.transformOrigin = `${anchor - at.x}px ${anchorY - at.y}px`
+        el.animate([{ scale: '0.96' }, { scale: '1' }], {
+          duration: IN_MS,
+          easing: snappy.easing
+        })
+      } else {
+        const parent = levelAt(depth - 1)
+        const fromLeft = !parent || at.x >= parent.offsetLeft
+        el.animate([{ translate: `${fromLeft ? -6 : 6}px 0` }, { translate: '0 0' }], {
+          duration: IN_MS,
+          easing: snappy.easing
+        })
+      }
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, easing: 'ease-out' })
     }
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, easing: 'ease-out' })
+    if (!el.classList.contains('bd-wait')) return play()
+    el.addEventListener('bd-ready', play, { once: true })
     // once, as it is first placed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])

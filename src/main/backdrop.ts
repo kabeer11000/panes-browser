@@ -1,5 +1,6 @@
 import { type BrowserWindow, ipcMain, type View, WebContentsView, type WebContents } from 'electron'
 import type { BackdropLayer, Rect } from '@shared/types'
+import { visibleLayers, type UnderLayer } from '@shared/backdropLayers'
 
 /**
  * Frosted glass for Panes' floating views (site settings, menus over pages, permission cards, the downloads fan...).
@@ -37,18 +38,22 @@ function layersUnder(win: BrowserWindow, asker: WebContents, area: Rect): Backdr
       return null
     }
   }
-  const layers: BackdropLayer[] = []
-  const add = (wc: WebContents, r: Rect): void => {
-    if (!meets(r, want)) return
-    const id = source(wc)
-    if (id)
-      layers.push({ source: id, x: r.x - me.x, y: r.y - me.y, width: r.width, height: r.height })
+  // everything under the area, bottom first; only what can be seen through it is captured (see visibleLayers)
+  const under: UnderLayer<{ wc: WebContents; r: Rect }>[] = []
+  const add = (wc: WebContents, r: Rect, opaque: boolean): void => {
+    if (meets(r, want)) under.push({ rect: r, opaque, value: { wc, r } })
   }
-  add(win.webContents, { x: 0, y: 0, width, height })
+  add(win.webContents, { x: 0, y: 0, width, height }, true)
   for (const v of kids.slice(0, at)) {
     if (!(v instanceof WebContentsView) || !v.getVisible() || v.webContents.isDestroyed()) continue
     const r = v.getBounds()
-    if (r.width > 0 && r.height > 0) add(v.webContents, r)
+    if (r.width > 0 && r.height > 0) add(v.webContents, r, !ours(v.webContents))
+  }
+  const layers: BackdropLayer[] = []
+  for (const { wc, r } of visibleLayers(under, want)) {
+    const id = source(wc)
+    if (id)
+      layers.push({ source: id, x: r.x - me.x, y: r.y - me.y, width: r.width, height: r.height })
   }
   return layers
 }

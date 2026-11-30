@@ -931,6 +931,10 @@ kbd {
 .bd-host {
   isolation: isolate;
 }
+/* held back until its frost is in (at most a few frames): it never shows solid first */
+.bd-host.bd-wait {
+  visibility: hidden;
+}
 .bd {
   position: absolute;
   inset: 0;

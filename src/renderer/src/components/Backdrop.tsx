@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BackdropApi, BackdropLayer } from '@shared/types'
 
 declare global {
@@ -8,8 +8,13 @@ declare global {
   }
 }
 
-/** Blurred anyway: captured at half the size on screen, a quarter of the work. */
-const SCALE = 0.5
+/** Blurred by 26px anyway: captured at a quarter of the size on screen, a sixteenth of the pixels. */
+const SCALE = 0.25
+/**
+ * The card waits this long at most for its first frame before it is shown: shown at once, it was the solid card
+ * colour (white in light mode) until the frost faded in over it, a flash on every menu.
+ */
+const WAIT_MS = 120
 /** A source no card plays any more is stopped after this (a submenu closing as another opens keeps it). */
 const LINGER_MS = 400
 /** Longer than any card's opening: asked again then, at its place at rest. */
@@ -76,6 +81,27 @@ export function Backdrop(): React.JSX.Element {
   const [ready, setReady] = useState(false)
   const [shown, setShown] = useState(!document.hidden)
 
+  // Held back until the frost is in (bd-wait hides the card; at most WAIT_MS), then shown with it. Set in a layout
+  // effect, before the card's own (a parent's layout effect runs after its child's), so a card that plays an opening
+  // animation can wait for 'bd-ready' and play it then (ContextMenu does).
+  useLayoutEffect(() => {
+    const host = box.current?.parentElement
+    if (!host || !shown || !glassOn()) return
+    host.classList.add('bd-wait')
+    const show = (): void => {
+      if (!host.classList.contains('bd-wait')) return
+      host.classList.remove('bd-wait')
+      host.dispatchEvent(new Event('bd-ready'))
+    }
+    const timer = setTimeout(show, WAIT_MS)
+    host.addEventListener('bd-frame', show)
+    return () => {
+      clearTimeout(timer)
+      host.removeEventListener('bd-frame', show)
+      show()
+    }
+  }, [shown])
+
   useEffect(() => {
     const vis = (): void => setShown(!document.hidden)
     document.addEventListener('visibilitychange', vis)
@@ -91,7 +117,7 @@ export function Backdrop(): React.JSX.Element {
       setReady(false)
       return
     }
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative'
+    if (getComputedStyle(host).position === 'static') host.style.setProperty('position', 'relative')
     host.classList.add('bd-host')
     let dead = false
     let last = ''
@@ -133,7 +159,10 @@ export function Backdrop(): React.JSX.Element {
               layer={l}
               x={l.x - under.x}
               y={l.y - under.y}
-              onReady={() => setReady(true)}
+              onReady={() => {
+                setReady(true)
+                box.current?.parentElement?.dispatchEvent(new Event('bd-frame'))
+              }}
             />
           ))}
         </div>
