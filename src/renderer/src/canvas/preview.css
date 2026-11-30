@@ -114,6 +114,24 @@
   will-change: transform;
 }
 
+/* The tab just left, after switching tabs here: a brief soft glow as the pill leaves it, so you see where it went
+   (always right next to the open one). Played once, as the preview comes; nothing moves. Not kept after it ends, so
+   its hover fill still shows. */
+.cv-expand .cv-recent button.came {
+  animation: cv-recent-came 0.9s ease-out 0.12s backwards;
+}
+@keyframes cv-recent-came {
+  0% {
+    background: color-mix(in srgb, var(--fg) 0%, transparent);
+  }
+  25% {
+    background: color-mix(in srgb, var(--fg) 15%, transparent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--fg) 0%, transparent);
+  }
+}
+
 /* A page drawn off screen draws itself here (preload/osr.ts): over its picture, transparent until its first frame. */
 .cv-live-slot > canvas.cv-live-osr {
   position: absolute;

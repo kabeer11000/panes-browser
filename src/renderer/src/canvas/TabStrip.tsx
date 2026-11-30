@@ -30,6 +30,7 @@ import { useShareMenu } from './shareMenu'
 export function StripTab({
   m,
   on,
+  came = false,
   peek,
   onPick,
   onHover,
@@ -37,6 +38,8 @@ export function StripTab({
 }: {
   m: CardModel
   on: boolean
+  /** The tab just left for the open one: a brief highlight as the preview comes, so you see where it went. */
+  came?: boolean
   peek?: string
   onPick: (id: number) => void
   /** Pointed at, or left (null): the preview names it in its header instead of a tooltip over the strip. */
@@ -52,7 +55,7 @@ export function StripTab({
       role="tab"
       data-rid={m.id}
       aria-selected={on}
-      className={on ? 'on' : undefined}
+      className={on ? 'on' : came ? 'came' : undefined}
       title={onHover ? undefined : peek ? `${name}: ${peek}` : name}
       aria-label={m.attnNew ? `${name}, ${m.attnCount || 'something'} new` : name}
       onPointerEnter={onHover ? () => onHover(m) : undefined}

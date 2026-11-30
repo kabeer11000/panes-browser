@@ -887,6 +887,8 @@ export function Expanded({
         m={r}
         // in the open split, the pane with the keyboard (as its ring); elsewhere, this card's tab
         on={inOpenPair ? r.id === focusTab : r.id === m.id}
+        // switched to from another tab here: that one (always next to this one) lights up briefly
+        came={swapped && r.id === swapFrom && r.id !== m.id}
         peek={peeks?.get(r.id)}
         // the page stays on screen until the next one is ready to take its place
         onPick={pickRecent}
