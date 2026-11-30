@@ -1,19 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { boundsOf, cardBox, type Box, type CanvasState } from '@shared/ai/canvas'
 import { itemFor } from '@shared/ai/canvasItems'
+import { marksOf } from '@shared/ai/canvasMarks'
 import {
+  isPlaced,
   layoutBoxes,
+  linkTabs,
   pasteOffset,
   pasteOnBoard,
   placeCards,
   removeFromBoard,
   resolvePaste,
   restoreOnBoard,
+  selectionEntries,
   type Clip,
-  type ClipEntry
+  type ClipEntry,
+  type PendingConnector
 } from '@shared/tabClip'
 import type { TabInfo } from '@shared/types'
-import { copyEntries, dispatchClip, getClip, readSystemText, useClip } from '@renderer/tabClip'
+import {
+  boardInHtml,
+  copyEntries,
+  dispatchClip,
+  getClip,
+  readClipboard,
+  useClip
+} from '@renderer/tabClip'
 
 type Pt = { x: number; y: number }
 
@@ -32,19 +44,31 @@ export interface BoardClipDeps {
 }
 
 export interface BoardClip {
-  /** Ctrl+C / Ctrl+X: hold the selected cards and notes. False when nothing of that kind is selected. */
+  /** Ctrl+C / Ctrl+X: hold everything selected (cards, notes, drawings, sections, arrows). False when nothing is. */
   copy: (cut: boolean) => boolean
-  /** Ctrl+D: copies of the selected cards and notes beside them. False when nothing of that kind is selected. */
+  /** Ctrl+D: copies of everything selected beside it. False when nothing is selected. */
   duplicate: () => boolean
-  /** Ctrl+V or a menu's Paste: what is held (or addresses copied elsewhere) centred on `at` (board units). */
+  /** Ctrl+V or a menu's Paste: what is on the clipboard (a board copy, or addresses) centred on `at` (board units). */
   pasteAt: (at: Pt) => Promise<boolean>
-  /** The board's paste event: true when it was ours (held things, or a list of several addresses). */
-  onPaste: (text: string, at: Pt) => boolean
+  /** The board's paste event: true when it was ours (a board copy, or a list of several addresses). */
+  onPaste: (text: string, html: string, at: Pt) => boolean
   /** Something is held to paste (addresses copied elsewhere also paste, but cannot be known without reading). */
   canPaste: boolean
 }
 
 const plural = (n: number, one: string): string => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
+/** What the toast counts: things, not the arrows between them. */
+const counted = (entries: ClipEntry[]): number => entries.filter(isPlaced).length || entries.length
+
+/** Tab copies on their way, and the arrows waiting for them. */
+interface Pending {
+  targets: Array<{ id: number } & Pt>
+  at: Pt
+  /** original tab id -> its copy */
+  ids: Map<number, number>
+  links: PendingConnector[]
+  t: number
+}
 
 /** Cut, copy, duplicate and paste on the board. The pure parts are in shared/tabClip.ts. */
 export function useBoardClip(d: BoardClipDeps): BoardClip {
@@ -59,8 +83,9 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
     d.root.current?.setAttribute('data-board', String(d.spaceId))
   }, [d.root, d.spaceId])
 
-  // tab copies arrive as cards a moment after they are made: each is put at its place when its card shows up
-  const pending = useRef<{ targets: Array<{ id: number } & Pt>; at: Pt; t: number } | null>(null)
+  // tab copies arrive as cards a moment after they are made: each is put at its place when its card shows up, and
+  // the arrows to it are drawn once both of their ends are here
+  const pending = useRef<Pending | null>(null)
   useEffect(() => {
     const p = pending.current
     if (!p || !d.st) return
@@ -70,10 +95,23 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
     }
     const st = d.st
     const here = p.targets.filter((t) => st.cards.some((c) => c.id === t.id))
-    if (here.length === 0) return
-    pending.current = { ...p, targets: p.targets.filter((t) => !here.includes(t)) }
-    if (pending.current.targets.length === 0) pending.current = null
-    d.edit((s) => placeCards(s, here, p.at), { flip: true })
+    const has = (id: number): boolean => st.cards.some((c) => c.id === id)
+    const ready = p.links.filter((l) =>
+      [l.connector.from, l.connector.to].every(
+        (e) => e.kind !== 'card' || e.id < 0 || has(p.ids.get(e.id) ?? -1)
+      )
+    )
+    if (here.length === 0 && ready.length === 0) return
+    pending.current = {
+      ...p,
+      targets: p.targets.filter((t) => !here.includes(t)),
+      links: p.links.filter((l) => !ready.includes(l))
+    }
+    if (pending.current.targets.length === 0 && pending.current.links.length === 0)
+      pending.current = null
+    d.edit((s) => linkTabs(here.length ? placeCards(s, here, p.at) : s, ready, p.ids), {
+      flip: true
+    })
   })
 
   // made once (its functions read the latest board through `ref` when they run)
@@ -82,37 +120,22 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
       const { stRef, selRef, byId } = ref.current
       const s = stRef.current
       if (!s) return []
-      const out: ClipEntry[] = []
-      for (const k of selRef.current) {
-        if (k.startsWith('n:')) {
-          const note = s.notes.find((n) => n.id === k.slice(2))
-          if (note) out.push({ kind: 'note', note })
-        } else if (k.startsWith('c:')) {
-          const card = s.cards.find((c) => String(c.id) === k.slice(2))
-          if (!card) continue
-          if (card.id >= 0) {
-            const t = byId.get(card.id)
-            out.push({
-              kind: 'tab',
-              id: card.id,
-              url: t?.url ?? card.url,
-              title: t?.title ?? '',
-              box: cardBox(card)
-            })
-          } else {
-            const item = s.items[String(card.id)]
-            if (item) out.push({ kind: 'item', id: card.id, item, box: cardBox(card) })
-          }
-        }
-      }
-      return out
+      return selectionEntries(s, selRef.current, (id) => {
+        const t = byId.get(id)
+        return t ? { url: t.url, title: t.title } : undefined
+      })
     }
     /** Where each thing is now on this board, else where it was when held; tabs from the sidebar have no place. */
     const boxOf = (s: CanvasState, e: ClipEntry, here: boolean): Box | undefined => {
       if (e.kind === 'note') return (here && s.notes.find((n) => n.id === e.note.id)) || e.note
+      if (e.kind === 'mark') return (here && marksOf(s).find((m) => m.id === e.mark.id)) || e.mark
+      if (e.kind === 'frame') return (here && s.frames.find((f) => f.id === e.frame.id)) || e.frame
+      if (e.kind === 'connector') return undefined
       const card = (e.kind === 'tab' || here) && s.cards.find((c) => c.id === e.id)
       return card ? cardBox(card) : e.box
     }
+    const boxesFor = (s: CanvasState, clip: Clip, here: boolean): Box[] =>
+      layoutBoxes(clip.entries.filter(isPlaced).map((e) => boxOf(s, e, here)))
     const paste = async (
       clip: Clip,
       boxes: Box[],
@@ -126,13 +149,13 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
       const cut = clip.mode === 'cut'
       const r = pasteOnBoard(s, clip.entries, boxes, off, at, cut && here)
       const reverts: Array<() => void> = []
-      const n = clip.entries.length
+      const n = counted(clip.entries)
       record(cut ? `Moved ${plural(n, 'item')}` : `Pasted ${plural(n, 'item')}`, s, false, () =>
         reverts.reverse().forEach((f) => f())
       )
       edit(() => r.state, { flip: true })
       if (cut) dispatchClip({ type: 'pasted' })
-      // cut on another space's board: its notes and items leave that board (put back on undo)
+      // cut on another space's board: what is not a tab leaves that board (put back on undo)
       if (cut && !here && clip.entries.some((e) => e.kind !== 'tab')) {
         const src = await window.api.canvas.load(clip.space)
         const before = src?.state
@@ -163,9 +186,16 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
           const id = ids[i]
           return id === null || id === undefined ? [] : [{ id, x: t.x, y: t.y }]
         })
-        pending.current = { targets, at, t: Date.now() }
+        const map = new Map<number, number>()
+        r.tabs.forEach((t, i) => {
+          const id = ids[i]
+          if (id !== null && id !== undefined) map.set(t.entry.id, id)
+        })
+        pending.current = { targets, at, ids: map, links: r.pending, t: Date.now() }
         // some may already be cards (the tab list came back first)
-        ref.current.edit((s0) => placeCards(s0, targets, at), { flip: true })
+        ref.current.edit((s0) => linkTabs(placeCards(s0, targets, at), r.pending, map), {
+          flip: true
+        })
       }
       const tabKeys = ids.flatMap((id) => (id === null ? [] : [`c:${id}`]))
       setSel(new Set([...r.keys, ...tabKeys]))
@@ -173,15 +203,15 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
     }
     const pasteWhat = (
       system: string | null,
+      board: Clip | null,
       at: Pt,
       onlyMany: boolean
     ): boolean | Promise<boolean> => {
       const s = ref.current.stRef.current
       if (!s) return false
-      const what = resolvePaste(getClip(), system)
+      const what = resolvePaste(getClip(), system, board)
       if (what.kind === 'clip') {
-        const here = what.clip.space === ref.current.spaceId
-        const boxes = layoutBoxes(what.clip.entries.map((e) => boxOf(s, e, here)))
+        const boxes = boxesFor(s, what.clip, what.clip.space === ref.current.spaceId)
         void paste(what.clip, boxes, pasteOffset(boxes, at), at)
         return true
       }
@@ -195,7 +225,7 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
         box: boxes[i]
       }))
       void paste(
-        { mode: 'copy', space: ref.current.spaceId, entries, text: '' },
+        { id: '', mode: 'copy', space: ref.current.spaceId, entries, text: '' },
         boxes,
         pasteOffset(boxes, at),
         at
@@ -207,26 +237,25 @@ export function useBoardClip(d: BoardClipDeps): BoardClip {
         const entries = selected()
         if (entries.length === 0) return false
         copyEntries(cut ? 'cut' : 'copy', ref.current.spaceId, entries)
-        ref.current.toastNow(`${cut ? 'Cut' : 'Copied'} ${plural(entries.length, 'item')}`)
+        ref.current.toastNow(`${cut ? 'Cut' : 'Copied'} ${plural(counted(entries), 'item')}`)
         return true
       },
       duplicate: () => {
         const entries = selected()
         const s = ref.current.stRef.current
         if (entries.length === 0 || !s) return false
-        const boxes = layoutBoxes(entries.map((e) => boxOf(s, e, true)))
+        const clip: Clip = { id: '', mode: 'copy', space: ref.current.spaceId, entries, text: '' }
+        const boxes = boxesFor(s, clip, true)
         const b = boundsOf(boxes)!
         const at = { x: b.x + b.w / 2 + 32, y: b.y + b.h / 2 + 32 }
-        void paste(
-          { mode: 'copy', space: ref.current.spaceId, entries, text: '' },
-          boxes,
-          { dx: 32, dy: 32 },
-          at
-        )
+        void paste(clip, boxes, { dx: 32, dy: 32 }, at)
         return true
       },
-      pasteAt: async (at) => !!(await pasteWhat(await readSystemText(), at, false)),
-      onPaste: (text, at) => pasteWhat(text, at, true) === true,
+      pasteAt: async (at) => {
+        const { text, board } = await readClipboard()
+        return !!(await pasteWhat(text, board, at, false))
+      },
+      onPaste: (text, html, at) => pasteWhat(text, boardInHtml(html), at, true) === true,
       canPaste: false
     }
   })

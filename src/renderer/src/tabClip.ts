@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import {
+  BOARD_FORMAT,
+  boardPayload,
   clipText,
   nextClip,
+  payloadFromHtml,
+  payloadHtml,
+  readPayload,
   resolvePaste,
   type Clip,
   type ClipAction,
@@ -42,35 +47,86 @@ function paintCut(): void {
     document.head.append(el)
   }
   const c = clip?.mode === 'cut' ? clip : null
-  const sel = (c?.entries ?? []).map((e) =>
-    e.kind === 'tab'
-      ? `[data-tab-id="${e.id}"],[data-cid="${e.id}"]`
-      : e.kind === 'item'
-        ? `[data-board="${c!.space}"] [data-cid="${e.id}"]`
-        : `[data-board="${c!.space}"] [data-nid="${e.note.id}"]`
+  const on = (attr: string): string => `[data-board="${c!.space}"] [${attr}]`
+  const sel = (c?.entries ?? []).flatMap(
+    (e) =>
+      e.kind === 'tab'
+        ? [`[data-tab-id="${e.id}"],[data-cid="${e.id}"]`]
+        : e.kind === 'item'
+          ? [on(`data-cid="${e.id}"`)]
+          : e.kind === 'note'
+            ? [on(`data-nid="${e.note.id}"`)]
+            : e.kind === 'frame'
+              ? [on(`data-fid="${e.frame.id}"`)]
+              : e.kind === 'connector'
+                ? [on(`data-kid="${e.connector.id}"`)]
+                : [] // drawings carry no id in the page
   )
   // filter, not opacity: cards and rows animate their own opacity
   el.textContent = sel.length ? `${sel.join(',')}{filter:opacity(0.45)}` : ''
 }
 
-/** Hold these and put their addresses on the system clipboard (plain lines, and links for rich text). */
+const newId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/**
+ * Hold these and put them on the system clipboard: the board payload (a custom format, and inside the HTML so a paste
+ * event can read it at once; see shared/tabClip.ts), plus plain lines and links for other apps.
+ */
 export function copyEntries(mode: 'copy' | 'cut', space: number, entries: ClipEntry[]): void {
   if (entries.length === 0) return
-  dispatchClip({ type: mode, space, entries })
+  dispatchClip({ type: mode, space, entries, id: newId() })
+  const held = getClip()
+  if (!held) return
   const { text, html } = clipText(entries)
+  const payload = boardPayload(held)
+  const blob = (s: string, type: string): Blob => new Blob([s], { type })
   void navigator.clipboard
     .write([
       new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        'text/html': new Blob([html], { type: 'text/html' })
+        'text/plain': blob(text, 'text/plain'),
+        'text/html': blob(payloadHtml(html, payload), 'text/html'),
+        [BOARD_FORMAT]: blob(payload, BOARD_FORMAT)
       })
     ])
-    .catch(() => navigator.clipboard.writeText(text).catch(() => undefined))
+    .catch(() =>
+      // no custom formats here: the payload still rides in the HTML
+      navigator.clipboard
+        .write([
+          new ClipboardItem({
+            'text/plain': blob(text, 'text/plain'),
+            'text/html': blob(payloadHtml(html, payload), 'text/html')
+          })
+        ])
+        .catch(() => navigator.clipboard.writeText(text).catch(() => undefined))
+    )
 }
 
-/** The system clipboard's text, or null when it cannot be read (then what is held is pasted). */
-export const readSystemText = (): Promise<string | null> =>
-  navigator.clipboard.readText().catch(() => null)
+/** A board payload in a paste event's HTML, as the clip it stands for (see readPayload). */
+export const boardInHtml = (html: string | null | undefined): Clip | null =>
+  readPayload(payloadFromHtml(html), getClip())
+
+/**
+ * The system clipboard for a paste with no paste event (a menu's Paste): its text (null when it cannot be read, then
+ * what is held is pasted) and the board payload on it, if any.
+ */
+export async function readClipboard(): Promise<{ text: string | null; board: Clip | null }> {
+  try {
+    const items = await navigator.clipboard.read()
+    let text: string | null = ''
+    let board: Clip | null = null
+    for (const item of items) {
+      if (!board && item.types.includes(BOARD_FORMAT))
+        board = readPayload(await (await item.getType(BOARD_FORMAT)).text(), getClip())
+      if (!board && item.types.includes('text/html'))
+        board = boardInHtml(await (await item.getType('text/html')).text())
+      if (item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text()
+    }
+    return { text, board }
+  } catch {
+    const text = await navigator.clipboard.readText().catch(() => null)
+    return { text, board: null }
+  }
+}
 
 export const isEditable = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
@@ -119,7 +175,11 @@ export function useSidebarClip(o: {
     }
     const paste = (e: ClipboardEvent): void => {
       if (ref.current.off || isEditable(e.target)) return
-      const what = resolvePaste(getClip(), e.clipboardData?.getData('text/plain') ?? '')
+      const what = resolvePaste(
+        getClip(),
+        e.clipboardData?.getData('text/plain') ?? '',
+        boardInHtml(e.clipboardData?.getData('text/html'))
+      )
       if (what.kind === 'none') return
       e.preventDefault()
       void pasteInSidebar(what, ref.current)

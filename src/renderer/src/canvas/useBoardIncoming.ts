@@ -315,7 +315,9 @@ export function useBoardIncoming({
       const files = [...(e.clipboardData?.files ?? [])]
       const text = e.clipboardData?.getData('text/plain') ?? ''
       // cards held with Ctrl+C / Ctrl+X, or several addresses: see useBoardClip
-      if (files.length === 0 && boardClip.onPaste(text, pointOrMiddle())) return e.preventDefault()
+      const html = e.clipboardData?.getData('text/html') ?? ''
+      if (files.length === 0 && boardClip.onPaste(text, html, pointOrMiddle()))
+        return e.preventDefault()
       if (files.length === 0 && !text.trim()) return
       e.preventDefault()
       void putRef.current(pointOrMiddle(), files.map(incomingRef.current), text)
