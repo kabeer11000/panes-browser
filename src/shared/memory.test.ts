@@ -1,4 +1,14 @@
 import { describe, expect, test } from 'bun:test'
+import { overLoadedLimit } from './memory'
+
+describe('overLoadedLimit', () => {
+  test('only over a set limit with the saver on', () => {
+    expect(overLoadedLimit(6, 5, true)).toBe(true)
+    expect(overLoadedLimit(5, 5, true)).toBe(false)
+    expect(overLoadedLimit(50, 0, true)).toBe(false) // no limit
+    expect(overLoadedLimit(6, 5, false)).toBe(false) // saver off
+  })
+})
 import {
   KEEP_WARM,
   memoryNeedMb,

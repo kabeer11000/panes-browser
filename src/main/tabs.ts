@@ -6,6 +6,8 @@ import { runningMode } from './performance'
 import { trimProcess } from './trim'
 import {
   KEEP_WARM,
+  LIMIT_SOON_MS,
+  overLoadedLimit,
   pickRests,
   pidsToTrim,
   memoryNeedMb,
@@ -97,6 +99,21 @@ export class TabManager extends TabsCanvas {
       })
     }
     return facts
+  }
+
+  private limitTimer: NodeJS.Timeout | null = null
+  /** A tab loaded: over the loaded-tab limit, the memory saver runs in a moment rather than at its next round. */
+  limitSoon(): void {
+    const st = this.deps.settings.get()
+    if (this.limitTimer) return
+    let loaded = 0
+    for (const t of this.tabs.values()) if (!t.unloaded && !t.pending) loaded++
+    if (!overLoadedLimit(loaded, st.maxLoadedTabs, st.memorySaver)) return
+    this.limitTimer = setTimeout(() => {
+      this.limitTimer = null
+      this.sweepMemory()
+    }, LIMIT_SOON_MS)
+    this.limitTimer.unref()
   }
 
   /** Unload tabs the memory saver says are done with. `force` takes every tab that is safe to take. */

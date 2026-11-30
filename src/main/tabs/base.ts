@@ -936,6 +936,7 @@ export abstract class TabsBase {
   protected abstract snapshot(id: number, sharp?: boolean, leaving?: boolean): Promise<void>
   protected abstract sounding(tab: Tab, wc: WebContents): boolean
   abstract sweepMemory(force?: boolean): number
+  abstract limitSoon(): void
   abstract switchSpace(id: number): void
   protected abstract thumbFits(id: number, t: Tab): boolean
   protected abstract unload(id: number): void

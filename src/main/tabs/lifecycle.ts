@@ -341,6 +341,7 @@ export abstract class TabsLifecycle extends TabsBase {
         if (!tab.private && !tab.tor) this.deps.favicons?.allow(lazy.favicon)
       } else {
         this.go(tab, url)
+        this.limitSoon()
       }
     }
     // a space browsed with the canvas (or while the canvas board is open) keeps the person on the board
@@ -762,6 +763,7 @@ export abstract class TabsLifecycle extends TabsBase {
     // the saved copy starts loading first: from disk it is drawn long before the live page
     if (!tab.private && !tab.tor) this.openCopy(tab, url)
     this.load(tab, url, history)
+    this.limitSoon()
   }
 
   /** Show the tab's page as saved to disk while the live one loads (see SavedPages): dropped once that has drawn. */

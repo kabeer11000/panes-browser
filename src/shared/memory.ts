@@ -140,6 +140,16 @@ export const HEAVY_FIRST_AFTER_MS = 5 * 60_000
  */
 export const KEEP_WARM = 3
 
+/**
+ * Over the loaded-tab limit: the memory saver runs this soon after a tab loads, not at its next round (every 30 s),
+ * so opening tabs quickly does not leave many more loaded than the limit for that long.
+ */
+export const LIMIT_SOON_MS = 2000
+
+/** More tabs are loaded than the limit allows (0: no limit), with the memory saver on. */
+export const overLoadedLimit = (loaded: number, maxLoaded: number, enabled: boolean): boolean =>
+  enabled && maxLoaded > 0 && loaded > maxLoaded
+
 export function pickUnloads(
   tabs: readonly TabFacts[],
   policy: MemoryPolicy,
