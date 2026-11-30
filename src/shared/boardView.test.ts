@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { cardsIn, sweptView, worldView } from './boardView'
+import { cardsIn, LABEL_EASE_MS, labelScale, labelScaleAt, sweptView, worldView } from './boardView'
 
 describe('worldView', () => {
   test('a view at the origin, zoom 1, no margin', () => {
@@ -42,5 +42,47 @@ describe('cardsIn', () => {
   })
   test('touching an edge is not overlapping', () => {
     expect(cardsIn([{ id: 9, x: 100, y: 0 }], [{ x: 0, y: 0, w: 100, h: 100 }], 10, 10)).toEqual([])
+  })
+})
+
+describe('labelScale', () => {
+  test('is 1 at 62% zoom and above', () => {
+    expect(labelScale(0.62)).toBe(1)
+    expect(labelScale(1)).toBe(1)
+    expect(labelScale(2.5)).toBe(1)
+  })
+  test('keeps labels their size on screen below 62%', () => {
+    expect(labelScale(0.31)).toBeCloseTo(2)
+  })
+  test('stops growing at 2.6 times', () => {
+    expect(labelScale(0.2)).toBe(2.6)
+    expect(labelScale(0.08)).toBe(2.6)
+  })
+})
+
+describe('labelScaleAt', () => {
+  test('starts where it was and ends where it goes', () => {
+    expect(labelScaleAt(1, 2, 0)).toBe(1)
+    expect(labelScaleAt(1, 2, -5)).toBe(1)
+    expect(labelScaleAt(1, 2, LABEL_EASE_MS)).toBe(2)
+    expect(labelScaleAt(1, 2, LABEL_EASE_MS + 50)).toBe(2)
+  })
+  test('eases out: most of the change early, never past the end', () => {
+    const half = labelScaleAt(1, 2, LABEL_EASE_MS / 2)
+    expect(half).toBeGreaterThan(1.8)
+    expect(half).toBeLessThan(2)
+    let last = 1
+    for (let t = 0; t <= LABEL_EASE_MS; t += 8) {
+      const v = labelScaleAt(1, 2, t)
+      expect(v).toBeGreaterThanOrEqual(last)
+      expect(v).toBeLessThanOrEqual(2)
+      last = v
+    }
+  })
+  test('shrinks as smoothly as it grows', () => {
+    expect(labelScaleAt(2.6, 1, LABEL_EASE_MS / 2)).toBeCloseTo(2.6 - 1.6 * 0.875)
+  })
+  test('no change stays put', () => {
+    expect(labelScaleAt(1.5, 1.5, 40)).toBe(1.5)
   })
 })

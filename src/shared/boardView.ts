@@ -49,3 +49,23 @@ export function cardsIn(
   }
   return out
 }
+
+/**
+ * The label scale (--hs) at zoom `k`: labels, handles and outlines keep their size on screen below 62% zoom, up to
+ * 2.6 times their own.
+ */
+export const labelScale = (k: number): number => Math.min(2.6, Math.max(1, 0.62 / k))
+
+/** How long the labels take to grow or shrink to their new scale once the board comes to rest, ms. */
+export const LABEL_EASE_MS = 120
+
+/**
+ * The label scale `t` ms into its ease from `from` to `to` (ease-out cubic: most of the change at once, landing
+ * softly). Labels hold their scale while the board moves and ease to the new one once it rests.
+ */
+export function labelScaleAt(from: number, to: number, t: number): number {
+  if (t <= 0) return from
+  if (t >= LABEL_EASE_MS) return to
+  const u = 1 - t / LABEL_EASE_MS
+  return from + (to - from) * (1 - u * u * u)
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { Viewport } from '@shared/ai/canvas'
-import { boardMoved, onBoardMotion } from './boardMotion'
+import { boardMoved, boardMoving, onBoardMotion } from './boardMotion'
+import { LABEL_EASE_MS, labelScale, labelScaleAt } from '@shared/boardView'
 import { noteBoardFrame } from './strain'
 import { dotAlpha, placeGrid } from '@shared/gridDots'
 import { Camera } from '@shared/boardPhysics'
@@ -29,8 +30,10 @@ const HS_READERS = [
   '.cv-splithead'
 ].join(', ')
 
-const hsOf = (k: number): string => String(Math.min(2.6, Math.max(1, 0.62 / k)))
-let lastHs = '1'
+const hsOf = (k: number): string => String(labelScale(k))
+/** --hs as last written on a board's readers (see easeLabels); none yet on a board just shown. */
+const shownHs = new WeakMap<HTMLElement, number>()
+let hsRaf = 0
 /**
  * --fhs, a section header's scale: it grows as the board shrinks below 95%, without a cap, so the name keeps about the
  * same size on screen at any zoom and nothing switches (a separate name took over below 22% before, a jump).
@@ -40,7 +43,8 @@ const fhsOf = (k: number): string => String(Math.max(1, 0.95 / k))
 
 /**
  * The zoom on the elements that read it (a shared style rule changed each frame cost Chromium a rebuild of its style
- * sheet each time). The root gets both too once the board settles (rootZoom), for whatever is drawn later.
+ * sheet each time). The root gets both too once the board settles (rootZoom), for whatever is drawn later. The label
+ * scale is not among them: see easeLabels.
  */
 function zoomVars(root: HTMLElement, k: number): void {
   const vk = String(k)
@@ -48,10 +52,39 @@ function zoomVars(root: HTMLElement, k: number): void {
   const fhs = fhsOf(k)
   for (const el of root.querySelectorAll<HTMLElement>(FHS_READERS))
     el.style.setProperty('--fhs', fhs)
-  const hs = hsOf(k)
-  if (hs === lastHs) return
-  lastHs = hs
-  for (const el of root.querySelectorAll<HTMLElement>(HS_READERS)) el.style.setProperty('--hs', hs)
+  // a board just shown: its labels at their scale from its first frame
+  if (!shownHs.has(root)) {
+    root.style.setProperty('--hs', hsOf(k))
+    setLabels(root, labelScale(k))
+  }
+}
+
+const setLabels = (root: HTMLElement, hs: number): void => {
+  shownHs.set(root, hs)
+  const v = String(hs)
+  for (const el of root.querySelectorAll<HTMLElement>(HS_READERS)) el.style.setProperty('--hs', v)
+}
+
+/**
+ * The label scale (--hs) follows the zoom only once the board rests: written every frame of a zoom it restyled every
+ * badge, label and handle on the board each frame (about 40 elements, most of a zoom's style time). They keep their
+ * size meanwhile and ease to the new one over LABEL_EASE_MS, from the first frame after the board settles, so nothing
+ * jumps. A movement starting again holds them where the ease had got to.
+ */
+function easeLabels(root: HTMLElement, k: number, instant: boolean): void {
+  cancelAnimationFrame(hsRaf)
+  const from = shownHs.get(root)
+  const to = labelScale(k)
+  if (from === to) return
+  if (instant || from === undefined) return setLabels(root, to)
+  let start = NaN
+  const step = (now: number): void => {
+    if (boardMoving()) return // moving again: held here, eased on from here when it rests
+    if (Number.isNaN(start)) start = now
+    setLabels(root, labelScaleAt(from, to, now - start))
+    if (now - start < LABEL_EASE_MS) hsRaf = requestAnimationFrame(step)
+  }
+  hsRaf = requestAnimationFrame(step)
 }
 
 function rootZoom(root: HTMLElement, k: number): void {
@@ -162,7 +195,10 @@ export function useViewport(
     () =>
       onBoardMotion((m) => {
         if (m) return
-        if (root.current) rootZoom(root.current, view.current.k)
+        if (root.current) {
+          rootZoom(root.current, view.current.k)
+          easeLabels(root.current, view.current.k, reducedMotion() || lowFx())
+        }
         placeDots(true)
       }),
     [placeDots]
