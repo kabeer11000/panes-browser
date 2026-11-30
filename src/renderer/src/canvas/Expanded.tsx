@@ -32,7 +32,7 @@ import { menuTook } from './useDismiss'
 import { EdgeSwipe, SWIPE_ZONES } from '@shared/edgeSwipe'
 import { Spring, reducedMotion } from '@renderer/motion'
 import './preview.css'
-import { cardTarget, coverCard, deferred, slotBox, type Flight } from './ExpandedParts'
+import { cardTarget, coverCard, deferred, panesAtRest, slotBox, type Flight } from './ExpandedParts'
 import type { ExpandedProps as Props } from './ExpandedTypes'
 import {
   AnswerText,
@@ -686,7 +686,18 @@ export function Expanded({
       liveRef.current = 'loading'
       flushSync(() => setLive('loading'))
     }
-    const r = ownRect()
+    let r = ownRect()
+    const inSplit =
+      !!splitRects.current || (!!split && split.length > 1 && split.some((p) => p.tab === tab))
+    if (inSplit && (!r || r.width <= 40 || r.height <= 40)) {
+      // a split's panes not laid out yet (they are measured once the panel has its size): the page starts loading
+      // now and is placed once the panel is at rest
+      const ready = to ?? tabRef.current ?? tab
+      if (ready !== undefined && ready !== null) window.api.canvas.livePrepare(ready)
+      await rest.current.promise
+      if (req !== liveReq.current || closing.current) return
+      r = ownRect()
+    }
     if (!r) {
       liveRef.current = 'off'
       setLive('off')
@@ -858,7 +869,8 @@ export function Expanded({
   // Panes says where its panes are, every frame while they glide or a divider moves: the pages follow
   const reportSplit = useCallback(
     (rects: Record<number, Rect>): void => {
-      splitRects.current = rects
+      // at rest, wherever the panel's opening animation has them now (see panesAtRest)
+      splitRects.current = panesAtRest(root.current, rects)
       placeLive()
       placeCompanions()
     },

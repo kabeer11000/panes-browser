@@ -15,3 +15,18 @@ export function innerRect(r: Rect): Rect {
     height: Math.max(0, Math.floor(r.y + r.height + 0.01) - y)
   }
 }
+
+/**
+ * `r`, measured inside `from`, at the same place inside `to`: a box measured inside something that is scaled and
+ * moved (a panel mid-animation), where it will be once that thing is at rest.
+ */
+export function mapRect(r: Rect, from: Rect, to: Rect): Rect {
+  const fx = to.width / from.width
+  const fy = to.height / from.height
+  return {
+    x: to.x + (r.x - from.x) * fx,
+    y: to.y + (r.y - from.y) * fy,
+    width: r.width * fx,
+    height: r.height * fy
+  }
+}

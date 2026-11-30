@@ -1,4 +1,5 @@
 import type { Rect } from '@shared/types'
+import { mapRect } from '@shared/geometry'
 import { restRect } from '@shared/ai/previewBar'
 import { getSlide, getSlideY } from '@renderer/slide'
 
@@ -87,4 +88,24 @@ export function slotBox(el: HTMLElement | null): Rect | null {
     { x: r.x + x, y: r.y + y, width: el.offsetWidth, height: el.offsetHeight },
     { x: getSlide(), y: getSlideY() }
   )
+}
+
+/**
+ * A split's panes as Panes reported them, where they are with the panel at rest. Panes measures its panes on screen,
+ * where the panel's opening animation still has them at the card's size, and does not measure again when only the
+ * panel's scale changes: a page asked for or placed with those boxes was refused as too small (the split opened in
+ * the reader) or left small in a corner. Mapped at the moment of the report, from the split as it is on screen to
+ * the split at rest (slotBox): the same at rest, scaled up mid-flight.
+ */
+export function panesAtRest(
+  root: HTMLElement | null,
+  rects: Record<number, Rect>
+): Record<number, Rect> {
+  const split = root?.querySelector<HTMLElement>('.cv-live-split') ?? null
+  const rest = slotBox(split)
+  const now = split?.getBoundingClientRect()
+  if (!rest || !now || now.width < 1 || now.height < 1) return rects
+  const out: Record<number, Rect> = {}
+  for (const [id, r] of Object.entries(rects)) out[Number(id)] = mapRect(r, now, rest)
+  return out
 }

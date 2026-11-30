@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { innerRect } from './geometry'
+import { innerRect, mapRect } from './geometry'
 
 describe('innerRect', () => {
   test('whole pixels stay as they are', () => {
@@ -27,5 +27,24 @@ describe('innerRect', () => {
   })
   test('never negative', () => {
     expect(innerRect({ x: 5.5, y: 5.5, width: 0.2, height: 0.2 }).width).toBe(0)
+  })
+})
+
+describe('mapRect', () => {
+  // the reported case: a split's two panes measured while the preview was still its card's size (a 22% zoom)
+  const now = { x: 757, y: 340, width: 9.5, height: 1.8 }
+  const rest = { x: 8, y: 42, width: 1266, height: 623 }
+  test('a pane measured mid-animation lands where it is at rest', () => {
+    const left = mapRect({ x: 757, y: 340, width: 4.5, height: 1.8 }, now, rest)
+    const right = mapRect({ x: 762, y: 340, width: 4.5, height: 1.8 }, now, rest)
+    expect(left.x).toBeCloseTo(8, 6)
+    expect(left.width).toBeCloseTo(599.7, 1)
+    expect(left.height).toBeCloseTo(623, 6)
+    expect(right.x).toBeCloseTo(8 + 5 * (1266 / 9.5), 6)
+    expect(right.x).toBeGreaterThan(left.x + left.width)
+  })
+  test('at rest it changes nothing', () => {
+    const r = { x: 20, y: 50, width: 600, height: 400 }
+    expect(mapRect(r, rest, rest)).toEqual(r)
   })
 })
