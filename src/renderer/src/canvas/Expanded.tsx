@@ -24,7 +24,7 @@ import { NowPlaying, StripInbox, StripTab } from './TabStrip'
 import { useShareMenu } from './shareMenu'
 import { isShareAct } from '@shared/ai/canvasMenu'
 import { Panes } from '@renderer/components/Panes'
-import { DropIndicator } from '@renderer/components/DragLayer'
+import { DragLayer, DropIndicator } from '@renderer/components/DragLayer'
 import { useTabDrag } from '@renderer/hooks/useTabDrag'
 import { applyDrop, leaves } from '@shared/layout'
 import { siteOf } from '@shared/screenTime'
@@ -1335,6 +1335,8 @@ export function Expanded({
         </div>
       </div>
       {drag && <DropIndicator drag={drag} />}
+      {/* the chip that rides the pointer, as in the tab view (the preview had none: a dragged head just vanished) */}
+      {drag && <DragLayer drag={drag} tab={allTabs.find((t) => t.id === drag.id)} />}
       {/* the flight's soft shadow and light rim, over the panel's clipped edge (see draw) */}
       <div className="cv-fly-edge" ref={edge} aria-hidden="true" />
     </div>
