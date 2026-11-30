@@ -24,6 +24,8 @@ import { useHostViews } from '@renderer/liveHost'
 import { markFor, toggleMark } from '@shared/noteMarks'
 import { useBoardLod } from './boardLod'
 import { LiveTab } from './LiveTab'
+import { Grips } from './Grips'
+import { ALL_GRIPS } from './selectionGrips'
 import {
   ExpandIcon,
   MiniPauseIcon,
@@ -479,16 +481,13 @@ export const CardView = memo(
           )}
         {m.kind !== 'pending' && (
           <>
-            {(hot || selected) &&
-              RZ.map((d) => (
-                <i
-                  key={d}
-                  className={'cv-crz ' + d}
-                  data-crz={d}
-                  data-crzc={m.id}
-                  aria-hidden="true"
-                />
-              ))}
+            {(hot || selected) && (
+              <Grips
+                on={selected}
+                dirs={ALL_GRIPS}
+                attrs={(d) => ({ 'data-crz': d, 'data-crzc': String(m.id) })}
+              />
+            )}
             {/* something new in the tab: a count on the card's corner, as on an app icon (a dot with no number) */}
             {m.attnNew && !m.ringing && (
               <span
@@ -656,17 +655,11 @@ export const FrameView = memo(function FrameView({
       style={{ ...at(frame.x, frame.y), width: frame.w, height: frame.h }}
     >
       {!editing && (
-        <>
-          {RZ.map((d) => (
-            <i
-              key={d}
-              className={'cv-rz ' + d}
-              data-rz={d}
-              data-rzf={frame.id}
-              aria-hidden="true"
-            />
-          ))}
-        </>
+        <Grips
+          on={selected}
+          dirs={ALL_GRIPS}
+          attrs={(d) => ({ 'data-rz': d, 'data-rzf': frame.id })}
+        />
       )}
       {frame.stack && (
         <button
@@ -758,8 +751,6 @@ export const FrameHead = memo(function FrameHead({
     </div>
   )
 })
-
-const RZ = ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw'] as const
 
 /**
  * The popover for a selected frame: its colour, rename and delete. It sits on the screen, not on the board: above
@@ -859,6 +850,8 @@ export const NoteView = memo(function NoteView({
   const measure = useRef<HTMLDivElement>(null)
   // what is typed right now: the note grows and shrinks with it as it is written
   const [draft, setDraft] = useState<string | null>(null)
+  // under the pointer: its sides and corners resize it (Grips), as a card's do
+  const [hot, setHot] = useState(false)
   useEffect(() => {
     const a = area.current
     if (!editing || !a) return
@@ -892,6 +885,10 @@ export const NoteView = memo(function NoteView({
         fontSize: noteFontSize(text)
       }}
       onDoubleClick={() => onEdit(note.id)}
+      onPointerEnter={() => setHot(true)}
+      onPointerLeave={(e) => {
+        if (e.buttons === 0) setHot(false)
+      }}
     >
       <div className="cv-note-measure" ref={measure} aria-hidden="true">
         {/* writing shows the markers as typed; at rest they are drawn (and take less room) */}
@@ -935,16 +932,13 @@ export const NoteView = memo(function NoteView({
           )}
         </p>
       )}
-      {!editing &&
-        (['e', 's', 'se'] as const).map((d) => (
-          <i
-            key={d}
-            className={'cv-nrz ' + d}
-            data-nrz={d}
-            data-nrzn={note.id}
-            aria-hidden="true"
-          />
-        ))}
+      {!editing && (hot || selected) && (
+        <Grips
+          on={selected}
+          dirs={ALL_GRIPS}
+          attrs={(d) => ({ 'data-nrz': d, 'data-nrzn': note.id })}
+        />
+      )}
       {selected && !editing && (
         <button
           type="button"

@@ -183,9 +183,6 @@
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 20%, transparent);
 }
-.cv-frame.sel {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
 .cv-frame.drop {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -270,10 +267,6 @@
   opacity: 0;
   transition: none;
 }
-.cv-card.sel {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
 /* .fresh and .lifted (a new card, a held one): board.css */
 .cv-card > .cv-doc,
 .cv-card > .cv-snap,
@@ -315,10 +308,7 @@
 .cv-card.titled > .cv-chip-place {
   bottom: calc(var(--under) + 8px);
 }
-.cv-card.titled.sel {
-  outline: none;
-}
-/* the ring itself: surfaces.css (.cv .cv-card.sel), one rounded ring on the picture for every kind of card */
+/* the selection outline rings the picture, not the title row: selection.css */
 .cv-under {
   position: absolute;
   left: 0;
@@ -932,11 +922,6 @@
 .cv-note.c5 {
   --n: #ffc58a;
 }
-.cv-note.sel {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    0 6px 18px rgb(0 0 0 / 0.2);
-}
 .cv-note p {
   margin: 0;
   height: 100%;
@@ -982,9 +967,8 @@
   z-index: 8;
 }
 .cv-marquee {
-  border-radius: 4px;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid var(--sel);
+  background: var(--sel-fill);
 }
 .cv-draw {
   border-radius: 14px;

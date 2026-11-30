@@ -14,21 +14,20 @@ import { reducedMotion } from '@renderer/motion'
  * Each is set on these elements directly, so a frame of a zoom restyles a handful and not every card under the root.
  * Add a selector here when a new rule reads either property.
  */
-const VK_READERS = '.cv-fbar, .cv-kbar, .cv-mbar, .cv-blabel-in, .cv-rcursor'
+const VK_READERS = '.cv-kbar, .cv-sbar, .cv-blabel-in, .cv-rcursor'
 const HS_READERS = [
   '.cv-badges',
   '.cv-count',
-  '.cv-crz',
   '.cv-frame',
   '.cv-frame-head',
   '.cv-guides',
-  '.cv-handle',
-  '.cv-kend',
-  '.cv-mark-handles',
-  '.cv-nrz',
-  '.cv-rz',
   '.cv-splithead'
 ].join(', ')
+/**
+ * --gs (1 / zoom): the selection's outline and grips, the same size on screen at every zoom. Only what is selected or
+ * under the pointer draws them, a handful of elements, so they follow every frame of a zoom (selection.css).
+ */
+const GS_READERS = '.cv-grips, .cv-gbox, .cv-kend, .cv-handle'
 
 const hsOf = (k: number): string => String(labelScale(k))
 /** --hs as last written on a board's readers (see easeLabels); none yet on a board just shown. */
@@ -49,12 +48,15 @@ const fhsOf = (k: number): string => String(Math.max(1, 0.95 / k))
 function zoomVars(root: HTMLElement, k: number): void {
   const vk = String(k)
   for (const el of root.querySelectorAll<HTMLElement>(VK_READERS)) el.style.setProperty('--vk', vk)
+  const gs = String(1 / k)
+  for (const el of root.querySelectorAll<HTMLElement>(GS_READERS)) el.style.setProperty('--gs', gs)
   const fhs = fhsOf(k)
   for (const el of root.querySelectorAll<HTMLElement>(FHS_READERS))
     el.style.setProperty('--fhs', fhs)
   // a board just shown: its labels at their scale from its first frame
   if (!shownHs.has(root)) {
     root.style.setProperty('--hs', hsOf(k))
+    root.style.setProperty('--gs', gs)
     setLabels(root, labelScale(k))
   }
 }
@@ -89,6 +91,7 @@ function easeLabels(root: HTMLElement, k: number, instant: boolean): void {
 
 function rootZoom(root: HTMLElement, k: number): void {
   root.style.setProperty('--vk', String(k))
+  root.style.setProperty('--gs', String(1 / k))
   root.style.setProperty('--hs', hsOf(k))
   root.style.setProperty('--fhs', fhsOf(k))
 }

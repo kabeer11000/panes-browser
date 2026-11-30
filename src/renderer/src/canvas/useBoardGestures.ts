@@ -64,6 +64,7 @@ import {
 } from '@shared/ai/canvasMarks'
 import { type Tool } from './Toolbar'
 import { drop, lift, moveHeld } from './lift'
+import { sizeLabel } from './selectionGrips'
 import {
   atEdge,
   EDGE_PAN_REST,
@@ -176,6 +177,11 @@ export function useBoardGestures({
     return { x: (sx - v.x) / v.k, y: (sy - v.y) / v.k, sx, sy }
   }
 
+  /** The thing being resized shows its size label (selection.css .sizing) until the resize ends. */
+  const sizingOn = (g: Gesture | null): void => {
+    if (g && 'el' in g && g.el) g.el.classList.add('sizing')
+  }
+
   /** When a card's edge was last clicked (it fits the card at once): the card shrinks from under the pointer, so
    * the second click of a double click lands on the board and must not count as a double click there. */
   const edgeClickAt = useRef(-Infinity)
@@ -259,6 +265,7 @@ export function useBoardGestures({
         }
         root.current!.setPointerCapture(e.pointerId)
         root.current!.classList.add('resizing')
+        sizingOn(gesture.current)
         const move = (ev: PointerEvent): void => onGestureMove(ev)
         const end = (ev: PointerEvent): void => {
           window.removeEventListener('pointermove', move)
@@ -291,6 +298,7 @@ export function useBoardGestures({
         }
         root.current!.setPointerCapture(e.pointerId)
         root.current!.classList.add('resizing')
+        sizingOn(gesture.current)
         const move = (ev: PointerEvent): void => onGestureMove(ev)
         const end = (ev: PointerEvent): void => {
           window.removeEventListener('pointermove', move)
@@ -322,6 +330,7 @@ export function useBoardGestures({
         }
         root.current!.setPointerCapture(e.pointerId)
         root.current!.classList.add('resizing')
+        sizingOn(gesture.current)
         const move = (ev: PointerEvent): void => onGestureMove(ev)
         const end = (ev: PointerEvent): void => {
           window.removeEventListener('pointermove', move)
@@ -798,16 +807,29 @@ export function useBoardGestures({
         g.el.style.width = `${box.w}px`
         g.el.style.height = `${box.h}px`
       }
+      sizeLabel(g.el, box.w, box.h)
     } else if (g.kind === 'nresize') {
       const dx = (e.clientX - g.sx) / v.k
       const dy = (e.clientY - g.sy) / v.k
-      if (g.dir.includes('e')) g.w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, g.start.w + dx))
-      if (g.dir.includes('s')) g.h = Math.max(NOTE_MIN_H, g.start.h + dy)
-      if (e.shiftKey && g.dir === 'se') g.h = (g.w * g.start.h) / g.start.w
+      const b = g.start
+      const sign = (side: string, other: string): number =>
+        g.dir.includes(side) ? 1 : g.dir.includes(other) ? -1 : 0
+      const sx = sign('e', 'w')
+      const sy = sign('s', 'n')
+      if (sx) g.w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, b.w + sx * dx))
+      if (sy) g.h = Math.max(NOTE_MIN_H, b.h + sy * dy)
+      if (e.shiftKey && sx && sy) g.h = (g.w * b.h) / b.w
       if (g.el) {
         g.el.style.width = `${g.w}px`
         if (g.h !== null) g.el.style.height = `${g.h}px`
+        // a west or north side moves the note's corner: the opposite side stays put
+        if (sx < 0 || sy < 0) {
+          const x = sx < 0 ? b.x + b.w - g.w : b.x
+          const y = sy < 0 ? b.y + b.h - (g.h ?? b.h) : b.y
+          g.el.style.transform = `translate(${x}px, ${y}px)`
+        }
       }
+      sizeLabel(g.el, g.w, g.h ?? b.h)
     } else if (g.kind === 'resize') {
       const dx = (e.clientX - g.sx) / v.k
       const dy = (e.clientY - g.sy) / v.k
@@ -834,6 +856,7 @@ export function useBoardGestures({
         g.el.style.width = `${box.w}px`
         g.el.style.height = `${box.h}px`
       }
+      sizeLabel(g.el, box.w, box.h)
     } else if (g.kind === 'draw') {
       const w = world(e.clientX, e.clientY)
       const el = drawBox.current
@@ -1017,6 +1040,7 @@ export function useBoardGestures({
       if (marquee.current) marquee.current.style.display = 'none'
     } else if (g.kind === 'cresize') {
       el.classList.remove('resizing')
+      g.el?.classList.remove('sizing')
       const box = g.box
       // a click on the edge, not a drag: the card takes its natural size (a video its video's shape)
       if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < DRAG_PX) {
@@ -1035,19 +1059,24 @@ export function useBoardGestures({
       setSel(new Set([`c:${g.id}`]))
     } else if (g.kind === 'nresize') {
       el.classList.remove('resizing')
+      g.el?.classList.remove('sizing')
       const w = g.w
       const h = g.h
-      edit((s) => resizeNote(s, g.id, h === null ? { w } : { w, h }), { undo: 'Resized a note' })
+      edit((s) => resizeNote(s, g.id, h === null ? { w } : { w, h }, g.dir), {
+        undo: 'Resized a note'
+      })
       // the size the board now has, set here: clearing it and leaving it to React left a note with no width at all
       // (one character wide) whenever the size came out the same and React had nothing to change
       const n = stRef.current?.notes.find((x) => x.id === g.id)
       if (g.el && n) {
         g.el.style.width = `${n.w}px`
         g.el.style.height = `${n.h}px`
+        g.el.style.transform = `translate(${n.x}px, ${n.y}px)`
       }
       setSel(new Set([`n:${g.id}`]))
     } else if (g.kind === 'resize') {
       el.classList.remove('resizing')
+      g.el?.classList.remove('sizing')
       const box = g.box
       if (!edit((s) => resizeFrame(s, g.id, box), { undo: 'Resized a section' }) && g.el) {
         const f = stRef.current?.frames.find((x) => x.id === g.id)

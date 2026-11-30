@@ -1,0 +1,175 @@
+/* ---- the selection: one look for every kind (tasks/f37-selection-spec.md) ----
+   A 1px outline in the selection blue, square white corners with a 1px blue edge, sides and rotate zones that are only
+   hit areas (the cursor says what they do), a size label while resizing. Fixed colours, not the space's accent: an
+   accent can be black on a light board, the colour of ink. Everything here keeps its size on screen at any zoom:
+   --gs is 1 / zoom, written on the few elements that read it (useViewport.ts GS_READERS). */
+.cv {
+  --sel: #0c8ce9;
+  --sel-strong: #0d99ff;
+  --sel-tint: rgb(13 153 255 / 0.2);
+  --sel-fill: rgb(13 153 255 / 0.12);
+  --sel-on: #fff;
+  --grip-fill: #fff;
+  --rotate-cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M2 9l3 4 3-4' fill='black' stroke='white' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E")
+      12 12,
+    grab;
+}
+[data-scheme='light'] .cv {
+  --sel: #0d99ff;
+  --sel-strong: #007be5;
+  --sel-tint: #e5f4ff;
+  --sel-fill: rgb(13 153 255 / 0.08);
+}
+
+/* ---- one thing's grips (Grips.tsx), inside the thing ---- */
+.cv-grips {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+/* a page card is outlined around its picture, not its title row */
+.cv-card.titled > .cv-grips {
+  bottom: var(--under);
+}
+.cv-selbox {
+  position: absolute;
+  inset: 0;
+  display: none;
+  box-shadow: 0 0 0 calc(1px * var(--gs, 1)) var(--sel);
+  pointer-events: none;
+}
+/* selected, or under the pointer (a section's hover is the board's .hov, set as the pointer moves) */
+.cv-grips.on > .cv-selbox,
+:is(.cv-card:hover, .cv-note:hover, .cv-frame.hov) > .cv-grips > .cv-selbox {
+  display: block;
+}
+.cv-grip {
+  position: absolute;
+  pointer-events: none;
+}
+/* a thing's sides and corners resize it once selected, and while the pointer is over it, as before */
+.cv-grips.on > .cv-grip,
+:is(.cv-card:hover, .cv-note:hover, .cv-frame.hov) > .cv-grips > .cv-grip {
+  pointer-events: auto;
+}
+/* sides: 8px bands across the edge, between the corners */
+.cv-grip.n,
+.cv-grip.s {
+  left: calc(8px * var(--gs, 1));
+  right: calc(8px * var(--gs, 1));
+  height: calc(8px * var(--gs, 1));
+  cursor: ns-resize;
+}
+.cv-grip.e,
+.cv-grip.w {
+  top: calc(8px * var(--gs, 1));
+  bottom: calc(8px * var(--gs, 1));
+  width: calc(8px * var(--gs, 1));
+  cursor: ew-resize;
+}
+.cv-grip.n {
+  top: calc(-4px * var(--gs, 1));
+}
+.cv-grip.s {
+  bottom: calc(-4px * var(--gs, 1));
+}
+.cv-grip.w {
+  left: calc(-4px * var(--gs, 1));
+}
+.cv-grip.e {
+  right: calc(-4px * var(--gs, 1));
+}
+/* corners: a 16px hit area with the 8px square drawn in its middle */
+.cv-grip.corner {
+  width: calc(16px * var(--gs, 1));
+  height: calc(16px * var(--gs, 1));
+  margin: calc(-8px * var(--gs, 1));
+}
+.cv-grip.corner::before {
+  content: '';
+  position: absolute;
+  inset: calc(4px * var(--gs, 1));
+  display: none;
+  background: var(--grip-fill);
+  box-shadow: inset 0 0 0 calc(1px * var(--gs, 1)) var(--sel);
+}
+.cv-grips.on > .cv-grip.corner::before {
+  display: block;
+}
+.cv-grip.corner:active::before {
+  box-shadow: inset 0 0 0 calc(1px * var(--gs, 1)) var(--sel-strong);
+}
+.cv-grip.nw,
+.cv-grip.ne {
+  top: 0;
+}
+.cv-grip.sw,
+.cv-grip.se {
+  top: 100%;
+}
+.cv-grip.nw,
+.cv-grip.sw {
+  left: 0;
+}
+.cv-grip.ne,
+.cv-grip.se {
+  left: 100%;
+}
+.cv-grip.nw,
+.cv-grip.se {
+  cursor: nwse-resize;
+}
+.cv-grip.ne,
+.cv-grip.sw {
+  cursor: nesw-resize;
+}
+/* rotate: a 16px zone just beyond each corner's own, nothing drawn */
+.cv-grip.rot {
+  width: calc(16px * var(--gs, 1));
+  height: calc(16px * var(--gs, 1));
+  margin: calc(-8px * var(--gs, 1));
+  cursor: var(--rotate-cursor);
+}
+.cv-grip.rot.nw {
+  translate: calc(-14px * var(--gs, 1)) calc(-14px * var(--gs, 1));
+}
+.cv-grip.rot.ne {
+  translate: calc(14px * var(--gs, 1)) calc(-14px * var(--gs, 1));
+}
+.cv-grip.rot.se {
+  translate: calc(14px * var(--gs, 1)) calc(14px * var(--gs, 1));
+}
+.cv-grip.rot.sw {
+  translate: calc(-14px * var(--gs, 1)) calc(14px * var(--gs, 1));
+}
+/* the size, under the box while it is being resized */
+.cv-size {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  display: none;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--sel-on);
+  background: var(--sel);
+  transform-origin: 50% 0;
+  transform: translate(-50%, calc(8px * var(--gs, 1))) scale(var(--gs, 1));
+  pointer-events: none;
+}
+.sizing > .cv-grips > .cv-size:not(:empty) {
+  display: block;
+}
+/* only the outline while the board is a map, or while things are carried */
+.cv.lod .cv-grip,
+.cv.dragging .cv-grip,
+.cv.grabbing .cv-grip {
+  display: none;
+}

@@ -452,102 +452,6 @@
 .cv-chip-place {
   z-index: 3;
 }
-.cv-crz {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-  transition: opacity var(--dur-fast);
-}
-/* (a card has them only while it is under the pointer or selected: Cards.tsx) */
-.cv-card:hover .cv-crz,
-.cv-card.sel .cv-crz {
-  pointer-events: auto;
-}
-.cv.lod .cv-crz,
-.cv.dragging .cv-crz,
-.cv.grabbing .cv-crz {
-  display: none;
-}
-/* they fade in as they appear, as before */
-@starting-style {
-  .cv-card.sel .cv-crz,
-  .cv-card:hover .cv-crz.se {
-    opacity: 0;
-  }
-}
-.cv-card.sel .cv-crz.nw,
-.cv-card.sel .cv-crz.ne,
-.cv-card.sel .cv-crz.sw,
-.cv-card.sel .cv-crz.se,
-.cv-card:hover .cv-crz.se {
-  opacity: 1;
-}
-/* the hover corner, like the buttons, after a beat (a selected card's are there at once) */
-.cv-card:not(.sel):hover .cv-crz.se {
-  transition-delay: 0.15s;
-}
-.cv-crz.n {
-  left: 10px;
-  right: 10px;
-  top: -4px;
-  height: 8px;
-  cursor: ns-resize;
-}
-.cv-crz.s {
-  left: 10px;
-  right: 10px;
-  bottom: -4px;
-  height: 8px;
-  cursor: ns-resize;
-}
-.cv-crz.w {
-  top: 10px;
-  bottom: 10px;
-  left: -4px;
-  width: 8px;
-  cursor: ew-resize;
-}
-.cv-crz.e {
-  top: 10px;
-  bottom: 10px;
-  right: -4px;
-  width: 8px;
-  cursor: ew-resize;
-}
-.cv-crz.nw,
-.cv-crz.ne,
-.cv-crz.sw,
-.cv-crz.se {
-  width: 9px;
-  height: 9px;
-  margin: -4.5px;
-  border-radius: 2.5px;
-  background: var(--card-bg);
-  box-shadow: 0 0 0 1.5px var(--accent);
-  scale: var(--hs, 1);
-}
-.cv-crz.nw {
-  left: 0;
-  top: 0;
-  cursor: nwse-resize;
-}
-.cv-crz.ne {
-  left: 100%;
-  top: 0;
-  cursor: nesw-resize;
-}
-.cv-crz.sw {
-  left: 0;
-  top: 100%;
-  cursor: nesw-resize;
-}
-.cv-crz.se {
-  left: 100%;
-  top: 100%;
-  cursor: nwse-resize;
-}
-
 /* ---- the instant find (Ctrl+F): a box at the top; matching cards stay, the rest step back ---- */
 .cv-quick {
   position: absolute;
@@ -664,9 +568,10 @@
   --h: 70;
   border-radius: 20px;
 }
+/* selected: the board's one outline (selection.css), drawn as an outline here (a widget has no grips) */
 .cv-note.cv-widget.sel {
-  outline-color: var(--accent);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+  outline: calc(1px * var(--gs, 1)) solid var(--sel);
+  outline-offset: 0;
 }
 /* gone off: a warm tone, a new shape, and a slow breath */
 .cv-note.cv-widget.due {
@@ -936,26 +841,6 @@
 }
 .cv-blabel:hover .cv-blabel-in {
   box-shadow: 0 0 0 2px var(--space);
-}
-
-/* ---- resize handles, one look everywhere (sections, cards, notes): a white square in an accent ring as in Figma, a
-   grab area wider than the square, and a small grow under the pointer ---- */
-:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se) {
-  background: #fff;
-  box-shadow:
-    0 0 0 1.5px var(--accent),
-    0 1px 3px rgb(0 0 0 / 0.3);
-  transition:
-    opacity var(--dur-fast),
-    scale var(--dur-fast) var(--ease);
-}
-:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se)::after {
-  content: '';
-  position: absolute;
-  inset: -6px;
-}
-:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se):hover {
-  scale: calc(var(--hs, 1) * 1.3);
 }
 
 /* the preview's recent tabs: a segmented control, as on Apple's platforms. The open tab sits on a raised pill that

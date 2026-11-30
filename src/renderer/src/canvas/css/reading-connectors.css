@@ -670,56 +670,6 @@
 :is(.cv-frame, .cv-fhead-at).fc3 .cv-frame-name {
   color: #1d1600;
 }
-.cv-rz {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px;
-  border-radius: 2px;
-  background: var(--card-bg);
-  box-shadow: 0 0 0 1.5px var(--accent);
-  pointer-events: auto;
-  scale: var(--hs, 1);
-  z-index: 2;
-}
-.cv-rz.n,
-.cv-rz.s {
-  left: 50%;
-  cursor: ns-resize;
-}
-.cv-rz.e,
-.cv-rz.w {
-  top: 50%;
-  cursor: ew-resize;
-}
-.cv-rz.n,
-.cv-rz.nw,
-.cv-rz.ne {
-  top: 0;
-}
-.cv-rz.s,
-.cv-rz.sw,
-.cv-rz.se {
-  top: 100%;
-}
-.cv-rz.w,
-.cv-rz.nw,
-.cv-rz.sw {
-  left: 0;
-}
-.cv-rz.e,
-.cv-rz.ne,
-.cv-rz.se {
-  left: 100%;
-}
-.cv-rz.nw,
-.cv-rz.se {
-  cursor: nwse-resize;
-}
-.cv-rz.ne,
-.cv-rz.sw {
-  cursor: nesw-resize;
-}
 .cv.resizing .cv-frame {
   transition: none;
 }

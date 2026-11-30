@@ -700,7 +700,9 @@ export function noteHeight(textH: number, minH?: number): number {
 export function resizeNote(
   s: CanvasState,
   id: string,
-  size: { w?: number; h?: number }
+  size: { w?: number; h?: number },
+  /** The side or corner dragged ('se' when missing): from a west or north one the opposite side stays where it was. */
+  dir = 'se'
 ): CanvasState {
   const n = s.notes.find((x) => x.id === id)
   if (!n) return s
@@ -711,6 +713,8 @@ export function resizeNote(
   const h = Math.max(n.h, minH ?? 0)
   if (w === n.w && h === n.h && minH === n.minH) return s
   const next: Partial<CanvasNote> = { w, h }
+  if (dir.includes('w')) next.x = n.x + n.w - w
+  if (dir.includes('n')) next.y = n.y + n.h - h
   if (minH !== undefined) next.minH = minH
   return patchNote(s, id, next)
 }

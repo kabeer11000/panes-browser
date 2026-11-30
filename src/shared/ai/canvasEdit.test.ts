@@ -215,4 +215,20 @@ describe('notes in sections', () => {
     expect(n.minH).toBe(400)
     expect(n.h).toBe(400)
   })
+  test('a note resized from its west or north side keeps its opposite sides where they were', () => {
+    const made = addNote(emptyState('b'), { x: 100, y: 50 })
+    const n0 = made.state.notes[0]
+    const r = resizeNote(made.state, made.id, { w: n0.w + 40, h: n0.h + 30 }, 'nw')
+    const n = r.notes[0]
+    expect(n.x + n.w).toBe(n0.x + n0.w)
+    expect(n.y + n.h).toBe(n0.y + n0.h)
+    // from the south-east (the default) the top-left corner stays
+    const se = resizeNote(made.state, made.id, { w: n0.w + 40, h: n0.h + 30 }).notes[0]
+    expect(se.x).toBe(n0.x)
+    expect(se.y).toBe(n0.y)
+    // a west side alone moves only x
+    const w = resizeNote(made.state, made.id, { w: n0.w + 40 }, 'w').notes[0]
+    expect(w.x).toBe(n0.x - 40)
+    expect(w.y).toBe(n0.y)
+  })
 })

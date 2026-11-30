@@ -398,17 +398,6 @@
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-.cv-frame.sel,
-.cv-frame.hov.sel {
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 0 0 calc(1.5px * var(--hs, 1)) var(--accent);
-}
-.cv-frame.hov:not(.sel) {
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 0 0 calc(1px * var(--hs, 1)) color-mix(in srgb, var(--accent) 60%, transparent);
-}
 .cv-frame.drop {
   background: color-mix(in srgb, var(--accent) 10%, var(--fill));
   box-shadow: inset 0 0 0 1.5px var(--accent);
@@ -417,18 +406,7 @@
   background: transparent;
   opacity: 0.8;
 }
-.cv-rz {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-fast);
-}
-.cv-frame.sel .cv-rz,
-.cv-frame.hov .cv-rz {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* ---- notes size themselves to their text; their handles resize them ---- */
+/* ---- notes size themselves to their text; their grips resize them (Grips.tsx) ---- */
 .cv-note {
   transition:
     height 0.18s var(--ease),
@@ -455,43 +433,6 @@
 .cv-note textarea {
   overflow: hidden;
 }
-.cv-nrz {
-  position: absolute;
-  opacity: 0;
-  pointer-events: auto;
-  z-index: 2;
-  transition: opacity var(--dur-fast);
-}
-.cv-note:hover .cv-nrz,
-.cv-note.sel .cv-nrz {
-  opacity: 1;
-}
-.cv-nrz.e {
-  top: 12px;
-  bottom: 12px;
-  right: -4px;
-  width: 8px;
-  cursor: ew-resize;
-}
-.cv-nrz.s {
-  left: 12px;
-  right: 12px;
-  bottom: -4px;
-  height: 8px;
-  cursor: ns-resize;
-}
-.cv-nrz.se {
-  right: -5px;
-  bottom: -5px;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--card-bg);
-  box-shadow: 0 0 0 1.5px var(--accent);
-  cursor: nwse-resize;
-  scale: var(--hs, 1);
-}
-
 /* ---- split view: the tabs side by side, one joined card ---- */
 .cv-splitbox {
   position: absolute;
