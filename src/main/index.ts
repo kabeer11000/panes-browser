@@ -45,6 +45,7 @@ import { loadAi } from './ai/sdk'
 import { rewriteClientHints } from './identity'
 import { DownloadManager } from './downloads'
 import { BookmarkStore, HistoryStore } from './history'
+import { compactInWorker } from './historyCompactor'
 import { Importer } from './importer'
 import { PasswordExport } from './passwordExport'
 import { DumpStore } from './dumps'
@@ -262,7 +263,7 @@ function createWindow(): void {
     s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/frame.js') })
 
   const settings = new SettingsStore()
-  const history = new HistoryStore()
+  const history = new HistoryStore(compactInWorker)
   const bookmarks = new BookmarkStore()
   const downloads = new DownloadManager(tabSession, settings)
   downloads.attachUnlisted(privateSession)
