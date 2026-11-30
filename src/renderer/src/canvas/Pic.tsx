@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState } from 'react'
-import { bad, full, prepare, small, smallTurns } from './pics'
+import { cardPicFit } from '@shared/cardPic'
+import { bad, full, picLook, prepare, small, smallTurns } from './pics'
 import { useBoardLod } from './boardLod'
 
 /**
@@ -10,9 +11,15 @@ export function Pic({
   src,
   low: lowProp,
   fallback = null,
-  onSize
+  onSize,
+  page
 }: {
   src: string
+  /**
+   * A page's picture in a box of this shape (width / height): the page's full width from its top, whatever the two
+   * shapes (see shared/cardPic.ts). Without it, the stylesheet places the picture.
+   */
+  page?: number
   /** The small copy is enough; by default, whenever the board is zoomed far out. */
   low?: boolean
   fallback?: React.ReactNode
@@ -78,6 +85,8 @@ export function Pic({
     }
   }, [src, low])
   if (!shown) return <>{fallback}</>
+  const look = page ? picLook(shown) : undefined
+  const fit = look && page ? cardPicFit(look.ar, page) : null
   return (
     <img
       src={shown}
@@ -85,6 +94,12 @@ export function Pic({
       decoding="sync"
       draggable={false}
       className={fade ? 'cv-pic-in' : undefined}
+      // a page flatter than its card: drawn at the card's width over its own colour, not cut at the side
+      style={
+        fit?.fit === 'contain'
+          ? { objectFit: 'contain', backgroundColor: look?.edge ?? undefined }
+          : undefined
+      }
       onLoad={(e) => {
         const i = e.currentTarget
         // the small copy has the same shape as the picture: either size says what the card should be

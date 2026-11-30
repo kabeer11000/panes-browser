@@ -1,5 +1,6 @@
 import { Lru } from '@shared/lru'
 import { Paced } from '@shared/paced'
+import { edgeFill } from '@shared/cardPic'
 import ShrinkWorker from './shrinkWorker?worker&inline'
 
 /**
@@ -29,6 +30,47 @@ export const small = new Lru<string, string>(SMALL_KEEP, (_k, url) => {
   if (url.startsWith('blob:')) URL.revokeObjectURL(url)
 })
 export const bad = new Set<string>()
+
+/** A picture's shape (width / height) and its page's colour along its bottom edge (null when it cannot be read). */
+export interface PicLook {
+  ar: number
+  edge: string | null
+}
+/** Looks of the pictures prepared, by address and by small copy (each the same shape as its picture). */
+const looks = new Lru<string, PicLook>(SMALL_KEEP * 2)
+/** How a prepared picture looks (see shared/cardPic.ts): known as soon as it can show. */
+export const picLook = (src: string): PicLook | undefined => looks.peek(src)
+
+/** Device rows read along the bottom edge, and the samples taken across it. */
+const EDGE_ROWS = 3
+const EDGE_SAMPLES = 64
+
+/** The page's own colour at the picture's bottom edge: what fills a card under a page flatter than it. */
+async function edgeOf(img: HTMLImageElement): Promise<string | null> {
+  const w = img.naturalWidth
+  const h = img.naturalHeight
+  const rows = Math.min(h, EDGE_ROWS)
+  try {
+    // sampled, not blended: each sample is a pixel of the page, so the most common one is its background
+    const bmp = await createImageBitmap(img, 0, h - rows, w, rows, {
+      resizeWidth: EDGE_SAMPLES,
+      resizeHeight: rows,
+      resizeQuality: 'pixelated'
+    })
+    const c = new OffscreenCanvas(EDGE_SAMPLES, rows)
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    if (!ctx) {
+      bmp.close()
+      return null
+    }
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    return edgeFill(ctx.getImageData(0, 0, EDGE_SAMPLES, rows).data)
+  } catch {
+    return null // a picture from another site cannot be read back: the card's own colour fills under it
+  }
+}
+
 const pending = new Map<string, Promise<void>>()
 const queue: Array<() => void> = []
 let running = 0
@@ -126,7 +168,12 @@ export function prepare(src: string): Promise<void> {
         await img.decode()
         full.set(src, img, Math.max(1, img.naturalWidth * img.naturalHeight))
       }
+      if (!looks.has(src) && img.naturalWidth > 0 && img.naturalHeight > 0)
+        looks.set(src, { ar: img.naturalWidth / img.naturalHeight, edge: await edgeOf(img) })
       await shrink(src, img)
+      const smallUrl = small.peek(src)
+      const look = looks.peek(src)
+      if (smallUrl && look) looks.set(smallUrl, look)
     } catch {
       bad.add(src)
     } finally {

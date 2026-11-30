@@ -135,11 +135,14 @@ function Face({
   m,
   onPdf,
   onLink,
-  onAspect
+  onAspect,
+  box
 }: {
   m: CardModel
   /** The shape of what the card holds, once known (an image's, a video's poster): the card takes it. */
   onAspect?: (ar: number) => void
+  /** The shape of the card's picture box (width / height): a page's picture shows its full width in it. */
+  box: number
   onPdf: CardProps['onPdf']
   onLink: CardProps['onLink']
 }): React.JSX.Element {
@@ -256,7 +259,7 @@ function Face({
       )
       return (
         <div className="cv-snap">
-          {m.snap ? <Pic src={m.snap} fallback={placeholder} /> : placeholder}
+          {m.snap ? <Pic src={m.snap} fallback={placeholder} page={box} /> : placeholder}
         </div>
       )
     }
@@ -437,6 +440,7 @@ export const CardView = memo(
           onPdf={onPdf}
           onLink={onLink}
           onAspect={onVideoAspect ? (ar) => onVideoAspect(m.id, ar) : undefined}
+          box={cardAspect}
         />
         {titled && (
           <div className="cv-under" aria-hidden="true">
