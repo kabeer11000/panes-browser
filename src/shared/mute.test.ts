@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isMuted, muteAfterSiteChange, toggledTabMute } from './mute'
+import { isMuted, muteAfterSiteChange, pageSilenced, toggledTabMute } from './mute'
 
 describe('tab and site mute', () => {
   test('no choice of its own: follows the site', () => {
@@ -23,5 +23,19 @@ describe('tab and site mute', () => {
     expect(muteAfterSiteChange('off')).toBeUndefined()
     expect(isMuted(muteAfterSiteChange('off'), true)).toBe(true) // the next muted site is silent again
     expect(isMuted(muteAfterSiteChange(undefined), false)).toBe(false) // leaving a muted site: heard
+  })
+})
+
+describe('a page silencing itself', () => {
+  const f = { mediaQuiet: true, audible: false, capturing: false }
+  test('its media all muted, nothing heard: silenced', () => {
+    expect(pageSilenced(f)).toBe(true)
+    expect(pageSilenced({ ...f, mediaQuiet: false })).toBe(false)
+  })
+  test('sound heard from elsewhere (WebAudio, a call): not silenced', () => {
+    expect(pageSilenced({ ...f, audible: true })).toBe(false)
+  })
+  test('a call or capture with its muted self-view: not silenced', () => {
+    expect(pageSilenced({ ...f, capturing: true })).toBe(false)
   })
 })

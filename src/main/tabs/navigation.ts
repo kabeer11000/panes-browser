@@ -15,7 +15,7 @@ import { pathToFileURL } from 'url'
 import { groupAfterMove, TAB_GROUPS } from '@shared/tabgroups'
 import { siteListed } from '@shared/memory'
 import { siteKey } from '@shared/sitetheme'
-import { isMuted, toggledTabMute } from '@shared/mute'
+import { isMuted, pageSilenced, toggledTabMute } from '@shared/mute'
 import {
   holdCapture,
   mergeCapture,
@@ -792,9 +792,16 @@ export abstract class TabsNavigation extends TabsLifecycle {
     this.refresh()
   }
 
-  /** Muted as the island shows it: the tab, or the page silencing all it plays. */
+  /** Muted as the island shows it: the tab, or the page silencing all it plays (shared/mute pageSilenced). */
   protected silenced(tab: Tab, wc: WebContents): boolean {
-    return wc.audioMuted || (!tab.unloaded && tab.media && tab.quiet)
+    return (
+      wc.audioMuted ||
+      pageSilenced({
+        mediaQuiet: !tab.unloaded && tab.media && tab.quiet,
+        audible: wc.isCurrentlyAudible(),
+        capturing: inCall(tab.capture)
+      })
+    )
   }
 
   protected sounding(tab: Tab, wc: WebContents): boolean {
@@ -855,7 +862,15 @@ export abstract class TabsNavigation extends TabsLifecycle {
       .then(async (v) => {
         if (wc.isDestroyed()) return
         this.takePlaying(tab, wc, v)
-        if (!v?.q) return flip()
+        // the page's own unmute only when it silences itself, never a call's muted picture of its own camera
+        if (
+          !pageSilenced({
+            mediaQuiet: !!v?.q,
+            audible: wc.isCurrentlyAudible(),
+            capturing: inCall(tab.capture)
+          })
+        )
+          return flip()
         await inFrames(wc, UNMUTE_SCRIPT)
         this.checkPlaying(tab, wc)
       })
