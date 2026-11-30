@@ -183,3 +183,8 @@ Before pushing after a GitHub release: `git fetch` and `git rebase origin/main`,
   software-ai-settings.css, which wins. Change the later one, and check the computed style, not just the source.
 - CDP screenshots of a tab in a background window do not advance CSS transitions after a live viewport change; reload
   under the emulated size before judging a responsive layout.
+
+## A release chain must stop on failing tests (2026-12-01)
+My chained "rebase, test, push, release" command grepped the test summary and went on with 4 failures: the grep
+matched "4 fail" too. Gate on `bun test` itself (`bun test && git push ...`), never on a grep of its output. The
+workflow's own test step stops a broken release, but main on GitHub had failing tests until the fix.
