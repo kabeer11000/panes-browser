@@ -1,0 +1,58 @@
+# Releases Panes for Windows from GitHub's Windows runner, exactly as `bun run release:win` does on the release
+# machine (scripts/release.ts): bumps the version, commits and pushes `chore(release): <version>`, builds, and
+# publishes. With the same Electron as the last release that is a layer-only release: the app layer and its deltas
+# from the last published layers (what every existing Panes updates from) plus a small latest.yml pointing at the
+# installer of the release that has one. A new Electron builds and uploads the installer too.
+#
+#   gh workflow run windows.yml                       # prerelease bump (0.1.0-beta.N -> beta.N+1)
+#   gh workflow run windows.yml -f bump=patch         # or minor | major | an exact version
+#   gh workflow run windows.yml -f bump=              # release package.json's version as it is (a failed run again)
+#
+# Release notes come from the commits since the last release tag (their `Notes:` trailers), as on the release machine.
+name: windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'prerelease | patch | minor | major | an exact version | empty: release the current version'
+        required: false
+        default: 'prerelease'
+
+permissions:
+  contents: write # the release commit, the release and its assets
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # no certificate: electron-builder must not look for one
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0 # the release notes read the commits since the last release tag
+
+      - name: Who commits the release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - uses: oven-sh/setup-bun@v2
+
+      # Rust is on the runner already; adblock-rs builds itself from source on install
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: bun test
+
+      - name: Release
+        run: bun scripts/release.ts ${{ inputs.bump }}
