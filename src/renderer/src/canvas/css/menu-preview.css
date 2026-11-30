@@ -823,9 +823,10 @@
   margin: 0;
 }
 
-/* an open card takes the whole board, edge to edge: no sheet edge or shadow, the board's own corners */
+/* an open card takes the whole board, edge to edge: no sheet edge or shadow, the board's own corners (the page
+   view's, so the live page's bottom corners meet the board's exactly) */
 .cv-panel {
-  border-radius: var(--radius-m);
+  border-radius: var(--r-page);
   box-shadow: none;
 }
 /* the toolbar steps out of its way, down and out, and back when it closes */

@@ -3,7 +3,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: var(--radius-m);
+  /* the page view's corners (VIEW_RADIUS): an open card's live page sits flush in them */
+  border-radius: var(--r-page);
   /* opaque: the window behind must not show through */
   background-color: var(--overlay-solid);
   color: var(--fg);

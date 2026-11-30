@@ -278,10 +278,14 @@
   border-radius: 12px;
 }
 
-/* the one real page, laid over the body exactly (the browser puts its view here) */
+/* the one real page, laid over the body exactly (the browser puts its view here). Rounded like the view itself
+   (VIEW_RADIUS): its picture and loading bar never show past the live page's rounded corners, and the page and its
+   picture have the same corners when one takes over from the other */
 .cv-live-slot {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  border-radius: var(--r-page);
   background: var(--stage-bg);
 }
 /* a split view in the preview: its pages side by side, each a slot of its own */
@@ -315,8 +319,7 @@
   inset: auto;
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  border-radius: var(--r-3);
+  border-radius: var(--r-page);
 }
 .cv-live-slot img {
   width: 100%;
