@@ -15,6 +15,8 @@ import { paintView } from './chromeTheme'
 
 /** The menu's way out (ContextMenu's OUT_MS, and a frame): the view goes once it has played. */
 const HIDE_MS = 130
+/** A picked item waits at most this for its page to have the keyboard back (see menu:pick). */
+const FOCUS_WAIT_MS = 150
 
 export interface PopupOptions {
   /** In the window's content, as Menu.popup's; the pointer when left out. */
@@ -57,10 +59,24 @@ class MenuFloat {
       e.sender === this.view?.webContents && seq === this.open?.seq
     ipcMain.on('menu:pick', (e, seq: unknown, id: unknown) => {
       if (!mine(e, seq) || typeof id !== 'string') return
-      // the keyboard back first: Paste, Undo and the like act on the focused part of their page
+      const click = this.open?.clicks.get(id)
+      // The keyboard back first: a spelling fix, Paste, Undo and the like act on the focused part of their page.
+      // focus() only queues a message to the page's process, and the action is a separate one, so a click that
+      // took the focus into this menu could see the action land while the page was still blurred: a spelling fix
+      // did nothing. The action waits until the page has the keyboard again (at most FOCUS_WAIT_MS).
       const f = this.open?.focus
-      if (f && !f.isDestroyed()) f.focus()
-      this.open?.clicks.get(id)?.()
+      if (!f || f.isDestroyed() || f.isFocused()) return click?.()
+      let done = false
+      const run = (): void => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        f.off('focus', run)
+        click?.()
+      }
+      const timer = setTimeout(run, FOCUS_WAIT_MS)
+      f.once('focus', run)
+      f.focus()
     })
     ipcMain.on('menu:close', (e, seq: unknown) => {
       if (mine(e, seq)) this.close()
