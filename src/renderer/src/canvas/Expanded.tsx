@@ -433,13 +433,16 @@ export function Expanded({
       : 1
     prog.current = new Spring(
       0,
-      'smooth',
+      'preview',
       (v) => {
         drawRef.current(v)
         // closing: done once it is all but there (the panel is invisible by then); the board is the person's again
         if (closing.current && v <= 0.004) finishClose.current()
       },
-      Math.min(0.002, 0.75 / travel)
+      // at rest within 2 px: the last of a critically damped glide is a slow creep the eye no longer sees, and the
+      // live page only goes up at rest, so ending it there puts the page up a beat sooner (the final step to exact
+      // rest is under 2 px)
+      Math.min(0.004, 2 / travel)
     )
     return prog.current
   }
@@ -462,7 +465,7 @@ export function Expanded({
   }
   const open = (velocity?: number): void => {
     const s = spring()
-    void s.to(1, { spring: fxLow() ? 'exit' : 'smooth', velocity }).then(() => {
+    void s.to(1, { spring: fxLow() ? 'previewOut' : 'preview', velocity }).then(() => {
       if (!closing.current && s.value >= 1) settle()
     })
   }
@@ -560,7 +563,7 @@ export function Expanded({
       flight.current = back
     }
     const s = spring()
-    void s.to(0, { spring: 'exit' }).then(() => finishClose.current())
+    void s.to(0, { spring: 'previewOut' }).then(() => finishClose.current())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hideLive, reduced, onClose, cardBox, from, grabShot])
   const closeRef = useRef(close)

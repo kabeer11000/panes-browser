@@ -30,7 +30,11 @@ export const SPRINGS = {
   /** Large camera moves: fit, fly to a card. Unhurried, no overshoot. */
   glide: { response: 0.6, damping: 1 },
   /** Following the pointer (drag tilt, lift): very quick, settles without a ring. */
-  follow: { response: 0.16, damping: 0.9 }
+  follow: { response: 0.16, damping: 0.9 },
+  /** A card opening into the preview: a snappy glide, no wobble (the page lines up with it at rest). */
+  preview: { response: 0.28, damping: 1 },
+  /** The preview shrinking back into its card: quicker still, so closing never waits. */
+  previewOut: { response: 0.18, damping: 1 }
 } satisfies Record<string, SpringParams>
 
 export type SpringName = keyof typeof SPRINGS
