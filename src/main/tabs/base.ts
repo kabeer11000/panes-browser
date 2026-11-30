@@ -722,6 +722,15 @@ export abstract class TabsBase {
     return wc && rect ? { wc, rect, preview: true } : null
   }
 
+  /**
+   * Where a tab's page is shown now: its pane in the tab view; on the board, its place in the preview (the page, or a
+   * split's other page). A picture is the size of where it was shown, not of the tab view's pane.
+   */
+  protected shownRect(id: number): Rect | null {
+    if (!this.canvasMode) return this.rects[id] ?? null
+    return id === this.liveId ? this.liveRect : (this.companions.get(id) ?? null)
+  }
+
   /** Where the page on screen sits, for cards that hang off its corner: on the board, the one live in the preview. */
   pageRect(): Rect | null {
     return this.canvasMode ? (this.previewOpen ? this.liveRect : null) : this.activeRect()

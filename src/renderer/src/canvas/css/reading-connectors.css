@@ -299,6 +299,13 @@
   width: auto;
   height: auto;
 }
+/* a pane's picture (under its live page, and in its place while the pages step aside): the page as it was shown,
+   from its top left, never stretched to the pane. The tab view fills (its pictures are taken at that pane's size);
+   here they are the board card's or another pane's and were squashed or blurred to fit. */
+.cv-live-split .pane-frozen {
+  object-fit: cover;
+  object-position: left top;
+}
 /* over a single page while a strip tab is dragged: the whole page is a drop target */
 .cv-live-split.cv-drop-only {
   z-index: 2;

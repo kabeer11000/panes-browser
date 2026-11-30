@@ -732,7 +732,7 @@ export abstract class TabsEvents extends TabsLayout {
 
   /** Whether a tab's picture has the shape of the page as it is now (it is shown in its place). */
   protected thumbFits(id: number, t: Tab): boolean {
-    const r = this.rects[id]
+    const r = this.shownRect(id)
     if (!r || t.thumbSize.w === 0) return false
     return Math.abs(r.width - t.thumbSize.w) <= 3 && Math.abs(r.height - t.thumbSize.h) <= 3
   }
@@ -753,7 +753,7 @@ export abstract class TabsEvents extends TabsLayout {
       const picture = sharp ? img : img.resize({ width, quality: 'good' })
       const jpeg = picture.toJPEG(sharp ? 82 : 72)
       tab.thumbSharp = sharp
-      const at = this.rects[id]
+      const at = this.shownRect(id)
       tab.thumbSize = at ? { w: at.width, h: at.height } : { w: 0, h: 0 }
       tab.thumbAt = Date.now()
       this.setThumb(id, tab, jpeg)

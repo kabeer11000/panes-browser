@@ -602,6 +602,18 @@ export function registerCanvas(d: {
     d.tabs.setLive(null)
     watchLive(null)
     keepAsThumb(was)
+    // the split's other pages: a picture each as they were shown too (taken as they go, while still that size),
+    // their cards' after the flight back. The split's card showed them from pictures of another size, squashed.
+    for (const id of d.tabs.companionIds()) {
+      const at = Date.now()
+      void capture(id).then((img) => {
+        if (!img) return
+        setTimeout(() => {
+          const small = img.getSize().width > 960 ? img.resize({ width: 960 }) : img
+          d.tabs.takeThumb(id, small.toJPEG(80), at)
+        }, 450)
+      })
+    }
     d.tabs.setCompanions([])
   })
   // the other panes of a split shown in the preview, beside the live page

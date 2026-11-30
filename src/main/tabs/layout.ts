@@ -310,6 +310,11 @@ export abstract class TabsLayout extends TabsNavigation {
    * if need be, is brought over the board and kept painting; one no longer listed goes back to hidden and throttled.
    * Never private or Tor tabs.
    */
+  /** The other pages of the split shown in the canvas preview. */
+  companionIds(): number[] {
+    return [...this.companions.keys()]
+  }
+
   setCompanions(list: Array<{ id: number; rect: Rect }>): void {
     const next = new Map<number, Rect>()
     for (const { id, rect } of list) {
