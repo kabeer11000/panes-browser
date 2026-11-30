@@ -1121,6 +1121,7 @@ function createWindow(): void {
     if (e.sender === win.webContents) tabs.setOverlayLive(on === true)
   })
   ipcMain.handle('search:local', (_e, q: string) => suggester.local(String(q)))
+  ipcMain.handle('search:forget', (_e, url: unknown) => suggester.forget(String(url)))
   // the smart part of a blank tab (shared/newtab.ts): only with AI on, worked out here from history and saved boards
   ipcMain.handle('newtab:smart', (e): SmartNewTab | null => {
     if (e.sender !== win.webContents || !settings.get().ai.enabled) return null

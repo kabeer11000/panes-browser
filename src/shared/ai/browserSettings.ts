@@ -55,6 +55,7 @@ export const AI_SETTINGS = {
   darkenSites: { label: 'Darken websites in dark spaces', kind: BOOL },
   searchEngine: { label: 'Search engine', kind: oneOf(...Object.keys(SEARCH_ENGINES)) },
   searchSuggestions: { label: 'Search suggestions while typing', kind: BOOL },
+  historySuggestions: { label: 'History and bookmarks in the command bar', kind: BOOL },
   startup: {
     label: 'When Panes opens: restore tabs or a new tab',
     kind: oneOf('restore', 'newtab')

@@ -105,6 +105,8 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
     out.newTabPhotoId = patch.newTabPhotoId as number | null
   }
   if (typeof patch.searchSuggestions === 'boolean') out.searchSuggestions = patch.searchSuggestions
+  if (typeof patch.historySuggestions === 'boolean')
+    out.historySuggestions = patch.historySuggestions
   if (patch.urlDisplay === 'full' || patch.urlDisplay === 'host') out.urlDisplay = patch.urlDisplay
   if (
     patch.frozenBlur === 'off' ||

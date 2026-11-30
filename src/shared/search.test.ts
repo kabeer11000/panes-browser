@@ -5,6 +5,7 @@ import {
   inlineCompletion,
   isUrlLike,
   matchActions,
+  homeOf,
   rankLocal,
   rankTabs,
   sectionOf
@@ -64,8 +65,9 @@ describe('rankLocal', () => {
       'https://news.example.com/github-story'
     ])
   })
-  test('a host prefix beats a mention in the title or path', () => {
-    expect(rankLocal('github', history, [], NOW, 10)[0].url).toBe('https://github.com/a')
+  test('a host prefix beats a mention in the title or path: the site, then its page', () => {
+    const urls = rankLocal('github', history, [], NOW, 10).map((s) => s.url)
+    expect(urls.slice(0, 2)).toEqual(['https://github.com/', 'https://github.com/a'])
   })
   test('recent beats stale for the same kind of match', () => {
     const urls = rankLocal('github', history, [], NOW, 10).map((s) => s.url)
@@ -82,6 +84,108 @@ describe('rankLocal', () => {
   })
   test('respects the limit', () => {
     expect(rankLocal('', history, [], NOW, 1)).toHaveLength(1)
+  })
+})
+
+describe('rankLocal: sites', () => {
+  // the reported case: a site used through many deep pages, never its front page
+  const watch = Array.from({ length: 30 }, (_, i) =>
+    visit(100 + i, `https://www.youtube.com/watch?v=${i}`, `Video ${i}`, i % 5)
+  )
+  const others = [
+    visit(1, 'https://yourdictionary.com/word', 'You: definition', 0),
+    visit(2, 'https://yourdictionary.com/word', 'You: definition', 0),
+    visit(3, 'https://example.com/youth', 'Youth article', 0)
+  ]
+
+  test('typing the start of a site name puts the site itself first', () => {
+    const r = rankLocal('you', [...watch, ...others], [], NOW, 10)
+    expect(r[0].url).toBe('https://www.youtube.com/')
+    expect(r[0].title).toBe('youtube.com')
+  })
+
+  test('no site fills the list: at most two rows per host', () => {
+    const r = rankLocal('you', [...watch, ...others], [], NOW, 10)
+    const yt = r.filter((s) => s.url.includes('youtube.com'))
+    expect(yt).toHaveLength(2)
+    expect(r.some((s) => s.url.includes('yourdictionary.com'))).toBe(true)
+  })
+
+  test('a visited front page is the site row, not a second row', () => {
+    const r = rankLocal(
+      'you',
+      [...watch, visit(200, 'https://www.youtube.com/', 'YouTube', 0)],
+      [],
+      NOW,
+      10
+    )
+    expect(r.filter((s) => s.url === 'https://www.youtube.com/')).toHaveLength(1)
+    expect(r[0]).toMatchObject({ url: 'https://www.youtube.com/', title: 'YouTube' })
+  })
+
+  test('only a typed site name makes a site row', () => {
+    const r = rankLocal('video', watch, [], NOW, 10)
+    expect(r.some((s) => s.url === 'https://www.youtube.com/')).toBe(false)
+    expect(
+      rankLocal('you tube', watch, [], NOW, 10).some((s) => s.url === 'https://www.youtube.com/')
+    ).toBe(false)
+  })
+
+  test('no site row for non-web addresses', () => {
+    const r = rankLocal('c', [visit(1, 'file:///C:/notes.txt', 'Notes', 0)], [], NOW, 10)
+    expect(r.map((s) => s.url)).toEqual(['file:///C:/notes.txt'])
+  })
+})
+
+describe('buildResults: completion', () => {
+  const local = rankLocal(
+    'you',
+    [visit(1, 'https://www.youtube.com/watch?v=1', 'V', 0)],
+    [],
+    NOW,
+    10
+  )
+  test('the top row goes to the completed site name', () => {
+    const r = buildResults({
+      query: 'you',
+      tabs: [],
+      activeId: null,
+      local,
+      remote: [],
+      engineName: 'Google',
+      completion: 'youtube.com'
+    })
+    expect(r[0]).toMatchObject({
+      kind: 'go',
+      title: 'youtube.com',
+      url: 'https://www.youtube.com/'
+    })
+  })
+  test('without a completion it is a search', () => {
+    const r = buildResults({
+      query: 'you',
+      tabs: [],
+      activeId: null,
+      local,
+      remote: [],
+      engineName: 'Google'
+    })
+    expect(r[0]).toMatchObject({ kind: 'search', title: 'you' })
+  })
+  test('a tab clearly meant stays first', () => {
+    const r = buildResults({
+      query: 'you',
+      tabs: [tab(7, 'https://www.youtube.com/', 'YouTube', NOW)],
+      activeId: null,
+      local,
+      remote: [],
+      engineName: 'Google',
+      now: NOW,
+      completion: 'youtube.com'
+    })
+    expect(r[0].kind).toBe('tab')
+    expect(r.some((x) => x.kind === 'go')).toBe(false)
+    expect(r.some((x) => x.kind === 'go' && x.title === 'youtube.com')).toBe(false)
   })
 })
 
@@ -300,5 +404,85 @@ describe('rankTabs: an address typed is loaded, not a tab that shares a word wit
   })
   test('words still pick a tab', () => {
     expect(rankTabs(tabs, 'github', null, 2).strong).toBe(true)
+  })
+})
+
+describe('the home of a site', () => {
+  const deepTab = tab(9, 'https://www.youtube.com/watch?v=abc', 'A video - YouTube', NOW)
+  const videos = Array.from({ length: 20 }, (_, i) =>
+    visit(300 + i, `https://www.youtube.com/watch?v=${i}`, `Video ${i} - YouTube`, 0)
+  )
+
+  for (const activeId of [9, null]) {
+    test(`typing "you" while on a video offers youtube.com first (active tab ${activeId})`, () => {
+      const local = rankLocal('you', videos, [], NOW, 10)
+      const r = buildResults({
+        query: 'you',
+        tabs: [deepTab],
+        activeId,
+        local,
+        remote: [],
+        engineName: 'Google',
+        now: NOW,
+        completion: inlineCompletion('you', local)
+      })
+      expect(r[0]).toMatchObject({ kind: 'go', url: 'https://www.youtube.com/' })
+      // the open video is still offered, after the home
+      expect(r.slice(1).some((x) => x.kind === 'tab' && x.tabId === 9) || activeId === 9).toBe(true)
+    })
+  }
+
+  test('a tab already on the home is switched to, not opened again', () => {
+    const local = rankLocal('you', videos, [], NOW, 10)
+    const r = buildResults({
+      query: 'you',
+      tabs: [tab(4, 'https://www.youtube.com/', 'YouTube', NOW)],
+      activeId: null,
+      local,
+      remote: [],
+      engineName: 'Google',
+      now: NOW,
+      completion: 'youtube.com'
+    })
+    expect(r[0]).toMatchObject({ kind: 'tab', tabId: 4 })
+  })
+
+  const chats = Array.from({ length: 25 }, (_, i) =>
+    visit(400 + i, `https://gemini.google.com/app/${(1000 + i).toString(16)}`, `Chat ${i}`, i % 3)
+  )
+
+  test('"gem" with only chats visited: the front page (Gemini sends it on to a new chat), not a chat', () => {
+    const local = rankLocal('gem', chats, [], NOW, 10)
+    expect(local[0]).toMatchObject({ url: 'https://gemini.google.com/', site: true })
+    const r = buildResults({
+      query: 'gem',
+      tabs: [],
+      activeId: null,
+      local,
+      remote: [],
+      engineName: 'Google',
+      completion: inlineCompletion('gem', local)
+    })
+    expect(r[0]).toMatchObject({ kind: 'go', url: 'https://gemini.google.com/' })
+  })
+
+  test('"gem" with the new-chat page visited: that page is the home', () => {
+    const local = rankLocal(
+      'gem',
+      [...chats, visit(500, 'https://gemini.google.com/app', 'Gemini', 2)],
+      [],
+      NOW,
+      10
+    )
+    expect(local[0]).toMatchObject({ url: 'https://gemini.google.com/app', title: 'Gemini' })
+    expect(local.filter((s) => s.url.startsWith('https://gemini.google.com/app/'))).toHaveLength(1)
+  })
+
+  test('homeOf: the front page, a page with visits under it, or none', () => {
+    expect(homeOf(['/', '/app'], ['/app/1', '/app/2'])).toBe('/')
+    expect(homeOf(['/app', '/settings'], ['/app/1', '/app/2', '/settings'])).toBe('/app')
+    expect(homeOf(['/settings'], ['/app/1', '/app/2'])).toBeNull()
+    expect(homeOf(['/app'], ['/app/1'])).toBeNull() // one page under it is not a pattern
+    expect(homeOf([], ['/watch'])).toBeNull()
   })
 })

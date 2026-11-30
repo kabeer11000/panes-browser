@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   urlDisplay: 'host',
   frozenBlur: 'slight',
   searchSuggestions: true,
+  historySuggestions: true,
   newTabPhoto: true,
   newTabPhotoId: null,
   newTabDither: true,

@@ -85,6 +85,7 @@ const api: PanesApi = {
   dismissDefaultBrowser: () => ipcRenderer.send('default:dismiss'),
   onSideHover: (cb) => subscribe<['open' | 'close']>('ui:side-hover', cb),
   suggestLocal: (q) => ipcRenderer.invoke('search:local', q),
+  forgetSuggestion: (url) => ipcRenderer.invoke('search:forget', url),
   newTabSmart: () => ipcRenderer.invoke('newtab:smart'),
   openBoard: (spaceId) => ipcRenderer.send('newtab:open-board', spaceId),
   suggestRemote: (q) => ipcRenderer.invoke('search:remote', q),

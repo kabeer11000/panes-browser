@@ -14,6 +14,7 @@ import { useGlider } from '@renderer/hooks/useGlider'
 import {
   BookmarkIcon,
   CanvasIcon,
+  CloseIcon,
   ChatIcon,
   DownloadIcon,
   GlobeIcon,
@@ -309,6 +310,11 @@ export function SearchPalette({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effective, local])
 
+  // the site name the box would fill in: the list's top row follows it (see the completion effect below)
+  const filling = useMemo(
+    () => (dirty && forward ? inlineCompletion(typed, local) : null),
+    [dirty, forward, typed, local]
+  )
   const listed = useMemo(
     () =>
       buildResults({
@@ -321,9 +327,11 @@ export function SearchPalette({
         engineName,
         now: openedAt,
         ai,
-        hide
+        hide,
+        completion: privateMode ? null : filling
       }),
     [
+      filling,
       effective,
       tabs,
       active?.id,
@@ -405,7 +413,13 @@ export function SearchPalette({
     done()
   }
   const run = (r: SearchResult | undefined, how: 'current' | 'tab' | 'split'): void => {
-    const text = shown.trim()
+    const shownText = shown.trim()
+    // the box shows a completed site name and its row knows the site's home (a learned start page such as
+    // gemini.google.com/app): go there, not to the bare name
+    const text =
+      r?.kind === 'go' && r.url && r.title.toLowerCase() === shownText.toLowerCase()
+        ? r.url
+        : shownText
     // the space is joined and shown (main: the same as an invite link opened any other way)
     if (r?.actionId === 'join-invite' && r.url) {
       window.api.navigate(r.url)
@@ -457,9 +471,26 @@ export function SearchPalette({
     )
   }
 
+  /**
+   * A history suggestion taken out (its X, or Shift+Delete on it, as in Chrome): every visit to it leaves the
+   * history. It goes from the list at once and the pick stays where it was, on the row that took its place.
+   */
+  const forget = (r: SearchResult | undefined): void => {
+    if (!r?.forgettable || !r.url) return
+    const url = r.url
+    setLocal((l) => l.filter((s) => s.url !== url))
+    setSel(Math.max(0, Math.min(current, results.length - 2)))
+    void window.api
+      .forgetSuggestion(url)
+      .then(() => window.api.suggestLocal(effective))
+      .then((fresh) => setLocal(fresh))
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     const last = results.length - 1
-    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
+    if (e.key === 'Delete' && e.shiftKey && results[current]?.forgettable) {
+      forget(results[current])
+    } else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
       pick(current >= last ? 0 : current + 1)
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       pick(current <= 0 ? last : current - 1)
@@ -621,6 +652,22 @@ export function SearchPalette({
                 {r.subtitle && <span className="pal-sub">{r.subtitle}</span>}
               </span>
               {KIND_LABEL[r.kind] && <span className="pal-kind">{KIND_LABEL[r.kind]}</span>}
+              {r.forgettable && (
+                <button
+                  type="button"
+                  className="pal-forget"
+                  title="Remove from history (Shift+Delete)"
+                  aria-label="Remove from history"
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    forget(r)
+                  }}
+                >
+                  <CloseIcon />
+                </button>
+              )}
               {r.kind === 'tab' && thumbs?.[r.tabId as number] && (
                 // the tab as it looks: easier to tell two tabs of one site apart
                 <img className="pal-preview" src={thumbs[r.tabId as number]} alt="" />

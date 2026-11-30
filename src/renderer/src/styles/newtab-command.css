@@ -511,6 +511,25 @@
   color: var(--fg-dim);
   font-size: var(--fs-s);
 }
+/* a history row's X: there when the row is picked or under the pointer, so the list stays quiet otherwise */
+.pal-forget {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-2);
+  color: var(--fg-dim);
+  visibility: hidden;
+}
+.pal-row.selected .pal-forget,
+.pal-row:hover .pal-forget {
+  visibility: visible;
+}
+.pal-forget:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
 /* the tabs used last, as pictures, before anything is typed: Alt+1 .. Alt+5 */
 .pal-recent {
   flex: none;

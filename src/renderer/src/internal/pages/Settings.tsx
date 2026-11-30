@@ -194,6 +194,16 @@ export function Settings(): React.JSX.Element {
               />
             </Row>
             <Row
+              label="History and bookmarks"
+              hint="Offer pages you visited and bookmarked in the command bar. One can be removed with its X or Shift+Delete."
+            >
+              <Toggle
+                label="History and bookmarks"
+                on={s.historySuggestions}
+                onChange={(v) => void update({ historySuggestions: v })}
+              />
+            </Row>
+            <Row
               label="Command bar style"
               hint="Grow out of the address bar, or open in the middle."
             >

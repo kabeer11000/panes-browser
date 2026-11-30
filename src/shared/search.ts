@@ -13,6 +13,8 @@ export interface SearchResult {
   url?: string
   tabId?: number
   actionId?: string
+  /** A history row that can be removed from the history from here (not a bookmark, not a whole-site row). */
+  forgettable?: boolean
 }
 
 /** A page from history or bookmarks that matches what was typed, with its ranking score. */
@@ -22,6 +24,8 @@ export interface LocalSuggestion {
   favicon: string | null
   bookmark: boolean
   score: number
+  /** A row for a whole site (rankLocal's site rows), not one address. */
+  site?: boolean
 }
 
 export interface SearchAction {
@@ -430,7 +434,7 @@ export function rankLocal(
       })
   }
 
-  const out: LocalSuggestion[] = []
+  const ranked: LocalSuggestion[] = []
   for (const [url, p] of pages) {
     const host = displayHost(url)
     const hay = `${p.title} ${url}`
@@ -451,9 +455,140 @@ export function rankLocal(
     const recency = 25 * Math.exp(-ageDays / 14) // fades over a couple of weeks
     const frequency = Math.log2(1 + p.visits) * 6
     const score = match + recency + frequency + (p.bookmark ? 15 : 0)
-    out.push({ url, title: p.title || host, favicon: p.favicon, bookmark: p.bookmark, score })
+    ranked.push({ url, title: p.title || host, favicon: p.favicon, bookmark: p.bookmark, score })
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, limit)
+  ranked.push(...siteRows(tokens, pages, now))
+  return perHost(
+    ranked.sort((a, b) => b.score - a.score),
+    MAX_PER_HOST
+  ).slice(0, limit)
+}
+
+/** No site fills the list: at most this many rows from one host (its site row included). */
+const MAX_PER_HOST = 2
+/** A site row sits above every page of its own site that matches as well. */
+const SITE_BONUS = 20
+
+type Page = {
+  title: string
+  favicon: string | null
+  visits: number
+  last: number
+  bookmark: boolean
+}
+
+/**
+ * One row for a whole site when what is typed starts its name ("you" for youtube.com): the site's home, scored by
+ * every visit to the site. Visits are kept per address, so a site used through many pages (youtube.com/watch?v=...,
+ * gemini.google.com/app/<chat>) never had one address with enough visits, and a deep page won over the site.
+ */
+function siteRows(tokens: string[], pages: Map<string, Page>, now: number): LocalSuggestion[] {
+  if (tokens.length !== 1) return []
+  const tok = tokens[0]
+  const sites = new Map<
+    string,
+    {
+      origin: string
+      visits: number
+      last: number
+      favicon: string | null
+      plain: Map<string, Page>
+      paths: string[]
+    }
+  >()
+  for (const [url, p] of pages) {
+    let u: URL
+    try {
+      u = new URL(url)
+    } catch {
+      continue
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') continue
+    const host = displayHost(url)
+    if (!host.startsWith(tok)) continue
+    const s = sites.get(host) ?? {
+      origin: u.origin,
+      visits: 0,
+      last: 0,
+      favicon: null,
+      plain: new Map<string, Page>(),
+      paths: []
+    }
+    s.visits += p.visits
+    s.last = Math.max(s.last, p.last)
+    s.favicon ??= p.favicon
+    s.paths.push(u.pathname)
+    // only a plain address can be a home: no query (a search, a video) and no fragment
+    if (!u.search && !u.hash) s.plain.set(u.pathname, p)
+    sites.set(host, s)
+  }
+  const out: LocalSuggestion[] = []
+  for (const [host, s] of sites) {
+    const homePath = homeOf([...s.plain.keys()], s.paths)
+    const home = homePath ? s.plain.get(homePath) : undefined
+    const ageDays = (now - s.last) / DAY_MS
+    const score =
+      50 +
+      25 * Math.exp(-ageDays / 14) +
+      Math.log2(1 + s.visits) * 6 +
+      (home?.bookmark ? 15 : 0) +
+      SITE_BONUS
+    out.push({
+      url: s.origin + (homePath ?? '/'),
+      title: home?.title || host,
+      favicon: home?.favicon ?? s.favicon,
+      bookmark: !!home?.bookmark,
+      score,
+      site: true
+    })
+  }
+  return out
+}
+
+/**
+ * A site's home, learned from its own visits rather than a list of sites: the shortest plain address visited that
+ * is the front page ("/") or holds other visited pages under it (gemini.google.com/app, the start of a new chat,
+ * with the chats at /app/<id> under it). Null when there is none: the front page then, which such sites send on to
+ * their own start (Gemini's front page goes to /app).
+ */
+export function homeOf(plainPaths: string[], visitedPaths: string[]): string | null {
+  const candidates = [...plainPaths].sort((a, b) => a.length - b.length || a.localeCompare(b))
+  for (const path of candidates) {
+    if (path === '/') return path
+    const base = path.endsWith('/') ? path : path + '/'
+    if (visitedPaths.filter((v) => v.startsWith(base)).length >= 2) return path
+  }
+  return null
+}
+
+/** The same page, ignoring the scheme, a leading www. and a trailing slash. */
+function sameAddress(a: string, b: string): boolean {
+  const key = (u: string): string => {
+    try {
+      const x = new URL(u)
+      return x.host.replace(/^www\./, '') + x.pathname.replace(/\/$/, '') + x.search
+    } catch {
+      return u
+    }
+  }
+  return key(a) === key(b)
+}
+
+/** Best first, one row per address (a site row replaces its front page's own), and no more than `max` per host. */
+function perHost(sorted: LocalSuggestion[], max: number): LocalSuggestion[] {
+  const seen = new Set<string>()
+  const count = new Map<string, number>()
+  const out: LocalSuggestion[] = []
+  for (const s of sorted) {
+    if (seen.has(s.url)) continue
+    const host = displayHost(s.url)
+    const n = count.get(host) ?? 0
+    if (n >= max) continue
+    seen.add(s.url)
+    count.set(host, n + 1)
+    out.push(s)
+  }
+  return out
 }
 
 interface BuildInput {
@@ -472,6 +607,8 @@ interface BuildInput {
   ai?: boolean
   /** Actions that make no sense where the bar is open (the board's own: "Canvas view" while on the board). */
   hide?: readonly string[]
+  /** The site name the box has filled in (inlineCompletion): the top row goes there, as Enter does. */
+  completion?: string | null
 }
 
 /**
@@ -490,7 +627,8 @@ export function buildResults({
   maxLocal = 5,
   now = Date.now(),
   ai = true,
-  hide = []
+  hide = [],
+  completion = null
 }: BuildInput): SearchResult[] {
   const q = query.trim()
   const results: SearchResult[] = []
@@ -509,18 +647,39 @@ export function buildResults({
   const ranked = rankTabs(tabs, q, activeId, now)
   const tabMatches = ranked.tabs.slice(0, MAX_TABS + (q ? 0 : 3))
   // the tab clearly meant goes first, so Enter switches to it (Shift+Enter still searches or goes)
-  if (ranked.strong) {
-    results.push({ ...tabResult(tabMatches[0]), id: 'top:tab' })
-    shownUrls.add(tabMatches[0].url)
+  // The site whose name the box has filled in: its home is the top row, and Enter goes there. That holds even with
+  // a tab of the same site matching strongly, unless that tab is on the home itself: deep in a site (a video, a
+  // chat), typing its name means its home or a new start, not the page already open.
+  const site = completion
+    ? local.find((s) => s.site && displayHost(s.url).toLowerCase() === completion.toLowerCase())
+    : undefined
+  const home: SearchResult | null =
+    q && completion
+      ? {
+          id: 'top:go',
+          kind: 'go',
+          title: completion,
+          subtitle: 'Go to address',
+          url: site?.url ?? completion
+        }
+      : null
+  const strongTab = ranked.strong ? tabMatches[0] : null
+  const homeFirst = !!home && (!strongTab || !sameAddress(strongTab.url, home.url ?? ''))
+  if (strongTab && !homeFirst) {
+    results.push({ ...tabResult(strongTab), id: 'top:tab' })
+    shownUrls.add(strongTab.url)
   }
-  if (q) {
+  if (home && (homeFirst || !strongTab)) {
+    results.push(home)
+    if (site) shownUrls.add(site.url)
+  } else if (q && !home) {
     results.push(
       isUrlLike(q)
         ? { id: 'top:go', kind: 'go', title: q, subtitle: 'Go to address', url: q }
         : { id: 'top:search', kind: 'search', title: q, subtitle: `Search ${engineName}`, url: q }
     )
   }
-  for (const t of ranked.strong ? tabMatches.slice(1) : tabMatches) {
+  for (const t of strongTab && !homeFirst ? tabMatches.slice(1) : tabMatches) {
     results.push(tabResult(t))
     shownUrls.add(t.url)
   }
@@ -539,7 +698,8 @@ export function buildResults({
       title: s.title,
       subtitle: displayHost(s.url),
       favicon: s.favicon,
-      url: s.url
+      url: s.url,
+      forgettable: !s.bookmark && !s.site
     })
   }
 

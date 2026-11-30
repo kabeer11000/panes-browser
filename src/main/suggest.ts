@@ -38,8 +38,14 @@ export class Suggester {
 
   /** Pages from your own history and bookmarks. */
   local(query: string): LocalSuggestion[] {
+    if (!this.deps.settings.get().historySuggestions) return []
     const history = this.deps.history.list('', HISTORY_WINDOW, 0)
     return rankLocal(query, history, this.deps.bookmarks.list(), Date.now(), LOCAL_LIMIT)
+  }
+
+  /** A history suggestion removed by the person: every visit to that address goes. */
+  forget(url: string): void {
+    if (typeof url === 'string' && url) this.deps.history.removeUrl(url)
   }
 
   /** Suggestions from the chosen search engine. Off when the user turned suggestions off. */

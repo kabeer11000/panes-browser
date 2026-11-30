@@ -64,6 +64,8 @@ export interface Settings {
   newTabDither: boolean
   /** Send what you type in the command bar to your search engine to get suggestions. */
   searchSuggestions: boolean
+  /** Offer pages from your history and bookmarks in the command bar. */
+  historySuggestions: boolean
   /** With the sidebar collapsed, hide the top bar until the pointer touches the top edge. */
   autoHideTopBar: boolean
   /** The board's bars and popovers translucent with a blur behind (off in efficient mode, whatever this says). */

@@ -75,6 +75,11 @@ export class HistoryStore {
     this.removeMany([id])
   }
 
+  /** Every visit to one address (a suggestion removed from the command bar, as Shift+Delete in Chrome). */
+  removeUrl(url: string): void {
+    this.removeMany(this.store.value.entries.filter((e) => e.url === url).map((e) => e.id))
+  }
+
   removeMany(ids: number[]): void {
     const drop = new Set(ids)
     const d = this.store.value
