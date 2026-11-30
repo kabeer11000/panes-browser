@@ -1130,8 +1130,8 @@ function createWindow(): void {
   // a reload (or a crash) of the window's page takes the tour with it: keys go back to their features
   win.webContents.on('did-start-loading', () => tabs.setTourOpen(false))
   win.webContents.on('render-process-gone', () => tabs.setTourOpen(false))
-  ipcMain.handle('ui:overlay', (_e, open: boolean, snapshot?: boolean, sharp?: boolean) =>
-    tabs.setOverlay(open, snapshot, sharp === true)
+  ipcMain.handle('ui:overlay', (_e, open: boolean, snapshot?: unknown, sharp?: boolean) =>
+    tabs.setOverlay(open, snapshot === 'changed' ? 'changed' : snapshot !== false, sharp === true)
   )
   ipcMain.on('ui:overlay-live', (e, on: unknown) => {
     if (e.sender === win.webContents) tabs.setOverlayLive(on === true)

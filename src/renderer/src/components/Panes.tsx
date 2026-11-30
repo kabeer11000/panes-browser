@@ -9,7 +9,7 @@ import {
   type Frame,
   type LayoutNode
 } from '@shared/layout'
-import type { Rect, Settings, TabInfo } from '@shared/types'
+import type { Rect, TabInfo } from '@shared/types'
 import { displayHost } from '@shared/url'
 import { TabTitle } from './TabTitle'
 import { CloseIcon, GripIcon } from './icons'
@@ -28,8 +28,6 @@ interface Props {
   thumbs: Record<number, string>
   dragId: number | null
   onHeaderPointerDown: (e: PointerEvent, id: number) => void
-  /** How soft the saved page image is while it stands in for the live page (the frozenBlur setting). */
-  frozenBlur?: Settings['frozenBlur']
   /** Show the daily photo on blank tabs (the newTabPhoto setting). */
   newTabPhoto?: boolean
   newTabPhotoId?: number | null
@@ -78,7 +76,6 @@ export function Panes({
   thumbs,
   dragId,
   onHeaderPointerDown,
-  frozenBlur = 'off',
   newTabPhoto = false,
   newTabPhotoId = null,
   smartNewTab = false,
@@ -246,14 +243,7 @@ export function Panes({
   useEffect(() => () => endRef.current(), [])
 
   return (
-    <div
-      className={
-        'panes' +
-        (resizing || windowResizing ? ' resizing' : '') +
-        (frozenBlur === 'off' ? '' : ` fb-${frozenBlur}`)
-      }
-      ref={containerRef}
-    >
+    <div className={'panes' + (resizing || windowResizing ? ' resizing' : '')} ref={containerRef}>
       {/* no fade on mount: Panes mounts again on leaving the canvas, and the page must be there at once */}
       <AnimatePresence initial={false}>
         {frames &&

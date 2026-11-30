@@ -376,10 +376,11 @@ function App(): React.JSX.Element {
         )
       }
       // the board opened as the window starts needs no fresh pictures of pages nobody has seen yet
-      // only the search popover leaves the page in view (it goes on live under it); the rest cover it
+      // only the search popover leaves the page in view (it goes on live under it); the rest cover it. Search still
+      // takes a quick picture of a page that changed, so what shows before the live stream lands is the page as it is
       await holdOverlay(
         'app',
-        m !== 'search' && !(m === 'canvas' && quietRef.current),
+        m === 'search' ? 'changed' : !(m === 'canvas' && quietRef.current),
         undefined,
         m === 'search'
       )
@@ -1176,7 +1177,6 @@ function App(): React.JSX.Element {
             {/* not under the board: its snapshots, headers and focus ring would peek round the board's edges */}
             {!board && (
               <Panes
-                frozenBlur={settings.frozenBlur}
                 newTabPhoto={settings.newTabPhoto}
                 newTabPhotoId={settings.newTabPhotoId}
                 smartNewTab={settings.ai.enabled}

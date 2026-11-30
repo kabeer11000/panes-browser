@@ -54,8 +54,6 @@ export interface Settings {
   pageZoom: number
   /** Show the full address, or just the site name, when the bar is not being edited. */
   urlDisplay: 'full' | 'host'
-  /** How much a page's stored picture is softened while it stands in for the live page (an overlay is open). */
-  frozenBlur: 'off' | 'slight' | 'strong'
   /** A daily landscape photo behind the new tab page (fetched from picsum.photos; never in private or Tor tabs). */
   newTabPhoto: boolean
   /** The photo kept on the new tab page (an id from shared/photos); null follows the daily one. */

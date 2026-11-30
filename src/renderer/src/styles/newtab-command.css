@@ -616,32 +616,8 @@
   font-size: var(--fs-m);
 }
 
-/* behind the command bar the page is a stored snapshot; soften it instead of showing it stretched */
-.pane-frozen {
-  transition:
-    filter var(--dur),
-    transform var(--dur);
-}
-@keyframes frozen-blur-in {
-  from {
-    filter: blur(0) brightness(1);
-  }
-}
-.panes.fb-slight .pane-frozen,
-.panes.fb-strong .pane-frozen {
-  animation: frozen-blur-in 0.3s var(--ease) both;
-}
-.panes.fb-slight .pane-frozen {
-  filter: blur(3px) brightness(1); /* no scaling: the picture stays exactly where the page was */
-}
-.panes.fb-strong .pane-frozen {
-  filter: blur(8px) brightness(0.92);
-}
-/* blurring is GPU work: efficient mode shows the stored picture as it is */
-[data-fx='low'] .panes .pane-frozen {
-  filter: none;
-  animation: none;
-}
+/* Behind an overlay the page is a stored picture (or a live stream over it), shown as it is: no blur. A blur
+   animated in, then the live stream snapped the page sharp again, which read as a flash on every overlay. */
 
 /* the tab whose page is floating in picture in picture */
 /* the popover is the address bar grown larger: same corners and inner spacing */

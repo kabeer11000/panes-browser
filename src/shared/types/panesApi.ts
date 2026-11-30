@@ -385,8 +385,11 @@ export interface PanesApi {
   setTourOpen(open: boolean): void
   /** A modified key pressed while the tour is up (see setTourOpen). */
   onTourKey(cb: (e: KeyLike) => void): () => void
-  /** Hide the native page view (so renderer overlays can show); snapshots the active tab first. */
-  setOverlay(open: boolean, snapshot?: boolean, sharp?: boolean): Promise<void>
+  /**
+   * Hide the native page view (so renderer overlays can show); snapshots the pages on screen first. 'changed' takes a
+   * picture only of a page that changed since its last one, with a short wait (Search, which leaves the page in view).
+   */
+  setOverlay(open: boolean, snapshot?: boolean | 'changed', sharp?: boolean): Promise<void>
   /**
    * What is over the pages leaves them in view (the search popover, a card): they wait in the window's corner, still
    * painting, so the interface can stream them under it instead of showing pictures (PaneStream).

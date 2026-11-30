@@ -14,6 +14,7 @@ import { displayHost } from '@shared/url'
 import {
   parkedSize,
   SNAPSHOT_TIMEOUT_MS,
+  CHANGED_SNAPSHOT_MS,
   PAINTED_SCRIPT,
   liveCardsAllowed,
   VIEW_RADIUS,
@@ -604,22 +605,34 @@ export abstract class TabsLayout extends TabsNavigation {
     )
   }
 
-  async setOverlay(open: boolean, snapshot = true, sharp = false): Promise<void> {
+  /**
+   * `snapshot`: true takes a fresh picture of every page on screen that changed since its last one. 'changed' (Search,
+   * which leaves the page in view with a live stream landing over its picture) takes one only of a page whose
+   * picture is missing, the wrong size or out of date, and waits less (CHANGED_SNAPSHOT_MS): the picture is seen for
+   * a moment, and an old one showed an old scroll position, soft from being stretched.
+   */
+  async setOverlay(
+    open: boolean,
+    snapshot: boolean | 'changed' = true,
+    sharp = false
+  ): Promise<void> {
     if (open && snapshot) {
       // The overlay shows the page as it was a moment ago, so a page on screen that changed since its last picture
       // (input, a load, sound, media playing) is taken again now, however recent that picture: an unchanged page
       // keeps it. The wait is capped (SNAPSHOT_TIMEOUT_MS); a capture that runs over updates the picture after.
+      const quick = snapshot === 'changed'
       const stale = this.visibleIds().filter((id) => {
         const t = this.tabs.get(id)
-        return (
-          !!t &&
-          (!t.thumb || (sharp && !t.thumbSharp) || !this.thumbFits(id, t) || t.dirty || t.media)
-        )
+        if (!t) return false
+        if (quick) return !t.thumb || !this.thumbFits(id, t) || t.dirty
+        return !t.thumb || (sharp && !t.thumbSharp) || !this.thumbFits(id, t) || t.dirty || t.media
       })
       if (stale.length > 0) {
         await Promise.race([
           Promise.all(stale.map((id) => this.snapshot(id, sharp))),
-          new Promise((resolve) => setTimeout(resolve, SNAPSHOT_TIMEOUT_MS))
+          new Promise((resolve) =>
+            setTimeout(resolve, quick ? CHANGED_SNAPSHOT_MS : SNAPSHOT_TIMEOUT_MS)
+          )
         ])
       }
     }

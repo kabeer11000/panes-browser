@@ -9,7 +9,7 @@ import { EXIT_MS } from '@renderer/components/Presence'
  * only when the last one lets go. Without it, closing one (say the site panel, as you click the address
  * bar) would bring the pages back over another that is just opening (the command bar).
  */
-const holders = new Map<string, boolean>() // owner -> whether a fresh snapshot is wanted
+const holders = new Map<string, boolean | 'changed'>() // owner -> whether a fresh snapshot is wanted (see setOverlay)
 const later = new Map<string, number>() // owner -> a release waiting for its popover's exit (releaseOverlayLater)
 let state: Promise<void> = Promise.resolve()
 
@@ -42,7 +42,7 @@ export const useOverlayLive = (): boolean =>
 /** `liveUnder`: the pages stay in view around it, so they go on live under it (see useOverlayLive). */
 export function holdOverlay(
   owner: string,
-  snapshot = true,
+  snapshot: boolean | 'changed' = true,
   sharp = owner !== 'drag',
   livePages = !STILL.has(owner)
 ): Promise<void> {

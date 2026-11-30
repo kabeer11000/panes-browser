@@ -49,7 +49,6 @@ export const AI_SETTINGS = {
     label: 'Address bar shows the full address or the site',
     kind: oneOf('full', 'host')
   },
-  frozenBlur: { label: 'Page blur behind overlays', kind: oneOf('off', 'slight', 'strong') },
   newTabPhoto: { label: 'Photo on the new tab page', kind: BOOL },
   newTabDither: { label: 'Dithered look on the new tab photo', kind: BOOL },
   darkenSites: { label: 'Darken websites in dark spaces', kind: BOOL },

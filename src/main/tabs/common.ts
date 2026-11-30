@@ -50,6 +50,8 @@ export const NO_WINDOW_DRAG =
   '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
 export const THUMB_INTERVAL_MS = 2500
 export const SNAPSHOT_TIMEOUT_MS = 250 // overlays open without waiting longer than this for snapshots
+/** Search keeps the page in view (a live stream lands over its picture): it waits at most this for a new picture. */
+export const CHANGED_SNAPSHOT_MS = 80
 /** After dom-ready, a freshly loaded page is revealed once it has drawn content, or after this long at most. */
 export const HOLD_AFTER_READY_MS = 800
 /** While a tab shows a capture, how often it looks again for frames that went away without saying so. */

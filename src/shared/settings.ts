@@ -37,7 +37,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pageZoom: 0,
   addressSize: 1,
   urlDisplay: 'host',
-  frozenBlur: 'slight',
   searchSuggestions: true,
   historySuggestions: true,
   newTabPhoto: true,
