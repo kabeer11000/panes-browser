@@ -116,10 +116,6 @@
   }
 }
 
-/* the software page opens straight on the app, with no heading above it */
-.int-main.bare {
-  padding-top: calc(var(--bar-h) + 8px);
-}
 .sw-actions {
   display: flex;
   gap: 8px;
@@ -166,7 +162,7 @@
 }
 .sel-bar {
   position: sticky;
-  top: calc(var(--bar-h, 52px) + 4px);
+  top: calc(var(--sticky-top) + 4px);
   z-index: 5;
   display: flex;
   align-items: center;
@@ -593,16 +589,26 @@ a.int-btn {
   margin-left: 7px;
   opacity: 1;
 }
-.int-main {
-  animation: int-in var(--dur-slow) var(--ease) both;
+/* Narrow: the current page is its icon too (the pill is about 345px), then the icons draw closer together. Should
+   it still not fit, the pill scrolls sideways (shell-lists.css). */
+@media (max-width: 480px) {
+  .int-tabs a[aria-current='page'] {
+    padding: 0 10px;
+  }
+  .int-tabs a[aria-current='page'] span {
+    max-width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
 }
-.int-main h1 {
-  font-weight: 650;
-  letter-spacing: -0.03em;
-}
-.int-bar {
-  background: color-mix(in srgb, var(--stage-bg) var(--glass-alpha), transparent);
-  box-shadow: 0 1px 0 var(--hairline);
+@media (max-width: 360px) {
+  .int-tabs-pill {
+    padding: 4px;
+  }
+  .int-tabs a,
+  .int-tabs a[aria-current='page'] {
+    padding: 0 8px;
+  }
 }
 .int-card {
   border-radius: var(--r-tile);
@@ -790,10 +796,9 @@ a.int-btn {
 
 /* ---- Settings: categories and search (Settings.tsx) ---- */
 .set-nav {
-  /* stuck right under the page's title bar (not 8px under it, where the field pressed against its line), with room
-     above the field */
+  /* stuck to the top of the window, with room above the field */
   position: sticky;
-  top: var(--bar-h, 52px);
+  top: var(--sticky-top);
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -802,6 +807,15 @@ a.int-btn {
   padding: 12px 0 10px;
   background: color-mix(in srgb, var(--stage-bg) var(--glass-alpha), transparent);
   backdrop-filter: var(--glass-blur);
+}
+/* rows scrolling under the pinned nav fade out instead of being cut; at rest this lies over the nav's own margin */
+.set-nav::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 18px;
+  background: linear-gradient(to bottom, var(--stage-bg), transparent);
+  pointer-events: none;
 }
 .set-search {
   height: 36px;
@@ -817,12 +831,52 @@ a.int-btn {
 .set-search:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
+/* One row; on a narrow page it scrolls sideways, and an edge fades only while there are categories past it. */
+@property --cats-fade-l {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --cats-fade-r {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .set-cats {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--cats-fade-l),
+    #000 calc(100% - var(--cats-fade-r)),
+    transparent
+  );
+  /* without overflow the timeline is inactive and both fades stay 0 */
+  animation: set-cats-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+@keyframes set-cats-fade {
+  from {
+    --cats-fade-l: 0px;
+    --cats-fade-r: 28px;
+  }
+  8% {
+    --cats-fade-l: 28px;
+  }
+  92% {
+    --cats-fade-r: 28px;
+  }
+  to {
+    --cats-fade-l: 28px;
+    --cats-fade-r: 0px;
+  }
 }
 .set-cats button {
+  flex: none;
+  white-space: nowrap;
   height: 30px;
   padding: 0 13px;
   border-radius: var(--r-pill);

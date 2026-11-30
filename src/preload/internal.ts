@@ -1,10 +1,33 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { InternalApi } from '@shared/types'
+import { applyPageTheme, parsePageTheme, type PageTheme } from '@shared/pageTheme'
 import { installSelectionWatch } from './selection'
 
 // This script is attached to every tab; it only exposes anything to panes:// pages.
 if (location.protocol === 'panes:') {
+  // Each panes:// page is its own load, so its colours go on <html> before the first paint (shared/pageTheme.ts).
+  // <html> does not exist yet while the preload runs: the observer puts them on as the parser inserts it, in a
+  // microtask, so before the first frame and before the page's own scripts (which may still be loading).
+  let theme: PageTheme | null = null
+  try {
+    theme = parsePageTheme(ipcRenderer.sendSync('int:theme-sync'))
+  } catch {
+    // main not answering: the page fetches its settings the slow way
+  }
+  if (theme) {
+    const t = theme
+    const apply = (): boolean => {
+      if (!document.documentElement) return false
+      applyPageTheme(document.documentElement, t, matchMedia('(prefers-color-scheme: dark)').matches)
+      return true
+    }
+    if (!apply()) {
+      const mo = new MutationObserver(() => apply() && mo.disconnect())
+      mo.observe(document, { childList: true })
+    }
+  }
   const api: InternalApi = {
+    theme,
     updateState: () => ipcRenderer.invoke('int:update-state'),
     updateCheck: () => ipcRenderer.invoke('int:update-check'),
     updateInstall: () => ipcRenderer.invoke('int:update-install'),

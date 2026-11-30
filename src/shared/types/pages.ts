@@ -121,6 +121,8 @@ export interface AboutInfo {
 }
 
 export interface InternalApi {
+  /** The page's colours, read synchronously as the page loaded; null if main did not answer (shared/pageTheme.ts). */
+  theme: import('../pageTheme').PageTheme | null
   updateState(): Promise<UpdateState>
   updateCheck(): Promise<void>
   updateInstall(): Promise<void>

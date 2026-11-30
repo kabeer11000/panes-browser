@@ -172,3 +172,14 @@ read on code that was not the code on disk.
 The windows.yml workflow commits `chore(release)` on GitHub. After it runs, local main is behind: a push is rejected,
 and a release started right after the rejected push builds without the new commits (one was cancelled for that).
 Before pushing after a GitHub release: `git fetch` and `git rebase origin/main`, then push, then start the next run.
+
+## panes:// pages (2026-11-30)
+
+- Never Write a file under tasks/ without reading it first: tasks/todo.md is a long tracked document, and writing a
+  plan over it wiped 380 lines (restored with `git show HEAD:tasks/todo.md`). Add a section with Edit instead.
+- `document.documentElement` is null while a preload runs. Anything that must be on `<html>` before first paint goes
+  on from a MutationObserver on `document` (childList), which fires as the parser inserts it.
+- The panes:// tab pill rules live twice: the old ones in shell-lists.css and the live compact design in
+  software-ai-settings.css, which wins. Change the later one, and check the computed style, not just the source.
+- CDP screenshots of a tab in a background window do not advance CSS transitions after a live viewport change; reload
+  under the emulated size before judging a responsive layout.

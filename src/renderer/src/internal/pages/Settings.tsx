@@ -138,10 +138,12 @@ export function Settings(): React.JSX.Element {
               role="tab"
               aria-selected={!q && cat === c.id}
               className={!q && cat === c.id ? 'on' : undefined}
-              onClick={() => {
+              onClick={(e) => {
                 setQuery('')
                 setCat(c.id)
                 window.scrollTo({ top: 0 })
+                // on a narrow page the row scrolls sideways: bring a half-hidden category fully in
+                e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
               }}
             >
               {c.label}

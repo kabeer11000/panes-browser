@@ -29,6 +29,7 @@ import type {
 import type { TabDump } from '@shared/dumps'
 import type { OpenItem } from '@shared/types'
 import type { TorStatus } from '@shared/tor'
+import type { PageTheme } from '@shared/pageTheme'
 import { currentChromeTheme } from './chromeTheme'
 import { appVersion, rolledBackVersion } from './layers'
 import type { DownloadManager } from './downloads'
@@ -216,14 +217,23 @@ export function registerInternalIpc(d: Deps): void {
     d.downloads.previewsFor(Array.isArray(ids) ? ids.filter(Number.isInteger) : [])
   )
   // panes:// pages follow the active space: its light or dark mode, and its colour for highlights
+  const pageTheme = (): PageTheme => ({
+    mode: d.spaces.list().find((sp) => sp.id === d.spaces.activeId())?.mode ?? 'system',
+    // the same colours the window and its popovers wear (accent, readable tint), worked out once in chromeVars
+    vars: currentChromeTheme()?.vars ?? {}
+  })
   handle('int:settings-get', () => {
-    const space = d.spaces.list().find((sp) => sp.id === d.spaces.activeId())
-    return {
-      ...d.settings.get(),
-      scheme: space?.mode ?? 'system',
-      // the same colours the window and its popovers wear (accent, readable tint), worked out once in chromeVars
-      chromeVars: currentChromeTheme()?.vars ?? {}
-    }
+    const t = pageTheme()
+    return { ...d.settings.get(), scheme: t.mode, chromeVars: t.vars }
+  })
+  // the same, synchronously, for the preload to put on <html> before the page first paints (shared/pageTheme.ts).
+  // Only the settings-shell pages: reader, error and welcome keep their own colours.
+  ipcMain.on('int:theme-sync', (e) => {
+    const url = e.senderFrame?.url ?? ''
+    const shell =
+      url.startsWith('panes://') &&
+      (INTERNAL_PAGES as readonly string[]).includes(new URL(url).hostname)
+    e.returnValue = shell ? pageTheme() : null
   })
   handle('int:perms-list', () => d.permissions.list())
   handle('int:perm-set', (origin: unknown, kind: unknown, decision: unknown) => {

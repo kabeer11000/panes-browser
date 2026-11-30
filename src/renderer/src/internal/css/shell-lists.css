@@ -1,7 +1,9 @@
 /* panes:// pages: opaque, scrollable, text selectable. Builds on the shared tokens in styles.css. */
 :root {
-  --bar-h: 52px;
+  /* where sticky rows (search, day headings, the settings nav) pin: the very top, since there is no title bar */
+  --sticky-top: 0px;
   --tabs-clear: 128px;
+  --gutter: clamp(14px, 4vw, 28px);
 }
 html,
 body {
@@ -24,53 +26,35 @@ button {
   outline-offset: var(--ring-offset);
 }
 
-/* ---- shell: collapsing title bar, content, floating tab bar ---- */
-.int-bar {
-  position: fixed;
-  inset: 0 0 auto 0;
-  z-index: 20;
-  height: var(--bar-h);
-  display: grid;
-  place-items: center;
-  font-size: var(--fs-l);
-  font-weight: 600;
-  background: color-mix(in srgb, var(--stage-bg) var(--glass-alpha), transparent);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: 0 1px 0 var(--border);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur) var(--ease);
-}
-.int-bar.on {
-  opacity: 1;
-}
+/* ---- shell: content, edge fades, floating tab bar ---- */
 .int-main {
   max-width: 760px;
   margin: 0 auto;
-  padding: 44px 28px var(--tabs-clear);
-  animation: int-in 0.38s var(--ease) both;
-}
-@keyframes int-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-.int-main h1 {
-  margin: 0 0 20px;
-  padding: 0 4px;
-  font-size: 34px;
-  font-weight: 700;
-  letter-spacing: -0.8px;
+  padding: clamp(16px, 4vh, 36px) var(--gutter) var(--tabs-clear);
 }
 
-.int-fade {
+/* Fades at the window's top and bottom edges, shown only while there is more to scroll to that way (Shell.tsx).
+   Under the sticky rows (z-index 5 and 6), so a pinned search or nav stays crisp. */
+.int-edge {
   position: fixed;
-  inset: auto 0 0 0;
-  z-index: 10;
+  inset-inline: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.int-edge.on {
+  opacity: 1;
+}
+.int-edge.top {
+  top: 0;
+  height: 36px;
+  background: linear-gradient(to bottom, var(--stage-bg), transparent);
+}
+.int-edge.bottom {
+  bottom: 0;
   height: 130px;
   background: linear-gradient(to top, var(--stage-bg) 25%, transparent);
-  pointer-events: none;
 }
 .int-tabs {
   position: fixed;
@@ -78,12 +62,16 @@ button {
   z-index: 30;
   display: flex;
   justify-content: center;
+  padding-inline: 12px;
   pointer-events: none;
 }
 .int-tabs-pill {
   display: flex;
   gap: 4px;
+  max-width: 100%;
   padding: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-radius: 26px;
   background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
   backdrop-filter: var(--glass-blur);
@@ -91,6 +79,7 @@ button {
   pointer-events: auto;
 }
 .int-tabs a {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -120,17 +109,39 @@ button {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   color: var(--accent);
 }
+/* narrow: less room kept under the content, the tab bar closer to the edge */
+@media (max-width: 720px) {
+  :root {
+    --tabs-clear: 96px;
+  }
+  .int-tabs {
+    bottom: 12px;
+    padding-inline: 8px;
+  }
+  .int-edge.bottom {
+    height: 100px;
+  }
+}
 
 /* ---- shared controls ---- */
 .int-toolbar {
   position: sticky;
-  top: calc(var(--bar-h) - 8px);
+  top: var(--sticky-top);
   z-index: 5;
   display: flex;
   gap: 10px;
   margin: 0 -8px 14px;
   padding: 8px;
   background: var(--stage-bg);
+}
+/* rows scrolling under the pinned search fade out instead of being cut; at rest this lies over its own margin */
+.int-toolbar::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: linear-gradient(to bottom, var(--stage-bg), transparent);
+  pointer-events: none;
 }
 .int-search {
   flex: 1;
@@ -220,7 +231,7 @@ button {
 /* ---- history and bookmarks rows ---- */
 .int-day > h2 {
   position: sticky;
-  top: calc(var(--bar-h) + 40px);
+  top: calc(var(--sticky-top) + 48px);
   z-index: 3;
   margin: 0;
   padding: 10px 16px 7px;
@@ -567,12 +578,12 @@ input[type='range']:active::-webkit-slider-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .int-main,
   .sel-list {
     animation: none;
   }
   .toggle span,
   .int-tabs a,
+  .int-edge,
   .int-card {
     transition: none;
   }
@@ -658,6 +669,12 @@ button.u-row:disabled {
   margin: 0 12px 12px 58px;
   padding: 4px 0 0;
   animation: int-in 0.25s var(--ease) both;
+}
+@keyframes int-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
 }
 .pw-field {
   display: flex;

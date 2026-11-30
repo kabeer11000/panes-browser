@@ -9,16 +9,18 @@ import { Shell } from './Shell'
 import { Reader } from './pages/Reader'
 import { Recover } from '@renderer/Recover'
 import { installSpringTokens } from '@renderer/motion'
+import { applyPageTheme } from '@shared/pageTheme'
 
-// Before the first paint: the tokens default to dark, so without this a light page would flash dark
-// while its settings load. prefers-color-scheme already matches the active space (see SpaceStore).
-document.documentElement.dataset.scheme = matchMedia('(prefers-color-scheme: dark)').matches
-  ? 'dark'
-  : 'light'
-
-// Until the space's colour is known the page stays see-through, so the view's own (already tinted)
-// background shows instead of a flash of the default colours.
-document.documentElement.style.setProperty('--stage-bg', 'transparent')
+// Before the first paint. The preload normally put the page's colours on <html> already; this repeats it in case <html>
+// did not exist yet then. Without a theme (main did not answer) the page stays see-through until Shell has fetched one,
+// so the view's own, already tinted, background shows instead of a flash of the default colours.
+const systemDark = matchMedia('(prefers-color-scheme: dark)').matches
+const theme = window.panesInternal?.theme
+if (theme) applyPageTheme(document.documentElement, theme, systemDark)
+else {
+  document.documentElement.dataset.scheme = systemDark ? 'dark' : 'light'
+  document.documentElement.style.setProperty('--stage-bg', 'transparent')
+}
 
 installSpringTokens() // the shared spring as CSS tokens, as in the main window
 createRoot(document.getElementById('root')!).render(

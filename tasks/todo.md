@@ -1,5 +1,23 @@
 # Panes todo
 
+## panes:// pages: no header, responsive, no navigation flash, edge fades (2026-11-30)
+
+Decided: drop both the fade-in bar and the big title; theme applied synchronously from the preload; fades at the top
+and bottom page edges only when there is more content that way.
+
+- [x] Remove `.int-bar`, the `<h1>` and the scroll listener; sticky offsets no longer assume a bar (`--sticky-top`)
+- [x] `int:theme-sync` (sendSync) in the preload: scheme and chromeVars on `<html>` before first paint; Shell renders
+      on its first frame, no slide-in
+- [x] Edge fades top and bottom, shown only when there is content past that edge; short fades under the pinned
+      search and settings nav; the settings category row scrolls sideways with masked edges
+- [x] Responsive: fluid gutters, tab pill drops the current label under 480px and tightens under 360px
+- [x] typecheck, lint, tests; checked every page in the running app, narrow and wide, light and dark
+
+Review: `<html>` does not exist while a preload runs, so the preload applies the theme from a MutationObserver as
+the parser inserts it (probe: theme present when `#root` is inserted, before any page script). Only the settings-shell
+hosts get a theme; reader, error and welcome are unchanged. Not checked: a real space recolour while a page is open
+(unchanged path), and the hover/press feel of the tab pill by hand.
+
 Stack: Electron + electron-vite + React + TS, bun. One WebContentsView per tab, UI is plain CSS tokens + motion.
 
 ## Done (not yet verified by eye unless noted)
