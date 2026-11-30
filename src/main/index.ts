@@ -101,6 +101,7 @@ import { registerOffscreenInput } from './offscreenPage'
 import { countBoot, countIpc, countScreen, countSite, startUsage } from './usage'
 import { startCrashDumps, watchProcesses, watchWindow } from './processLog'
 import { parseShareFacts } from '@shared/ai/canvasMenu'
+import { paneHeadAt, stepPaneHead } from '@shared/paneHead'
 
 mark('modules') // every import above has run
 applyPerformance() // Chromium's switches only count before the app is ready
@@ -766,6 +767,42 @@ function createWindow(): void {
   })
   win.on('closed', () => {
     if (watchTimer) clearInterval(watchTimer)
+  })
+
+  // Split view headers on hover (shared/paneHead.ts): a hidden header takes no room, and the pointer over the top of
+  // a page (a native view) cannot be seen by the window's page, so main watches the real cursor here and says which
+  // pane's header to show. Only while the window asks (the setting is on) and a split is on screen.
+  let headTimer: NodeJS.Timeout | null = null
+  let head = { shown: null as number | null, askedAt: 0, leftAt: 0, asked: null as number | null }
+  const sendHead = (id: number | null): void => {
+    if (!win.isDestroyed()) win.webContents.send('ui:pane-head', id)
+  }
+  ipcMain.on('ui:pane-head-watch', (e, enabled: unknown) => {
+    if (e.sender !== win.webContents) return
+    if (enabled !== true) {
+      if (headTimer) clearInterval(headTimer)
+      headTimer = null
+      if (head.shown !== null) sendHead(null)
+      head = { shown: null, askedAt: 0, leftAt: 0, asked: null }
+      return
+    }
+    if (headTimer) return
+    headTimer = setInterval(() => {
+      if (win.isDestroyed()) return
+      const pages = tabs.splitPageRects()
+      let at: number | null = null
+      if (pages.length > 0 && win.isFocused()) {
+        const p = screen.getCursorScreenPoint()
+        const b = win.getContentBounds()
+        at = paneHeadAt({ x: p.x - b.x, y: p.y - b.y }, pages, head.shown)
+      }
+      const before = head.shown
+      head = stepPaneHead(head, at, Date.now())
+      if (head.shown !== before) sendHead(head.shown)
+    }, 30)
+  })
+  win.on('closed', () => {
+    if (headTimer) clearInterval(headTimer)
   })
 
   // Left-edge sidebar: like the top bar, the page cannot see the pointer over a native page view, so

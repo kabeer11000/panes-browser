@@ -723,6 +723,11 @@ function App(): React.JSX.Element {
     window.api.watchTopBar(barAutoHidden, barPx)
   }, [barAutoHidden, barPx])
   useEffect(() => window.api.onPeekBar(setPeekBar), [])
+  // split view headers on hover: main watches the cursor at the top of the split's pages (shared/paneHead.ts)
+  useEffect(() => {
+    window.api.watchPaneHeads(settings.paneHeadsOnHover)
+    return () => window.api.watchPaneHeads(false)
+  }, [settings.paneHeadsOnHover])
   useEffect(() => {
     window.api.watchSidebar(
       settings.sidebarHover && !horizontal && !board,

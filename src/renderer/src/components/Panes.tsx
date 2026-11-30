@@ -52,6 +52,39 @@ interface Props {
   measureNow?: { current: (() => void) | null }
 }
 
+/** How long a header takes to slide away before its room goes back to the page (matches .pane-head's slide). */
+const HEAD_OUT_MS = 140
+
+/**
+ * The pane whose header main says the pointer asks for (shared/paneHead.ts), and the one just let go, still sliding
+ * away. Only with the paneHeadsOnHover setting on (main says nothing otherwise, and CSS keeps every header).
+ */
+function usePaneHead(): { shown: number | null; leaving: number | null } {
+  const [shown, setShown] = useState<number | null>(null)
+  const [leaving, setLeaving] = useState<number | null>(null)
+  useEffect(() => {
+    let timer: number | undefined
+    let cur: number | null = null
+    const off = window.api.onPaneHead((id) => {
+      window.clearTimeout(timer)
+      if (cur !== null && cur !== id) {
+        // the header slides up, then its room goes back to the page
+        const gone = cur
+        setLeaving(gone)
+        timer = window.setTimeout(() => setLeaving((l) => (l === gone ? null : l)), HEAD_OUT_MS)
+      }
+      if (id !== null) setLeaving((l) => (l === id ? null : l))
+      cur = id
+      setShown(id)
+    })
+    return () => {
+      off()
+      window.clearTimeout(timer)
+    }
+  }, [])
+  return { shown, leaving }
+}
+
 const GAP = 5 // the gap between tiled panes; the divider's grab area extends past it (see .divider::before)
 const MIN_RATIO = 0.1
 const SETTLE_MS = 700 // keep syncing native view positions while panes glide to new frames
@@ -104,6 +137,7 @@ export function Panes({
   const baseRoot: LayoutNode | null = isTiled(shown) ? shown : singleRoot
   const structureKey = baseRoot ? JSON.stringify(baseRoot) : ''
 
+  const head = usePaneHead()
   const containerRef = useRef<HTMLDivElement>(null)
   const reportRef = useRef(report)
   const onHoldRef = useRef(onHold)
@@ -163,6 +197,8 @@ export function Panes({
   // pictures meanwhile (the views are parked), and measuring every frame forced a layout into each frame of the
   // preview's glide. The arrangement the drag ends on is reported when it ends.
   const dragging = dragId !== null
+  // a header's room given or taken back (headers on hover): the pages move, once
+  const headKey = `${head.shown}|${head.leaving}`
   useLayoutEffect(() => {
     const el = containerRef.current
     if (!el || dragging) return
@@ -193,7 +229,7 @@ export function Panes({
       cancelAnimationFrame(raf)
       if (now?.current === report) now.current = null
     }
-  }, [structureKey, size.w, size.h, liveKey, dragging])
+  }, [structureKey, size.w, size.h, liveKey, dragging, headKey])
 
   // Dragging a divider parks the native views (they would swallow pointer events), at once: waiting for fresh pictures
   // left the pages in place long enough for a quick drag to run onto one and be lost. The drag follows the pointer on
@@ -289,6 +325,8 @@ export function Panes({
                   frame={frame}
                   header={tiled}
                   focused={id === activeId}
+                  headShown={id === head.shown || id === head.leaving}
+                  headLeaving={id === head.leaving && id !== head.shown}
                   dragging={id === dragId}
                   thumb={thumbs[id]}
                   onHeaderPointerDown={onHeaderPointerDown}
@@ -339,6 +377,9 @@ interface PaneProps {
   frame: Frame
   header: boolean
   focused: boolean
+  /** Headers on hover: this pane's header is out (or still sliding away, `headLeaving`). */
+  headShown: boolean
+  headLeaving: boolean
   dragging: boolean
   thumb: string | undefined
   onHeaderPointerDown: (e: PointerEvent, id: number) => void
@@ -353,6 +394,8 @@ function Pane({
   frame,
   header,
   focused,
+  headShown,
+  headLeaving,
   dragging,
   thumb,
   onHeaderPointerDown,
@@ -364,7 +407,13 @@ function Pane({
   const liveUnder = useOverlayLive()
   return (
     <motion.div
-      className={'pane' + (header && focused ? ' focused' : '') + (dragging ? ' dragging' : '')}
+      className={
+        'pane' +
+        (header && focused ? ' focused' : '') +
+        (dragging ? ' dragging' : '') +
+        (headShown ? ' head-shown' : '') +
+        (headLeaving ? ' head-leaving' : '')
+      }
       data-tab-id={tab.id}
       // placed by a transform, so a pane moving to a new frame is composited, not laid out (only a size change is)
       style={{

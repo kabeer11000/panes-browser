@@ -137,6 +137,10 @@ export interface PanesApi {
   dismissDefaultBrowser(): void
   onSideHover(cb: (action: 'open' | 'close') => void): () => void
   onPeekBar(cb: (show: boolean) => void): () => void
+  /** Split view headers on hover: main watches the cursor at the top of the split's pages while this is on. */
+  watchPaneHeads(enabled: boolean): void
+  /** The pane (its tab) whose header the pointer asks for now, or null for none. */
+  onPaneHead(cb: (tabId: number | null) => void): () => void
   suggestLocal(query: string): Promise<LocalSuggestion[]>
   /** Remove a history suggestion: every visit to that address leaves the history. */
   forgetSuggestion(url: string): Promise<void>

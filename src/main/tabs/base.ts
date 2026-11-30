@@ -731,6 +731,24 @@ export abstract class TabsBase {
     return id === this.liveId ? this.liveRect : (this.companions.get(id) ?? null)
   }
 
+  /**
+   * The pages of the split on screen, where they sit in the window: the tab view's panes, or the board preview's
+   * split (its page and the others beside it). Empty when no split is on screen. For the split headers on hover.
+   */
+  splitPageRects(): Array<{ id: number; rect: Rect }> {
+    if (this.canvasMode) {
+      if (!this.previewOpen || this.liveId === null || !this.liveRect || this.companions.size === 0)
+        return []
+      return [
+        { id: this.liveId, rect: this.liveRect },
+        ...[...this.companions].map(([id, rect]) => ({ id, rect }))
+      ]
+    }
+    const group = this.layout ? leaves(this.layout) : []
+    if (group.length < 2 || this.activeId === null || !group.includes(this.activeId)) return []
+    return group.flatMap((id) => (this.rects[id] ? [{ id, rect: this.rects[id] }] : []))
+  }
+
   /** Where the page on screen sits, for cards that hang off its corner: on the board, the one live in the preview. */
   pageRect(): Rect | null {
     return this.canvasMode ? (this.previewOpen ? this.liveRect : null) : this.activeRect()

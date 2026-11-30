@@ -1172,22 +1172,42 @@ button {
   box-shadow: var(--shadow-2);
 }
 
-/* Headers on hover (the paneHeadsOnHover setting): the strip keeps its place, so the page under it never moves (the
-   page is a native view: nothing can float over it), and only its contents fade. They come in at once on the strip
-   and leave a moment after the pointer does, so passing over the gap between pages does not flicker them. In a drag
-   every header shows, as the drop targets are read from them. */
-.app.heads-hover .pane-head > * {
-  opacity: 0;
-  transition: opacity var(--dur-fast) 0.25s;
+/* Headers on hover (the paneHeadsOnHover setting): a hidden header takes no room, the page fills its pane to the
+   top. Main watches the cursor at a page's top edge (the page is a native view: the window cannot see the pointer
+   over it, nor draw over it) and names the pane whose header comes (Panes: head-shown). Its room opens at once and
+   the page moves down in one step (no resizing every frame: a native view resized shows a stale frame), while the
+   header slides down into the room; going, it slides up first (head-leaving), then the page takes the room back.
+   In a drag every header is out, as the drop targets are read from them. */
+.app.heads-hover .pane:not(.head-shown) .pane-head {
+  height: 0;
+  margin-bottom: 0;
+  overflow: hidden;
 }
-.app.heads-hover .pane-head:hover > *,
-.app.heads-hover .panes.any-drag .pane-head > * {
-  opacity: 1;
-  transition-delay: 0s;
+.app.heads-hover .panes.any-drag .pane .pane-head {
+  height: calc(20px * var(--d));
+  margin-bottom: 4px;
+  overflow: visible;
 }
-/* a hidden header's close button stays out of reach until the header is out */
-.app.heads-hover .pane-head:not(:hover) .pane-btn {
-  pointer-events: none;
+.app.heads-hover .pane.head-shown .pane-head {
+  overflow: hidden;
+}
+.app.heads-hover .pane.head-shown .pane-head > * {
+  animation: pane-head-in 140ms var(--ease) both;
+}
+.app.heads-hover .pane.head-leaving .pane-head > * {
+  animation: pane-head-out 140ms var(--ease) both;
+}
+@keyframes pane-head-in {
+  from {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+}
+@keyframes pane-head-out {
+  to {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
 }
 
 /* ---- stack cards: one consistent size, split groups drawn as a mini tiled layout ---- */

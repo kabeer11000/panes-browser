@@ -78,6 +78,8 @@ const api: PanesApi = {
   exitPip: () => ipcRenderer.send('pip:exit'),
   watchTopBar: (enabled, barPx) => ipcRenderer.send('ui:bar-watch', enabled, barPx),
   onPeekBar: (cb) => subscribe<[boolean]>('ui:peek-bar', cb),
+  watchPaneHeads: (enabled) => ipcRenderer.send('ui:pane-head-watch', enabled),
+  onPaneHead: (cb) => subscribe<[number | null]>('ui:pane-head', cb),
   watchSidebar: (enabled, open, openedByHover, widthPx) =>
     ipcRenderer.send('ui:side-watch', enabled, open, openedByHover, widthPx),
   isDefaultBrowser: () => ipcRenderer.invoke('default:status'),
