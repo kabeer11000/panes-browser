@@ -63,6 +63,9 @@ type Mode = 'grid' | 'stack' | 'search' | 'canvas' | null
 /** The all-tabs grid is switched off for now: no button, shortcut or palette entry opens it. */
 const GRID_VIEW = false
 
+/** Why the chat button is off. */
+const CHAT_BLOCKED = 'Chat is off in private and Tor tabs'
+
 const BASE_ROW_H = 38 // tab row height at density 1
 
 const WHEEL_PER_CARD = 160 // DOM wheel units that move the stack by one card
@@ -123,14 +126,20 @@ function App(): React.JSX.Element {
   const [chatDraft, setChatDraft] = useState<ChatDraft | null>(null) // a selection to ask about, put in the box
   // the chat panel stays shut on the canvas board (it has its own Ask bar), whatever asks for it
   const inCanvasRef = useRef(false)
-  // with AI off nothing opens the chat: no button, shortcut, menu item or command shows or does it
-  const aiOnRef = useRef(true)
+  // The chat entry is always there in the tab view: with AI off or no model ready the panel opens on a short note
+  // saying why, with the way to Settings (hiding the button left people unable to find chat at all). A private or Tor
+  // tab in front: the button is there but off, and says so.
+  const chatBlockedRef = useRef(false)
   const toggleChat = useCallback(() => {
-    if (inCanvasRef.current || !aiOnRef.current) return
+    if (inCanvasRef.current || chatBlockedRef.current) return
     setChatOpen((o) => !o)
     setChatDraft(null)
     setChatFocus((k) => k + 1)
   }, [])
+  const chatBlocked = !!active && (active.private || active.tor)
+  useEffect(() => {
+    chatBlockedRef.current = chatBlocked
+  }, [chatBlocked])
   // Canvas is immersive: the chat panel and the sidebar fold away and the top bar goes (none of them is mounted on
   // the board), and leaving the canvas puts every one of them back as it was.
   // Any switch to a tab while canvas is shown (sidebar, Ctrl+Tab, Ctrl+1..9, the command bar) opens that tab in the
@@ -552,7 +561,6 @@ function App(): React.JSX.Element {
       const s = { ...DEFAULT_SETTINGS, ...raw } // older saved files lack newer keys
       setSettings(s)
       // AI turned off: the chat goes, and does not come back by itself when AI is turned on again
-      aiOnRef.current = s.ai.enabled
       if (!s.ai.enabled) setChatOpen(false)
     }
     void window.api.getSettings().then((s) => {
@@ -571,7 +579,7 @@ function App(): React.JSX.Element {
     else if (id === 'grid') void openOverlay('grid')
     else if (id === 'canvas') toggleCanvas()
     else if (id === 'tour') setTourOpen(true)
-    else if (id === 'chat' && !inCanvasRef.current && aiOnRef.current) {
+    else if (id === 'chat' && !inCanvasRef.current && !chatBlockedRef.current) {
       setChatOpen(true)
       setChatFocus((k) => k + 1)
     } else if (id === 'ai-settings') window.api.chatAction('settings')
@@ -992,7 +1000,8 @@ function App(): React.JSX.Element {
             peeking={openedByHover}
             onToggle={toggleSidebar}
             onTaskView={GRID_VIEW ? onSidebarGrid : undefined}
-            onChat={settings.ai.enabled ? toggleChat : undefined}
+            onChat={toggleChat}
+            chatBlocked={chatBlocked}
             chatOpen={chatOpen}
             onCanvas={toggleCanvas}
             canvasOpen={false}
@@ -1094,17 +1103,16 @@ function App(): React.JSX.Element {
                 >
                   <CanvasIcon />
                 </button>
-                {settings.ai.enabled && (
-                  <button
-                    className={'icon-btn no-drag' + (chatOpen ? ' active' : '')}
-                    onClick={toggleChat}
-                    title="Chat (Ctrl+Shift+L)"
-                    aria-label="Chat"
-                    aria-pressed={chatOpen}
-                  >
-                    <ChatIcon />
-                  </button>
-                )}
+                <button
+                  className={'icon-btn no-drag' + (chatOpen ? ' active' : '')}
+                  onClick={toggleChat}
+                  disabled={chatBlocked}
+                  title={chatBlocked ? CHAT_BLOCKED : 'Chat (Ctrl+Shift+L)'}
+                  aria-label="Chat"
+                  aria-pressed={chatOpen}
+                >
+                  <ChatIcon />
+                </button>
                 {GRID_VIEW && (
                   <button
                     className="icon-btn no-drag"

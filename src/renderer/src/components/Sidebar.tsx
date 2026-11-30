@@ -71,6 +71,8 @@ interface Props {
   onToggle: () => void
   /** The chat panel's button, and whether the panel is open. */
   onChat?: () => void
+  /** A private or Tor tab is in front: the chat button is there but off. */
+  chatBlocked?: boolean
   chatOpen?: boolean
   /** The canvas view's button, and whether the view is open. */
   onCanvas?: () => void
@@ -109,6 +111,7 @@ export const Sidebar = memo(function Sidebar({
   peeking,
   onToggle,
   onChat,
+  chatBlocked = false,
   chatOpen,
   onCanvas,
   canvasOpen,
@@ -208,7 +211,8 @@ export const Sidebar = memo(function Sidebar({
           <button
             className={'icon-btn no-drag' + (chatOpen ? ' active' : '')}
             onClick={onChat}
-            title="Chat (Ctrl+Shift+L)"
+            disabled={chatBlocked}
+            title={chatBlocked ? 'Chat is off in private and Tor tabs' : 'Chat (Ctrl+Shift+L)'}
             aria-label="Chat"
             aria-pressed={chatOpen}
           >
