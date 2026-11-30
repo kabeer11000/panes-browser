@@ -13,7 +13,7 @@ import { stageBackground } from '@shared/color'
 import { siteKey } from '@shared/sitetheme'
 import { muteAfterSiteChange } from '@shared/mute'
 import { NO_HOLD } from '@shared/capture'
-import { typeAheadKey } from '@shared/typeAhead'
+import { keepKey } from '@shared/typeAhead'
 import { noteFavicon, noteTitle } from '@shared/attention'
 import { isPreviewEsc } from '@shared/previewEsc'
 import { errorPageUrl, noteQuicFailure, quicLooksBlocked } from '@shared/errors'
@@ -603,20 +603,21 @@ export abstract class TabsEvents extends TabsLayout {
       return
     }
     if (input.type !== 'keyDown') return
-    // Typed just after Ctrl+T, before the window has the keyboard (a busy machine, a heavy page): the keys still land
-    // in the page that had it, where they are its shortcuts (YouTube's k, f, m) and the search never sees them. They
-    // are the search's: kept from the page and handed to the field that is coming.
-    if (
-      Date.now() < this.typeAheadUntil &&
-      typeAheadKey('', {
-        key: input.key,
-        ctrlKey: !!input.control,
-        metaKey: !!input.meta,
-        altKey: !!input.alt
-      }) !== null
-    ) {
+    // Typed just after Ctrl+T: the keys are the coming field's, wherever they land. In a page that still has the
+    // keyboard (a busy machine, a heavy page) they would be its shortcuts (YouTube's k, f, m); in the window's own page
+    // a busy window handles a key straight from the keyboard ahead of the messages queued for it, so it came before
+    // the "start keeping keys" message and the keys sent before it (a board shortcut, the search out of order). Kept
+    // from where they land and sent, numbered and in order, until the window says it has them (shared/typeAhead).
+    const kept = keepKey(this.typeAhead, Date.now(), {
+      key: input.key,
+      ctrlKey: !!input.control,
+      metaKey: !!input.meta,
+      altKey: !!input.alt
+    })
+    this.typeAhead = kept.keep
+    if (kept.seq !== null) {
       event.preventDefault()
-      this.send('ui:type-ahead-key', input.key)
+      this.send('ui:type-ahead-key', input.key, kept.seq)
       return
     }
     const mod = input.control || input.meta

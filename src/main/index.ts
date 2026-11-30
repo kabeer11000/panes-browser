@@ -1221,8 +1221,14 @@ function createWindow(): void {
   ipcMain.on('ui:search-field', (e, open: unknown) => {
     if (e.sender === win.webContents) tabs.setSearchField(open === true)
   })
-  // the window's page reloading takes any open search field with it
-  win.webContents.on('did-start-loading', () => (tabs.searchField = false))
+  ipcMain.on('ui:type-ahead-done', (e, seq: unknown) => {
+    if (e.sender === win.webContents && typeof seq === 'number') tabs.typeAheadDone(seq)
+  })
+  // the window's page reloading takes any open search field with it, and what it was keeping keys for
+  win.webContents.on('did-start-loading', () => {
+    tabs.searchField = false
+    tabs.typeAheadDone(Infinity)
+  })
   ipcMain.on('ai:warm', (e) => {
     if (e.sender === win.webContents) ai.features.warm()
   })

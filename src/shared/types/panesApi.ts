@@ -42,10 +42,14 @@ export interface PanesApi {
   getEdges(): Promise<EdgeRun[]>
   onEdges(cb: (runs: EdgeRun[]) => void): () => void
   onThumb(cb: (id: number, dataUrl: string) => void): () => void
-  /** `at`: for 'type-ahead', when main saw Ctrl+T (epoch ms) */
-  onCommand(cb: (cmd: UiCommand, at?: number) => void): () => void
-  /** A key typed into a page just after Ctrl+T, kept from the page: it belongs to the field that is coming. */
-  onTypeAheadKey(cb: (key: string) => void): () => void
+  onCommand(cb: (cmd: UiCommand) => void): () => void
+  /**
+   * A key typed just after Ctrl+T, kept by main from where it landed (this window or a page) and numbered: it belongs
+   * to the field that is coming (renderer/typeAhead.ts).
+   */
+  onTypeAheadKey(cb: (key: string, seq: number) => void): () => void
+  /** The keys main sent up to `seq` are handled and no more are wanted: main lets the keyboard be (keepDone). */
+  typeAheadDone(seq: number): void
   /** Ctrl+wheel over a page. dy uses DOM units: positive = scroll down (deeper into the stack). */
   onStackWheel(cb: (dy: number) => void): () => void
   /** Ctrl key released (commit point for the tab stack). */

@@ -4,7 +4,7 @@
  * kept here and handed to the field when it appears (see renderer/typeAhead.ts).
  */
 
-/** How long after Ctrl+T keys are kept for a field still to come. */
+/** How long the window waits for the field after Ctrl+T (by its own clock, once it runs), keeping what is typed. */
 export const TYPE_AHEAD_MS = 1500
 
 export interface KeyLike {
@@ -40,12 +40,48 @@ export function readTypeAhead(buf: string): { text: string; submit: boolean } {
 }
 
 /**
- * The buffer to start from when the Ctrl+T message arrives late: the page handles input ahead of queued messages,
- * so a key pressed right after Ctrl+T can be seen before the "start keeping keys" message. Those keys carry the time
- * they were pressed; the ones after Ctrl+T (`since`, epoch ms) are the start of what is being typed.
+ * The longest main keeps the keys for a window that has not said it is done with them (a window frozen, a field
+ * that never came): past it they go where they land, as any key does.
  */
-export function typeAheadSince(keys: readonly (KeyLike & { at: number })[], since: number): string {
-  let buf = ''
-  for (const e of keys) if (e.at >= since) buf = typeAheadKey(buf, e) ?? buf
-  return buf
+export const TYPE_AHEAD_MAX_MS = 5000
+
+/**
+ * Main's side of the hand-off. From Ctrl+T every typing key, wherever it lands (the window or a page), is kept from
+ * where it landed and sent to the window, numbered, in the order typed: the window's own page would otherwise handle
+ * a key arriving straight from the keyboard ahead of the "start keeping keys" message and the keys sent before it,
+ * when it is busy (the board took it as a shortcut, the search got the keys out of order). Main keeps doing so until
+ * the window says it has handled the last key sent (`keepDone`), which it says once the field has the keyboard or
+ * it has stopped waiting for one; keys sent meanwhile keep it going until the window has seen them too.
+ */
+export interface Keeping {
+  open: boolean
+  /** The number of the last key sent to the window. */
+  sent: number
+  /** Not past this (ms since epoch), whatever the window says (TYPE_AHEAD_MAX_MS). */
+  until: number
+}
+
+export const NOT_KEEPING: Keeping = { open: false, sent: 0, until: 0 }
+
+/** Ctrl+T at `now`: keep from here. */
+export function keepStart(now: number): Keeping {
+  return { open: true, sent: 0, until: now + TYPE_AHEAD_MAX_MS }
+}
+
+/** A key at `now`: kept (its number, to send with it) or left where it landed (null). */
+export function keepKey(
+  k: Keeping,
+  now: number,
+  e: KeyLike
+): { keep: Keeping; seq: number | null } {
+  if (!k.open) return { keep: k, seq: null }
+  if (now > k.until) return { keep: NOT_KEEPING, seq: null }
+  if (typeAheadKey('', e) === null) return { keep: k, seq: null }
+  const seq = k.sent + 1
+  return { keep: { ...k, sent: seq }, seq }
+}
+
+/** The window has handled keys up to `seq` and needs no more: done, unless keys after it are on their way. */
+export function keepDone(k: Keeping, seq: number): Keeping {
+  return k.open && seq >= k.sent ? NOT_KEEPING : k
 }

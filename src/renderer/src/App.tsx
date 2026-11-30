@@ -494,8 +494,8 @@ function App(): React.JSX.Element {
   // files sent straight to and from people in shared spaces (fileSend.ts)
   useEffect(() => startFileTransfers(), [])
   useEffect(() => {
-    const offCmd = window.api.onCommand((cmd, at) => {
-      if (cmd === 'type-ahead') return startTypeAhead(at)
+    const offCmd = window.api.onCommand((cmd) => {
+      if (cmd === 'type-ahead') return startTypeAhead()
       if (cmd === 'focus-address') {
         // on the canvas board a new tab asks what to open there, instead of swapping the board for search
         if (modeRef.current === 'canvas') window.dispatchEvent(new Event('panes:canvas-new'))

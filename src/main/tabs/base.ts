@@ -21,6 +21,7 @@ import {
 } from '@shared/attention'
 import { TaskbarAttention } from '../attention'
 import { type TabDump } from '@shared/dumps'
+import { keepDone, NOT_KEEPING, type Keeping } from '@shared/typeAhead'
 import type { DumpStore } from '../dumps'
 import type { TorManager } from '../tor'
 import { ZAP_PREFIX, ZAP_SCRIPT } from '@shared/zap'
@@ -870,10 +871,15 @@ export abstract class TabsBase {
 
   /** A shared space's invite link: joined (main/share.ts) instead of opened as a page. True when it was one. */
   inviteHandler: ((url: string) => boolean) | null = null
-  /** Until when keys typed into a page are the coming search's, after Ctrl+T (see handleKey). */
-  protected typeAheadUntil = 0
+  /** After Ctrl+T: typing keys are kept from where they land and sent to the window's field (see handleKey). */
+  protected typeAhead: Keeping = NOT_KEEPING
   /** A search field is open in the window (SearchPalette): pages may not take the keyboard from it (see wire). */
   searchField = false
+
+  /** The window has handled the keys sent after Ctrl+T up to `seq` and wants no more (shared/typeAhead keepDone). */
+  typeAheadDone(seq: number): void {
+    this.typeAhead = keepDone(this.typeAhead, seq)
+  }
 
   /** A free path for a file in the download folder (DownloadManager.pathFor), set by index.ts. */
   savePath: ((filename: string) => string) | null = null

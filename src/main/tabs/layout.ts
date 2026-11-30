@@ -2,7 +2,7 @@ import { Notification, type Session, type WebContents } from 'electron'
 import { browseWith } from '@shared/browse'
 import { innerRect, onScreen } from '@shared/geometry'
 import { edgeRuns, sameRuns, type EdgeRun } from '@shared/edgeColor'
-import { TYPE_AHEAD_MS } from '@shared/typeAhead'
+import { keepStart } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
 import { NOTIFY_PREFIX, parseNotify } from '@shared/notify'
 import type { WorkerNote } from '@shared/swNotify'
@@ -453,9 +453,10 @@ export abstract class TabsLayout extends TabsNavigation {
 
   /** Ctrl+T: a new tab, or on the canvas board a new card where the person asks for it. */
   protected newTabOrCard(): void {
-    // first of all, so not a key typed straight after Ctrl+T is lost while the field it is for is still on its way
-    this.send('ui:command', 'type-ahead', Date.now())
-    this.typeAheadUntil = Date.now() + TYPE_AHEAD_MS
+    // first of all, so not a key typed straight after Ctrl+T is lost while the field it is for is still on its way:
+    // from here every typing key goes to the window, in order, until it says the field has them (handleKey)
+    this.typeAhead = keepStart(Date.now())
+    this.send('ui:command', 'type-ahead')
     if (this.canvasMode) {
       // the preview's live page is a native view over the board: the new-card popover would open under it, unseen
       if (this.previewOpen) this.send('canvas:preview-key', 'close')
