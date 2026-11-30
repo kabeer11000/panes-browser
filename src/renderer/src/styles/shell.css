@@ -1,0 +1,1213 @@
+/* ---- design system ----
+   One calm canvas, white (or raised dark) cards on it, frosted islands for floating controls. Depth comes from soft,
+   wide, faint shadows and a 1px light rim, never hard borders; from blur, never dark dimming. Radii step from controls
+   (8) to tiles (10), the page card (12, matching the native view's corners), popovers (20). Motion is the shared spring
+   (shared/spring.ts, installed as --spring-<name> by motion.ts): things scale and fade from where they come from,
+   leave faster than they arrive, and the chosen state glides. Dark is the same system with raised greys. */
+:root {
+  /* radius */
+  --r-1: 4px;
+  --r-2: 6px;
+  --r-3: 8px;
+  --r-4: 10px;
+  --r-5: 12px;
+  --r-6: 20px;
+  --r-pill: 999px;
+  --r-card: 8px;
+  --r-tile: 10px;
+  --r-page: 12px; /* = VIEW_RADIUS in main/tabs.ts: the page view's own corners */
+  --r-menu: 14px;
+  --r-pop: 20px;
+  /* between what opens a popover or menu and the popover, from its visible edge */
+  --pop-gap: 8px;
+  /* type: one clean sans, tight steps, tabular numbers wherever digits line up */
+  --fs-xs: 11px;
+  --fs-s: 12px;
+  --fs-m: 13px;
+  --fs-l: 14px;
+  --fs-xl: 16px;
+  --fs-2xl: 20px;
+  --fs-3xl: 28px;
+  --fw-medium: 500;
+  --fw-semi: 600;
+  --track-tight: -0.011em;
+  /* spacing, a 4px base */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  /* elevation (dark): 1 a raised control or the chosen tab, 2 a menu or popover, 3 a dialog or palette */
+  --rim: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --rim-strong: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --hairline: rgb(255 255 255 / 0.07);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.32), 0 1px 1px rgb(0 0 0 / 0.16);
+  --shadow-2: 0 2px 8px rgb(0 0 0 / 0.24), 0 14px 36px -8px rgb(0 0 0 / 0.5);
+  --shadow-3: 0 4px 14px rgb(0 0 0 / 0.26), 0 30px 80px -16px rgb(0 0 0 / 0.66);
+  --shadow-page: 0 0 0 1px rgb(255 255 255 / 0.05), 0 8px 28px -10px rgb(0 0 0 / 0.55);
+  /* Everything that floats (every menu, popover, list, toast, dialog and card over a page, in every window): one
+     hairline edge and one small soft shadow, flat as macOS's. It reaches 11px
+     below, 8px aside and 5px above: every floating view's padding (find, tab card, Ask, popover...) must cover that. Not var(--border): a custom property resolves where it
+     is declared, so a scope that changes --border would not reach this. */
+  --float-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.2), 0 3px 10px -2px rgb(0 0 0 / 0.32);
+  /* frosted islands: see-through with a blur, opaque enough to read without one (efficient mode drops the blur) */
+  --blur: blur(28px) saturate(1.7);
+  /* Frosted glass (Settings > Appearance), for every bar, menu and popover in every window: a surface is
+     color-mix(<its colour> var(--glass-alpha), transparent) with backdrop-filter: var(--glass-blur). Off: solid. */
+  --glass-alpha: 100%;
+  --glass-blur: none;
+  /* motion: the spring tokens, with plain fallbacks for a page that has not installed them */
+  --ease: var(--spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+  --ease-snappy: var(--spring-snappy, cubic-bezier(0.3, 1.3, 0.5, 1));
+  --ease-exit: var(--spring-exit, cubic-bezier(0.3, 0, 0.2, 1));
+  --dur-fast: 0.12s;
+  --dur: var(--spring-snappy-dur, 0.22s);
+  --dur-slow: var(--spring-smooth-dur, 0.34s);
+  --dur-exit: var(--spring-exit-dur, 0.2s);
+  --press: 0.94; /* how far a pressed button squishes */
+  /* tooltips (tooltip.ts): a small dark chip in both schemes, the way Park's are */
+  --tip-bg: rgb(52 52 58 / 0.96);
+  --tip-fg: #f5f5f7;
+  /* focus ring: keyboard only, thin, the accent at 80% */
+  --ring: 1.5px solid color-mix(in srgb, var(--accent) 80%, transparent);
+  --ring-offset: 2px;
+}
+[data-scheme='light'] {
+  --tip-bg: rgb(28 28 32 / 0.94);
+  --tip-fg: #ffffff;
+  --rim: inset 0 0 0 1px rgb(255 255 255 / 0.75);
+  --rim-strong: inset 0 0 0 1px rgb(255 255 255 / 0.9);
+  --hairline: rgb(15 20 30 / 0.07);
+  --shadow-1: 0 1px 2px rgb(16 22 34 / 0.07), 0 0 0 1px rgb(16 22 34 / 0.045);
+  --shadow-2:
+    0 2px 6px rgb(16 22 34 / 0.06), 0 14px 36px -8px rgb(16 22 34 / 0.18),
+    0 0 0 1px rgb(16 22 34 / 0.05);
+  --shadow-3:
+    0 4px 12px rgb(16 22 34 / 0.07), 0 30px 80px -16px rgb(16 22 34 / 0.28),
+    0 0 0 1px rgb(16 22 34 / 0.05);
+  --shadow-page:
+    0 0 0 1px rgb(16 22 34 / 0.06), 0 1px 3px rgb(16 22 34 / 0.05),
+    0 10px 30px -12px rgb(16 22 34 / 0.16);
+  --float-shadow:
+    0 0 0 1px rgb(16 22 34 / 0.1), 0 1px 2px rgb(16 22 34 / 0.05),
+    0 3px 10px -2px rgb(16 22 34 / 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01s;
+    --dur: 0.01s;
+    --dur-slow: 0.01s;
+    --dur-exit: 0.01s;
+    --press: 1;
+  }
+}
+:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+/* ---- tokens ---- */
+:root {
+  /* the calm canvas everything sits on, and what sits on it */
+  --bg: #151518;
+  --surface: rgb(255 255 255 / 0.055);
+  --surface-hover: rgb(255 255 255 / 0.085);
+  --surface-active: rgb(255 255 255 / 0.12);
+  --border: rgb(255 255 255 / 0.09);
+  --fg: #f2f2f4;
+  --fg-dim: rgb(242 242 244 / 0.64);
+  --fg-faint: rgb(242 242 244 / 0.4);
+  --accent: #8b8bff;
+  --accent-fg: #fff;
+  /* a raised card on the canvas (the chosen tab, a field in focus), and a field at rest */
+  --card: color-mix(in srgb, var(--space) calc(var(--tint) * 0.12), #27272c);
+  --field: rgb(255 255 255 / 0.06);
+  --field-hover: rgb(255 255 255 / 0.09);
+  /* a frosted island: menus, popovers, the palette, the floating bars */
+  --glass: color-mix(in srgb, var(--space) calc(var(--tint) * 0.18), rgb(34 34 39 / 0.8));
+  /* the page area leans toward the space's colour; keep the 0.28 in step with STAGE_SHARE in shared/color.ts */
+  --stage-bg: color-mix(in srgb, var(--space, #121216) calc(var(--tint, 0%) * 0.28), #121216);
+  /* surfaces lean toward the space's colour like the sidebar does, so a popover is not a different grey */
+  --overlay: color-mix(in srgb, var(--space) calc(var(--tint) * 0.22), rgb(12 12 16 / 0.97));
+  --overlay-solid: color-mix(in srgb, var(--space) calc(var(--tint) * 0.22), rgb(10 10 14));
+  --card-bg: color-mix(in srgb, var(--space) calc(var(--tint) * 0.24), #16161c);
+  --thumb-bg: #0d0d11;
+  --popover-bg: color-mix(in srgb, var(--space) calc(var(--tint) * 0.26), rgb(24 24 30));
+  --ghost-bg: rgb(40 40 52 / 0.92);
+  --radius-s: var(--r-3);
+  --radius-m: var(--r-4);
+  --radius-l: var(--r-5);
+  --font: Inter, 'Inter Variable', 'Segoe UI Variable Text', 'SF Pro Text', system-ui, sans-serif;
+  --s: 1; /* ui scale */
+  --d: 1; /* density */
+  --addr: 1; /* address bar size */
+  --space: #6e7bff;
+  --space2: #6e7bff;
+  --tint: 30%;
+  --grain: 0.4;
+  --edge: 8px;
+  --sidebar-full: 252px;
+  --sidebar-w: var(--sidebar-full);
+  --top-h: calc(40px * var(--d));
+  --strip-h: calc((6px + 26px * var(--addr)) * var(--d));
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font: 13px/1.3 var(--font);
+  color: var(--fg);
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+/* with a popover or overlay open, the title area must take clicks so it can dismiss it */
+.overlay-open .drag,
+.popover-open .drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ---- layout ---- */
+.app {
+  display: flex;
+  height: 100%;
+}
+.sidebar {
+  flex: none;
+  width: var(--sidebar-w);
+  overflow: hidden;
+  transition: width var(--dur-slow) var(--ease);
+}
+.sidebar-inner {
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur-slow) var(--ease);
+  zoom: var(--s);
+  width: calc(var(--sidebar-full) / var(--s));
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 calc(10px * var(--d)) calc(10px * var(--d));
+}
+.sidebar-top {
+  height: var(--top-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+}
+.spacer {
+  flex: 1;
+}
+.sidebar-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 2px 0 8px;
+}
+/* back, forward and reload as one small capsule, so they read as a set */
+.nav-capsule {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--r-4);
+  background: var(--surface);
+}
+.nav-capsule .icon-btn {
+  width: calc(28px * var(--d));
+  height: calc(26px * var(--d));
+  border-radius: var(--r-3);
+}
+[data-platform='darwin'] .sidebar-top {
+  padding-left: 74px; /* native traffic lights */
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Slim strip only appears when the sidebar is collapsed. */
+.strip {
+  zoom: var(--s);
+  height: var(--strip-h);
+  flex: none;
+  /* equal flexible sides keep the address bar in the exact middle, whatever the sides hold; a side is never narrower
+     than its buttons (or they would draw over the address bar), so in a narrow window the middle gives way instead */
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(160px, 3fr) minmax(max-content, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  padding: calc(6px * var(--d)) 10px 0; /* the same on both sides, or the middle drifts */
+  overflow: hidden;
+  /* shares the sidebar's timing so the whole layout opens and closes as one motion */
+  transition:
+    height var(--dur-slow) var(--ease),
+    padding var(--dur-slow) var(--ease),
+    opacity 0.24s var(--ease) 0.08s;
+}
+.strip.hidden {
+  height: 0;
+  padding-top: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    height var(--dur-slow) var(--ease),
+    padding var(--dur-slow) var(--ease),
+    opacity var(--dur-fast);
+}
+.strip .icon-btn {
+  width: calc(26px * var(--d));
+  height: calc(26px * var(--d));
+}
+.strip .address {
+  height: calc(26px * var(--d) * var(--addr));
+  border-radius: var(--r-3); /* a rounded rectangle; 10px on a bar this short reads as a pill */
+  min-width: 0;
+  margin: 0;
+  /* the middle column is as wide as the window allows; the bar stops at 560px, centred in it */
+  width: 100%;
+  max-width: 560px;
+  justify-self: center;
+}
+.strip-side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.strip-side.end {
+  justify-content: flex-end;
+}
+[data-platform='darwin'] .strip {
+  padding-inline: 80px; /* room for the traffic lights, mirrored so the address bar stays centred */
+}
+.stage-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: var(--edge) var(--edge) var(--edge) 0;
+  transition: padding var(--dur-slow) var(--ease);
+}
+.stage-wrap.with-strip {
+  padding: max(var(--edge), 6px) var(--edge) var(--edge) var(--edge);
+}
+.stage {
+  position: relative;
+  height: 100%;
+}
+
+/* ---- buttons ---- */
+.icon-btn {
+  width: calc(30px * var(--d));
+  height: calc(30px * var(--d));
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-s);
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.icon-btn:active:not(:disabled) {
+  background: var(--surface-active);
+}
+.icon-btn.pin,
+.icon-btn.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.icon-btn:disabled {
+  opacity: 0.32;
+}
+
+/* ---- address bar ---- */
+.address {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: calc(32px * var(--d));
+  margin: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: var(--r-4);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px transparent;
+  overflow: hidden;
+  transition:
+    background var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.address:hover {
+  background: var(--surface-hover);
+}
+.address.editing {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.address input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-m);
+  text-align: center;
+  user-select: text;
+}
+.address.editing input {
+  text-align: left;
+}
+.address input::placeholder {
+  color: var(--fg-dim);
+}
+.load-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 35%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: load 1.1s var(--ease) infinite;
+}
+@keyframes load {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ---- sidebar ---- */
+.tab-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: none;
+}
+.tab-row {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: calc(38px * var(--d));
+  padding: 0 8px 0 10px;
+  border-radius: var(--r-4);
+  color: var(--fg-dim);
+  overflow: hidden;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast),
+    translate var(--dur) var(--ease);
+}
+.tab-row:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+.tab-row.active {
+  background: var(--surface-active);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.tab-row.new {
+  height: 36px;
+  margin-top: 2px;
+}
+.tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+/* the title text inside .tab-title / .htab-title: a block of its own so two titles can cross-fade */
+.tab-title,
+.htab-title {
+  position: relative;
+}
+.tt {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-row.grouped {
+  margin-left: 8px;
+  border-left: 3px solid var(--gc);
+  border-radius: var(--r-1) var(--r-4) var(--r-4) var(--r-1);
+  padding-left: 7px;
+}
+.group-head {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--r-3);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  overflow: hidden;
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.group-head:hover,
+.group-head:focus-visible {
+  background: var(--surface);
+  color: var(--fg);
+}
+.group-chev {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  transition: transform var(--dur) var(--ease);
+}
+.group-head.collapsed .group-chev {
+  transform: rotate(-90deg);
+}
+.group-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gc);
+}
+.group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r-2);
+  background: var(--surface-active);
+  color: var(--fg);
+  font: inherit;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.group-count {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.tab-row.unloaded .favicon,
+.tab-row.unloaded .tab-title {
+  opacity: 0.55;
+}
+.tab-close {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  opacity: 0;
+  color: var(--fg-dim);
+  transition:
+    opacity var(--dur-fast),
+    background var(--dur-fast);
+}
+.tab-row:hover .tab-close,
+.tab-close.visible {
+  opacity: 1;
+}
+.tab-close:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+.favicon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-1);
+  object-fit: contain;
+}
+.spinner {
+  border: 2px solid var(--surface-active);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- new tab ---- */
+
+/* ---- task view ---- */
+.taskview {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 28px;
+  background: var(--overlay);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+}
+.card-head .tab-title {
+  color: var(--fg);
+}
+.card-thumb {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+  background: var(--thumb-bg);
+  color: var(--fg-dim);
+}
+.card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+}
+
+/* ---- tab stack (ctrl + wheel) ---- */
+
+/* ---- timeline rail (left side of the tab stack) ---- */
+
+.sidebar-inner > .address {
+  flex: none;
+  margin: 0 0 calc(8px * var(--d));
+  height: calc(36px * var(--d));
+}
+
+/* ---- window controls ---- */
+.winctl {
+  display: flex;
+  gap: 7px;
+  padding: 0 6px 0 4px;
+}
+.wc {
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  color: transparent;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.wc svg {
+  width: 8px;
+  height: 8px;
+}
+[data-scheme='light'] .wc {
+  background: rgba(0, 0, 0, 0.2);
+}
+.winctl:hover .wc {
+  color: rgba(0, 0, 0, 0.62);
+}
+.winctl:hover .close {
+  background: #ff5f57;
+}
+.winctl:hover .min {
+  background: #febc2e;
+}
+.winctl:hover .max {
+  background: #28c840;
+}
+
+/* ---- panes / split view ---- */
+.panes {
+  display: flex;
+  height: 100%;
+}
+.pane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--stage-bg);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow var(--dur);
+}
+.pane.focused .pane-body {
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 0 28px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.pane-head {
+  zoom: var(--s);
+  flex: none;
+  height: calc(28px * var(--d));
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-3);
+  background: var(--surface);
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.pane.focused .pane-head {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+.pane-btn {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  color: var(--fg-dim);
+}
+.pane-btn:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+/* the page live under a popover that leaves it in view (TabStream), over its picture once its first frame is in */
+.pane-stream {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  opacity: 0;
+}
+.pane-stream.on {
+  opacity: 1;
+}
+.pane-frozen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* fill, not cover: with cover the picture is only scaled when the pane outgrows it and is clipped when
+     the pane shrinks (resizing a split, dragging the chat panel). Fill scales it both ways. */
+  object-fit: fill;
+  pointer-events: none;
+}
+/* shown under a page that has not painted yet and has no snapshot: a shimmering skeleton block with the site name, then the page replaces it */
+.pane-wait {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(100deg, transparent 30%, var(--surface-hover) 50%, transparent 70%) 0
+    0 / 250% 100% no-repeat var(--stage-bg);
+  color: var(--fg-dim);
+  font-size: var(--fs-m);
+  pointer-events: none;
+}
+.pane-wait.loading {
+  animation: pane-shimmer 1.4s ease-in-out infinite;
+}
+.pane-wait .favicon {
+  width: 36px;
+  height: 36px;
+  opacity: 0.6;
+}
+@keyframes pane-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-wait {
+    animation: none;
+  }
+}
+/* ---- split markers in the sidebar ---- */
+.tab-action {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  opacity: 0;
+  color: var(--fg-dim);
+  transition:
+    opacity var(--dur-fast),
+    background var(--dur-fast);
+}
+.tab-row:hover .tab-action,
+.tab-action.split-on,
+.tab-audio {
+  opacity: 1;
+}
+.tab-audio.muted {
+  color: var(--fg-dim);
+}
+.tab-action.split-on {
+  color: var(--accent);
+}
+.tab-action:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+/* ---- tab drag and drop ---- */
+.tab-row.dragging {
+  opacity: 0.35;
+}
+.tab-row.drop-before::after,
+.tab-row.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+.tab-row.drop-before::after {
+  top: 0;
+}
+.tab-row.drop-after::after {
+  bottom: 0;
+}
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-4);
+  background: var(--ghost-bg);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 12px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+
+/* ---- address star, find bar, sidebar footer ---- */
+.addr-star {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  color: var(--fg-dim);
+}
+.addr-star:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+.addr-star.on {
+  color: #ffd166;
+}
+.addr-star.on-audio {
+  color: var(--accent);
+}
+.findbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+  margin-top: 8px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--r-4);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.findbar input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--fg);
+  font: inherit;
+  user-select: text;
+}
+.find-count {
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.sidebar-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---- tiling layout ---- */
+@keyframes cell-in {
+  from {
+    flex-grow: 0.0001;
+    opacity: 0;
+  }
+}
+.pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  transition:
+    opacity var(--dur),
+    filter var(--dur);
+}
+.pane.dragging {
+  filter: saturate(0.5) brightness(0.65);
+}
+.pane-head {
+  cursor: grab;
+}
+.pane-head:active {
+  cursor: grabbing;
+}
+.pane-head svg:first-child {
+  flex: none;
+  opacity: 0.45;
+}
+
+.drop-indicator {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-m);
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--fg);
+  font-size: var(--fs-l);
+  font-weight: 550;
+  opacity: 0;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  transition:
+    transform var(--dur) var(--ease),
+    width var(--dur) var(--ease),
+    height var(--dur) var(--ease),
+    opacity var(--dur-fast);
+}
+.drop-indicator.active {
+  opacity: 1;
+}
+.ghost-count {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-3);
+  background: var(--accent);
+  color: #0b0b10;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+
+/* ---- absolutely positioned panes (stable elements that glide between frames) ---- */
+.panes {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.pane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition:
+    transform var(--dur-slow) var(--ease),
+    width var(--dur-slow) var(--ease),
+    height var(--dur-slow) var(--ease),
+    filter var(--dur);
+}
+.panes.resizing .pane {
+  transition: none;
+}
+.divider {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  transition:
+    transform var(--dur-slow) var(--ease),
+    width var(--dur-slow) var(--ease),
+    height var(--dur-slow) var(--ease);
+}
+.panes.resizing .divider {
+  transition: none;
+}
+.divider.row {
+  cursor: col-resize;
+}
+.divider.col {
+  cursor: row-resize;
+}
+.divider span {
+  border-radius: var(--r-1);
+  background: var(--surface-active);
+  opacity: 0;
+  /* the grip grows by scale, not by size: nothing is laid out as it does */
+  transition:
+    scale var(--dur) var(--ease-snappy),
+    opacity var(--dur-fast),
+    background-color var(--dur-fast);
+}
+.divider.row span {
+  width: 4px;
+  height: 64px;
+  scale: 1 0.56;
+}
+.divider.col span {
+  width: 64px;
+  height: 4px;
+  scale: 0.56 1;
+}
+.divider.row:hover span,
+.panes.resizing .divider.row span {
+  opacity: 1;
+  scale: 1;
+  background: var(--accent);
+}
+.divider.col:hover span,
+.panes.resizing .divider.col span {
+  opacity: 1;
+  scale: 1;
+  background: var(--accent);
+}
+
+/* ---- split view: the pane rim reads as a label/handle, the address bar as the control ---- */
+.pane-head {
+  background: none;
+  border-radius: 0;
+  height: calc(24px * var(--d));
+  margin-bottom: 5px;
+  padding: 0 2px;
+  font-size: var(--fs-s);
+  position: relative;
+}
+.pane.focused .pane-head {
+  background: none;
+  color: var(--fg);
+}
+.pane-head .pane-btn {
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.pane-head:hover .pane-btn {
+  opacity: 1;
+}
+
+.address.pane-focus {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.address.pane-focus.editing {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.addr-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: addr-pulse 0.7s var(--ease);
+}
+@keyframes addr-pulse {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent),
+      inset 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 10px transparent,
+      inset 0 0 0 2px transparent;
+  }
+}
+
+/* ---- drag polish: the dragged pane lifts, the drop label becomes a chip over the live preview ---- */
+.pane.dragging {
+  filter: none;
+  z-index: 4;
+}
+.pane.dragging .pane-body {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 36px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.pane.dragging .pane-head {
+  color: var(--fg);
+}
+.pane-hit {
+  position: absolute;
+  pointer-events: none;
+}
+.drop-indicator {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.drop-indicator span {
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #0b0b10;
+  font-size: var(--fs-s);
+  font-weight: 650;
+  box-shadow: var(--shadow-2);
+}
+
+/* focus marker in the rim: a dot, not a line, so it never clashes with the rounded body ring */
+.pane-head::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--dur),
+    transform var(--dur-slow) var(--ease);
+}
+.pane.focused .pane-head::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ---- stack cards: one consistent size, split groups drawn as a mini tiled layout ---- */
+/* a split card: its tiles sit inside a small margin, so the card edge and the tiles never touch */
+.mini-layout {
+  position: absolute;
+  inset: 7px;
+}
+.mini-pane {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--r-2);
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.mini-pane img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.mini-pane.empty {
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+  font-size: var(--fs-xs);
+}
+.card-favicons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+.card-split {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+.card-split svg {
+  width: 13px;
+  height: 13px;
+}
+.card-current {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}

@@ -1,0 +1,1069 @@
+/* ---- command menu (/ or Ctrl+K) ---- */
+.cv-cmd {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  z-index: 20;
+  width: min(520px, calc(100% - 48px));
+  translate: -50% 0;
+  padding: var(--sp-2);
+  border-radius: var(--r-5);
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: var(--glass-blur);
+  animation: cv-fade var(--dur-fast) ease-out both;
+}
+.cv-cmd input {
+  width: 100%;
+  height: 38px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-3);
+  font: inherit;
+  font-size: var(--fs-l);
+  color: var(--fg);
+  background: var(--surface);
+}
+.cv-cmd input:focus-visible {
+  outline: none;
+}
+.cv-cmd-list {
+  max-height: min(360px, 50vh);
+  margin-top: var(--sp-1);
+  overflow-y: auto;
+}
+.cv-cmd-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 7px var(--sp-3);
+  border-radius: var(--r-3);
+  font-size: var(--fs-m);
+  text-align: left;
+  color: var(--fg);
+}
+.cv-cmd-row.on {
+  background: var(--surface-hover);
+}
+.cv-cmd-row span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cv-cmd-row kbd {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--fg-dim);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cv-cmd-empty {
+  margin: 0;
+  padding: var(--sp-3);
+  font-size: var(--fs-m);
+  color: var(--fg-dim);
+}
+
+/* ---- undo history ---- */
+.cv-hist-head {
+  margin: 0;
+  padding: 6px 10px 4px;
+  font-size: var(--fs-xs);
+  color: var(--fg-dim);
+}
+
+/* ---- the board's top-left corner: the spaces (SpaceSwitcher, as in the sidebar) and the undo history ---- */
+.cv-chip-host {
+  position: relative;
+}
+/* the row on a quiet plate of its own, so it reads on any board colour; the name sits after the avatars */
+/* the space's name as the board's title (BoardSpaces.tsx, #8): no box; a faint ground only under the pointer or
+   while its list is open */
+.cv-spaces {
+  display: flex;
+  align-items: center;
+}
+.cv-space-title-wrap {
+  position: relative;
+}
+.cv-space-title {
+  /* a capsule like Share beside it: the same height, plate and type, so the top bar reads as one row */
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 9px 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.cv-space-title:hover,
+.cv-space-title.on {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.cv-space-title:focus-visible {
+  outline: var(--ring);
+  outline-offset: 2px;
+}
+.cv-space-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-space-chev {
+  margin-left: -1px;
+  color: var(--fg-dim);
+  transition: rotate 0.18s var(--ease);
+}
+.cv-space-title.on .cv-space-chev {
+  rotate: 180deg;
+}
+.cv-space-elsewhere {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff3b30;
+}
+/* not `>`: the menu sits in Presence's wrapper (display: contents), so it is no longer the wrap's child */
+.cv-space-title-wrap .cv-space-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--pop-gap));
+  z-index: 30;
+  width: 256px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  transform-origin: top left;
+  animation: pop-open 0.16s var(--ease) both;
+}
+.cv-space-menu .cv-space-item {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+}
+.cv-space-menu .cv-space-item:focus-visible {
+  outline: 0; /* the pill shows it */
+}
+/* the highlight: one pill gliding between rows (BoardSpaces, useGlider), as in the right-click menus */
+.cv-space-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.08s ease-out;
+}
+/* the drag handle: shows on the row under the pointer, and says the row can be picked up */
+.cv-space-grip {
+  flex: none;
+  width: 12px;
+  margin-right: -4px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity var(--dur-fast);
+}
+.cv-space-item:hover .cv-space-grip,
+.cv-space-item.dragging .cv-space-grip {
+  opacity: 0.7;
+}
+.cv-space-menu.reordering .cv-space-item:not(.dragging) .cv-space-grip {
+  opacity: 0;
+}
+.cv-space-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.cv-space-item-meta {
+  color: var(--fg-dim);
+  font-size: 11.5px;
+}
+.cv-space-item-attn {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+.cv-space-item kbd {
+  color: var(--fg-dim);
+  font-family: inherit;
+  font-size: 11px;
+  opacity: 0.8;
+}
+.cv-space-check {
+  color: var(--accent);
+}
+.cv-space-menu .cv-space-item.plain {
+  padding-left: 18px; /* in line with the spaces' avatars, past their grip */
+  color: var(--fg-dim);
+  font-weight: 500;
+}
+.cv-space-menu .cv-space-item.plain:hover {
+  color: var(--fg);
+}
+.cv-space-plus {
+  width: 20px;
+  display: grid;
+  place-items: center;
+}
+.cv-space-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
+}
+.cv-hist-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-hist-btn:hover,
+.cv-hist-btn.on {
+  color: var(--fg);
+  background: var(--surface);
+}
+.cv-hist-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cv-space-menu {
+  top: calc(100% + var(--pop-gap));
+  bottom: auto;
+  min-width: 220px;
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+}
+.cv-space-menu button {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+}
+.cv-space-menu button.step {
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.cv-space-menu small {
+  flex: none;
+  color: var(--fg-dim);
+  font-size: var(--fs-xs);
+}
+.cv-dock-input .cv-mention {
+  left: 0;
+  right: 0;
+  max-width: none;
+  bottom: calc(100% + var(--pop-gap));
+}
+
+/* ---- exporting: only the board is in the picture ---- */
+.cv.exporting
+  :is(
+    .cv-bar,
+    .cv-top,
+    .cv-dock,
+    .cv-dock-handle,
+    .cv-toast,
+    .cv-aioff,
+    .cv-confirm,
+    .cv-fbar,
+    .cv-kbar,
+    .cv-cmd,
+    .cv-empty
+  ) {
+  display: none !important;
+}
+
+/* ---- text in shapes and text labels: one element shows and edits it, so nothing moves when typing starts ---- */
+.cv-marks foreignObject.cv-label {
+  overflow: visible;
+}
+.cv-marks foreignObject.cv-label.editing {
+  pointer-events: all;
+}
+.cv-mt {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font);
+  line-height: 1.3;
+  user-select: none;
+}
+.cv-mt-in {
+  min-width: 1px;
+  max-width: 100%;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  caret-color: var(--accent);
+}
+.cv-mt-in[contenteditable] {
+  user-select: text;
+  cursor: text;
+}
+.cv-mt-in[contenteditable]:focus-visible {
+  outline: none;
+}
+/* a text label: left aligned, from its top; as wide as its longest line until resized, then it wraps */
+.cv-mt.plain {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.cv-mt.plain .cv-mt-in {
+  text-align: left;
+}
+.cv-mt.auto .cv-mt-in {
+  /* past this a line wraps: a pasted page of links made a label thousands of pixels wide (and the board stopped
+     painting part of the window). In em, so a heading's cap grows with it; a fixed width, not the box's, so the
+     measure below stays free of the old width. */
+  max-width: 48em;
+  white-space: pre-wrap;
+  /* measured for the label's width (Marks.tsx fit): shrunk to the old width, it grew 2px per render and a pasted
+     line ran past React's update limit (blank board) */
+  flex-shrink: 0;
+}
+
+/* back, forward and reload for the live page, left of the title */
+.cv-nav {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.cv-nav button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-nav button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cv-nav button:disabled {
+  opacity: 0.35;
+}
+.cv-nav button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A playing tab live on its card (LiveTab.tsx): the video, whole and centered on a dark ground, over the face.
+   It fades in on its first frame, so the picture underneath shows until then; clicks go through to the card. */
+.cv-live {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.cv-live.on {
+  opacity: 1;
+}
+.cv-live-clip {
+  position: relative;
+  overflow: hidden;
+}
+.cv-live video,
+.cv-live canvas {
+  position: absolute;
+  max-width: none;
+}
+/* someone's live tab on its card (LiveCardVideo): the whole card, the page's top first */
+.cv-live > video.cv-live-whole {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-live {
+    transition: none;
+  }
+}
+
+/* ---- card resize handles: invisible edge rails + subtle corner squares on hover/selection ---- */
+.cv.resizing .cv-card {
+  transition: none;
+}
+.cv-badges,
+.cv-acts,
+.cv-chip-place {
+  z-index: 3;
+}
+.cv-crz {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity var(--dur-fast);
+}
+/* (a card has them only while it is under the pointer or selected: Cards.tsx) */
+.cv-card:hover .cv-crz,
+.cv-card.sel .cv-crz {
+  pointer-events: auto;
+}
+.cv.lod .cv-crz,
+.cv.dragging .cv-crz,
+.cv.grabbing .cv-crz {
+  display: none;
+}
+/* they fade in as they appear, as before */
+@starting-style {
+  .cv-card.sel .cv-crz,
+  .cv-card:hover .cv-crz.se {
+    opacity: 0;
+  }
+}
+.cv-card.sel .cv-crz.nw,
+.cv-card.sel .cv-crz.ne,
+.cv-card.sel .cv-crz.sw,
+.cv-card.sel .cv-crz.se,
+.cv-card:hover .cv-crz.se {
+  opacity: 1;
+}
+/* the hover corner, like the buttons, after a beat (a selected card's are there at once) */
+.cv-card:not(.sel):hover .cv-crz.se {
+  transition-delay: 0.15s;
+}
+.cv-crz.n {
+  left: 10px;
+  right: 10px;
+  top: -4px;
+  height: 8px;
+  cursor: ns-resize;
+}
+.cv-crz.s {
+  left: 10px;
+  right: 10px;
+  bottom: -4px;
+  height: 8px;
+  cursor: ns-resize;
+}
+.cv-crz.w {
+  top: 10px;
+  bottom: 10px;
+  left: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.cv-crz.e {
+  top: 10px;
+  bottom: 10px;
+  right: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.cv-crz.nw,
+.cv-crz.ne,
+.cv-crz.sw,
+.cv-crz.se {
+  width: 9px;
+  height: 9px;
+  margin: -4.5px;
+  border-radius: 2.5px;
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+  scale: var(--hs, 1);
+}
+.cv-crz.nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.cv-crz.ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.cv-crz.sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.cv-crz.se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+
+/* ---- the instant find (Ctrl+F): a box at the top; matching cards stay, the rest step back ---- */
+.cv-quick {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(460px, calc(100% - 40px));
+  padding: 6px 12px;
+  border-radius: var(--r-5);
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  color: var(--fg-dim);
+  animation: cv-fade var(--dur-fast) ease-out both;
+}
+.cv-quick input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 4px 0;
+}
+.cv-quick input::placeholder {
+  color: var(--fg-dim);
+}
+.cv-quick-n {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cv.quick [data-cid] {
+  transition: opacity var(--dur-fast);
+}
+.cv.quick [data-cid]:not(.hit) {
+  opacity: 0.22;
+}
+
+/* a card whose tab is not loaded (restored, or let go to save memory): its picture is from before, so it rests a
+   little faded; opening or playing it brings the page back */
+.cv-card.asleep > :first-child {
+  filter: saturate(0.55);
+  opacity: 0.78;
+  transition:
+    filter var(--dur-fast),
+    opacity var(--dur-fast);
+}
+.cv-card.asleep:hover > :first-child {
+  filter: none;
+  opacity: 1;
+}
+
+/* the card's badges (new messages, a call, sound and video) stay readable as the board zooms out, like the handles
+   (--hs, set with the zoom): the row grows as one, so they never run into each other */
+.cv-badges {
+  scale: var(--hs, 1);
+  transform-origin: top left;
+}
+
+/* ---- widgets (Widgets.tsx): a stopwatch, timer or reminder, a note underneath with a face of its own ----
+   Solid tonal fills, each kind its own hue (like notes, colours of their own, so a grey accent still gives three),
+   no edge. The stopwatch is round; the timer (which drains as it runs) and the reminder are plain rounded cards.
+   A widget that goes off turns warm and breathes. */
+.cv-note.cv-widget {
+  --h: 265;
+  --box: oklch(0.885 0.065 var(--h));
+  --box-hi: oklch(0.835 0.09 var(--h));
+  --btn: oklch(0.8 0.11 var(--h));
+  --btn-hi: oklch(0.76 0.13 var(--h));
+  --spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 16px;
+  overflow: hidden;
+  background: var(--box);
+  color: var(--fg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.1);
+  font-size: 12.5px;
+  transition:
+    border-radius 0.5s var(--spring),
+    background-color 0.3s var(--ease),
+    outline-color var(--dur-fast);
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+}
+[data-scheme='dark'] .cv-note.cv-widget {
+  --box: oklch(0.33 0.05 var(--h));
+  --box-hi: oklch(0.39 0.07 var(--h));
+  --btn: oklch(0.47 0.1 var(--h));
+  --btn-hi: oklch(0.52 0.11 var(--h));
+}
+/* the stopwatch blue, the timer teal, the reminder amber; red once one has gone off */
+.cv-widget.k-stopwatch {
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 2px;
+  padding: 18px 20px;
+}
+.cv-widget.k-timer {
+  --h: 175;
+  border-radius: 20px;
+}
+.cv-widget.k-reminder {
+  --h: 70;
+  border-radius: 20px;
+}
+.cv-note.cv-widget.sel {
+  outline-color: var(--accent);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+}
+/* gone off: a warm tone, a new shape, and a slow breath */
+.cv-note.cv-widget.due {
+  --h: 25;
+  animation: cv-w-breathe 1.6s ease-in-out infinite;
+}
+@keyframes cv-w-breathe {
+  50% {
+    background-color: var(--box-hi);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-note.cv-widget,
+  .cv-w-btn,
+  .cv-w-fill {
+    transition: none;
+  }
+  .cv-note.cv-widget.due {
+    animation: none;
+  }
+}
+.cv-widget > * {
+  position: relative; /* above the timer's fill */
+}
+.cv-widget input,
+.cv-widget button {
+  font: inherit;
+  color: inherit;
+}
+.cv-w-label {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  padding: 2px 0;
+  background: transparent;
+  font-weight: 600 !important;
+  user-select: text;
+}
+.k-stopwatch .cv-w-label {
+  text-align: center;
+  width: 80%;
+}
+.cv-w-label::placeholder {
+  color: color-mix(in srgb, var(--fg) 55%, transparent);
+  font-weight: 600;
+}
+.cv-w-face {
+  font-size: 36px !important;
+  font-weight: 500 !important;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+  white-space: nowrap;
+}
+.k-stopwatch .cv-w-face {
+  font-size: 32px !important;
+}
+.k-timer .cv-w-face[title] {
+  cursor: text;
+}
+.cv-w-edit {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  padding: 0 6px;
+  margin-left: -6px;
+  border-radius: 14px;
+  background: var(--box-hi);
+  user-select: text;
+}
+/* the timer drains: a deeper tone of its fill, shrinking to the left as the time runs out */
+.cv-w-fill {
+  position: absolute !important;
+  inset: 0;
+  background: var(--box-hi);
+  transform-origin: left center;
+  transition: transform 0.3s linear;
+  pointer-events: none;
+}
+.cv-w-laps {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 4px;
+  min-height: 22px;
+  align-items: center;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.k-stopwatch .cv-w-laps {
+  justify-content: center;
+  min-height: 18px;
+}
+.cv-w-laps b {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-w-chip {
+  border: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  cursor: pointer;
+  font-size: 11.5px !important;
+  transition:
+    border-radius 0.3s var(--spring),
+    background-color var(--dur-fast);
+}
+.cv-w-chip:hover {
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.cv-w-chip:active {
+  border-radius: 7px;
+}
+.cv-w-chip.on {
+  background: var(--box-hi);
+  font-weight: 600;
+}
+.cv-w-when {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 52px;
+  justify-content: center;
+}
+.cv-w-when > span {
+  font-size: 22px;
+  font-weight: 500;
+}
+.cv-w-when small {
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+}
+.cv-widget.due .cv-w-when small {
+  color: var(--fg);
+  font-weight: 600;
+}
+.cv-w-pick {
+  align-self: flex-start;
+  max-width: 100%;
+  border: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+.cv-w-pick.empty {
+  color: color-mix(in srgb, var(--fg) 60%, transparent) !important;
+}
+.cv-w-pick:hover,
+.cv-w-pick:focus-visible {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  outline: none;
+}
+/* the browser's date field, out of sight: only its picker is used, opened from the time above */
+.cv-w-native {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  color-scheme: light dark;
+}
+.cv-w-row {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.k-stopwatch .cv-w-row {
+  margin-top: 6px;
+}
+/* pills that square off a little under the finger */
+.cv-w-btn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 7px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  font-weight: 600 !important;
+  cursor: pointer;
+  transition:
+    border-radius 0.3s var(--spring),
+    transform 0.3s var(--spring),
+    background-color var(--dur-fast);
+}
+.cv-w-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.cv-w-btn:active:not(:disabled) {
+  border-radius: 10px;
+  transform: scale(0.96);
+}
+.cv-w-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cv-w-btn.main {
+  flex: 1.4;
+  background: var(--btn);
+}
+.cv-w-btn.main:hover:not(:disabled) {
+  background: var(--btn-hi);
+}
+.k-stopwatch .cv-w-btn {
+  flex: 0 0 auto;
+  min-width: 64px;
+}
+
+/* ---- zoomed-out labels: a section or a group of loose cards named in type that keeps its size on screen ---- */
+.cv-blabel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+}
+.cv-blabel-in {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  /* just above the middle of what it names, so it never covers its cards */
+  transform: translate(-50%, calc(-100% - 8px)) scale(calc(1 / var(--vk, 1)));
+  transform-origin: 50% calc(100% + 8px);
+  cursor: pointer;
+}
+.cv-blabel-in b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.cv-blabel-in span {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+}
+.cv-blabel:hover .cv-blabel-in {
+  box-shadow: 0 0 0 2px var(--space);
+}
+
+/* ---- resize handles, one look everywhere (sections, cards, notes): a white square in an accent ring as in Figma, a
+   grab area wider than the square, and a small grow under the pointer ---- */
+:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se) {
+  background: #fff;
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 1px 3px rgb(0 0 0 / 0.3);
+  transition:
+    opacity var(--dur-fast),
+    scale var(--dur-fast) var(--ease);
+}
+:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se)::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+:is(.cv-rz, .cv-crz.nw, .cv-crz.ne, .cv-crz.sw, .cv-crz.se, .cv-nrz.se):hover {
+  scale: calc(var(--hs, 1) * 1.3);
+}
+
+/* the preview's recent tabs: a segmented control, as on Apple's platforms. The open tab sits on a raised pill that
+   slides to the tab picked; the row keeps its order while the preview is open (Canvas.tsx strip) */
+.cv-recent {
+  --apple: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.cv-recent-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--rw, 0);
+  translate: var(--rx, 0) 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, #fff 16%, var(--popover-bg));
+  /* flat: a tinted fill and a hairline, no drop shadow */
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  transition:
+    translate 0.42s var(--apple),
+    width 0.42s var(--apple);
+  pointer-events: none;
+}
+[data-scheme='light'] .cv-recent-pill {
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.1);
+}
+.cv-recent.still .cv-recent-pill {
+  transition: none;
+}
+.cv-recent button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 156px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--fg-dim);
+  transition:
+    color 0.25s var(--apple),
+    scale 0.2s var(--apple);
+}
+.cv-recent button:hover {
+  color: var(--fg);
+}
+.cv-recent button:active {
+  scale: 0.96;
+}
+.cv-recent button.on {
+  color: var(--fg);
+  cursor: default;
+}
+.cv-recent button > img,
+.cv-recent button > span:first-child {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3.5px;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+  opacity: 0.85;
+  transition: opacity 0.25s var(--apple);
+}
+.cv-recent button.on > img,
+.cv-recent button.on > span:first-child {
+  opacity: 1;
+}
+.cv-recent .fav-attn > img,
+.cv-recent .fav-attn > .site-globe {
+  width: 14px;
+  height: 14px;
+  border-radius: 3.5px;
+}
+.cv-recent .fav-attn > b.count {
+  top: -6px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  font-size: 9.5px;
+}
+.cv-recent button > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-recent-pill {
+    transition: none;
+  }
+}
+
+/* every section's name, in a layer over the cards (Cards.tsx FrameHead): placed at its section's top-left corner */
+.cv-fhead-at {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 0;
+  pointer-events: none;
+}

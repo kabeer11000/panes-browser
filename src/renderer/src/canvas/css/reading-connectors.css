@@ -1,0 +1,956 @@
+/* ---- a card opened to read ---- */
+.cv-expand {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+}
+.cv-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--overlay-solid) 64%, transparent);
+}
+.cv-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--overlay-solid);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 30px 80px rgb(0 0 0 / 0.42);
+  will-change: transform;
+}
+.cv-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-panel-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cv-panel-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.cv-panel-title span {
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+.cv-pill {
+  height: 30px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--fg);
+  background: var(--surface);
+  transition: background var(--dur-fast);
+}
+.cv-pill:hover {
+  background: var(--surface-hover);
+}
+.cv-pill.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.cv-pill.icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.cv-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cv-panel-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.cv-panel-body > * {
+  height: 100%;
+}
+
+.cv-reader {
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  padding: 30px max(24px, calc(50% - 340px)) 90px;
+  font:
+    16.5px/1.72 'Iowan Old Style',
+    'Palatino Linotype',
+    Georgia,
+    serif;
+  user-select: text;
+}
+.cv-reader.loading {
+  padding-top: 40px;
+}
+.cv-reader h4 {
+  margin: 1.7em 0 0.5em;
+  font:
+    700 19px/1.3 'Segoe UI Variable Text',
+    var(--font);
+  letter-spacing: -0.01em;
+}
+.cv-reader p {
+  margin: 0 0 1em;
+}
+.cv-reader p.li {
+  padding-left: 1.1em;
+  text-indent: -0.8em;
+  margin-bottom: 0.4em;
+}
+.cv-reader p.li::before {
+  content: '- ';
+  color: var(--fg-dim);
+}
+.cv-reader blockquote {
+  margin: 1.2em 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--fg-dim);
+}
+.cv-reader img {
+  display: block;
+  max-width: 100%;
+  margin: 1.4em auto;
+  border-radius: 10px;
+}
+.pad {
+  padding: 28px;
+}
+
+.cv-pdf-reader {
+  position: relative;
+  overflow: auto;
+  scroll-behavior: smooth;
+  padding: 20px 0 70px;
+  background: color-mix(in srgb, var(--fg) 6%, var(--overlay-solid));
+  outline: none;
+}
+.cv-pdf-stack {
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  transform-origin: 50% 0;
+}
+.cv-pg {
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.12),
+    0 6px 18px rgb(0 0 0 / 0.22);
+}
+.cv-pdf-count {
+  position: sticky;
+  left: 100%;
+  bottom: 14px;
+  float: right;
+  margin-right: 16px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgb(0 0 0 / 0.62);
+}
+.cv-pdf-loading {
+  padding: 40px;
+}
+.cv-pdf-loading .cv-shimmer {
+  position: static;
+  height: 100%;
+  min-height: 320px;
+  border-radius: 6px;
+}
+
+.cv-viewer {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+  background: color-mix(in srgb, var(--fg) 6%, var(--overlay-solid));
+}
+.cv-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+  will-change: transform;
+}
+.cv-viewer-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 4px 11px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.cv-viewer:hover .cv-viewer-hint {
+  opacity: 1;
+}
+
+.cv-answer-full {
+  overflow-y: auto;
+  padding: 26px max(24px, calc(50% - 330px));
+}
+.cv-answer-full .cv-answer-q {
+  margin-bottom: 14px;
+  font-size: 19px;
+  -webkit-line-clamp: 4;
+}
+.cv-md {
+  font-size: 14.5px;
+  line-height: 1.65;
+  user-select: text;
+}
+.cv-md p {
+  margin: 0 0 0.9em;
+}
+.cv-md h4 {
+  margin: 1.2em 0 0.4em;
+  font-size: 15.5px;
+}
+.cv-md ul,
+.cv-md ol {
+  margin: 0 0 0.9em;
+  padding-left: 1.3em;
+}
+.cv-md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cv-md code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 0.92em;
+  background: var(--surface);
+}
+.cv-md pre {
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.cv-md blockquote {
+  margin: 0 0 0.9em;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--fg-dim);
+}
+
+.cv-video-full,
+.cv-snap-full {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  padding: 20px;
+  overflow: auto;
+  color: var(--fg-dim);
+}
+.cv-video-full img,
+.cv-snap-full img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 12px;
+}
+
+/* the one real page, laid over the body exactly (the browser puts its view here) */
+.cv-live-slot {
+  position: absolute;
+  inset: 0;
+  background: var(--stage-bg);
+}
+/* a split view in the preview: its pages side by side, each a slot of its own */
+/* a split in the preview: the tab view's own panes (Panes.tsx), filling the page area */
+.cv-live-split {
+  position: absolute;
+  inset: 0;
+}
+.cv-live-split > .panes {
+  position: absolute;
+  inset: 0;
+}
+/* over a single page while a strip tab is dragged: the whole page is a drop target */
+.cv-live-split.cv-drop-only {
+  z-index: 2;
+}
+.cv-live-split > .cv-live-slot {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--r-3);
+}
+.cv-live-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.cv-live-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  width: 38%;
+  background: var(--accent);
+  animation: cv-bar-slide 1.1s ease-in-out infinite;
+}
+@keyframes cv-bar-slide {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 270% 0;
+  }
+}
+
+/* the prompt, in the bar */
+.cv-prompt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: clamp(150px, 17vw, 250px);
+  height: 32px;
+  padding: 0 9px 0 10px;
+  border-radius: 10px;
+  color: var(--fg-dim);
+  background: var(--surface);
+  transition:
+    width 0.3s var(--ease),
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-prompt:focus-within {
+  width: clamp(220px, 32vw, 400px);
+  color: var(--fg);
+  background: var(--surface-active);
+}
+.cv-prompt:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cv-prompt input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: transparent;
+  user-select: text;
+}
+.cv-prompt input::placeholder {
+  color: var(--fg-dim);
+}
+.cv-prompt kbd {
+  padding: 0 6px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg-dim);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cv-prompt:focus-within kbd {
+  display: none;
+}
+/* a narrow window: the key hint gives its room to the placeholder, which was cut off */
+@media (max-width: 900px) {
+  .cv-prompt kbd {
+    display: none;
+  }
+}
+.cv-prompt-dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: cv-dot 1s ease-in-out infinite;
+}
+.cv-prompt.finding .cv-prompt-dot {
+  display: block;
+}
+.cv-prompt.finding kbd {
+  display: none;
+}
+
+.cv-confirm,
+.cv-aioff {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  translate: -50% 0;
+  z-index: 13;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 9px 10px 9px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  animation: cv-toast 0.26s var(--ease) both;
+}
+.cv-confirm button,
+.cv-aioff button {
+  padding: 4px 11px;
+  border-radius: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cv-confirm button:hover,
+.cv-aioff button:hover {
+  background: var(--surface-hover);
+}
+.cv-confirm button.primary,
+.cv-aioff button.primary {
+  color: var(--accent);
+}
+.cv-aioff span {
+  color: var(--fg-dim);
+}
+
+/* ---- connectors: one SVG in the board layer; lines scale with the board, hit areas and dots stay screen-sized ---- */
+.cv-links {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-link {
+  --k: color-mix(in srgb, var(--fg) 34%, transparent);
+  color: var(--k);
+}
+.cv-link .cv-kline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--dur-fast);
+}
+.cv-link .cv-khead {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.cv-khit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.cv-link:hover {
+  --k: color-mix(in srgb, var(--accent) 70%, var(--fg));
+}
+.cv-link.sel {
+  --k: var(--accent);
+}
+.cv-link.sel .cv-kline {
+  stroke-width: 2.25;
+}
+.cv-link.draft {
+  --k: var(--accent);
+  opacity: 0.85;
+}
+.cv-link.draft .cv-kline {
+  stroke-dasharray: 7 6;
+}
+.cv-ktarget {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.cv-handle,
+.cv-kend {
+  fill: var(--card-bg);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: crosshair;
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: var(--hs, 1);
+}
+.cv-handle {
+  translate: calc(var(--nx) * var(--hs, 1) * 16px) calc(var(--ny) * var(--hs, 1) * 16px);
+  animation: cv-fade 0.14s ease-out both;
+  transition: scale var(--dur-fast) var(--ease);
+}
+.cv-handle:hover {
+  fill: var(--accent);
+  scale: calc(var(--hs, 1) * 1.35);
+}
+.cv-kend {
+  cursor: move;
+}
+.cv-kend:hover {
+  fill: var(--accent);
+}
+.cv.dragging .cv-handle,
+.cv.grabbing .cv-handle {
+  display: none;
+}
+.cv-klabel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  max-width: 260px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+.cv-klabel.sel {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.cv-klabel-input {
+  border: 0;
+  outline: none;
+  padding: 0;
+  font: inherit;
+  color: var(--fg);
+  background: transparent;
+  user-select: text;
+}
+.cv-kbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 4px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: var(--glass-blur);
+  transform-origin: 50% 100%;
+  transform: translate(-50%, calc(-100% - 18px)) scale(calc(1 / var(--vk, 1)));
+  translate: 0 0;
+  animation: cv-kbar 0.16s var(--ease) both;
+}
+.cv-kbar.above {
+  transform: translate(-50%, calc(-100% - 34px)) scale(calc(1 / var(--vk, 1)));
+}
+@keyframes cv-kbar {
+  from {
+    opacity: 0;
+  }
+}
+.cv-kbtn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-kbtn:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cv-kbtn.on {
+  background: var(--surface-active);
+  color: var(--accent);
+}
+.cv-kbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cv-ksep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+}
+.cv.lod .cv-klabel,
+.cv.lod .cv-handle {
+  display: none;
+}
+
+/* ---- frames as sections: colours, a title pill, resize handles, their bar ---- */
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc0 {
+  --fc: #8b8d98;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc1 {
+  --fc: #e5484d;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc2 {
+  --fc: #f76b15;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc3 {
+  --fc: #e2a400;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc4 {
+  --fc: #30a46c;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc5 {
+  --fc: #0090ff;
+}
+:is(.cv-frame, .cv-fhead-at, .cv-swatch, .cv-ctx-dot).fc6 {
+  --fc: #8e4ec6;
+}
+:is(.cv-frame, .cv-fhead-at) .cv-frame-name {
+  padding: 3px 10px;
+  border-radius: 8px;
+  color: #fff;
+  background: color-mix(in srgb, var(--fc) 88%, #000);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.16);
+}
+:is(.cv-frame, .cv-fhead-at).other:not([class*=' fc']) .cv-frame-name,
+:is(.cv-frame, .cv-fhead-at).private:not([class*=' fc']) .cv-frame-name {
+  color: var(--fg);
+  background: var(--surface-active);
+}
+:is(.cv-frame, .cv-fhead-at).fc3 .cv-frame-name {
+  color: #1d1600;
+}
+.cv-rz {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  border-radius: 2px;
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+  pointer-events: auto;
+  scale: var(--hs, 1);
+  z-index: 2;
+}
+.cv-rz.n,
+.cv-rz.s {
+  left: 50%;
+  cursor: ns-resize;
+}
+.cv-rz.e,
+.cv-rz.w {
+  top: 50%;
+  cursor: ew-resize;
+}
+.cv-rz.n,
+.cv-rz.nw,
+.cv-rz.ne {
+  top: 0;
+}
+.cv-rz.s,
+.cv-rz.sw,
+.cv-rz.se {
+  top: 100%;
+}
+.cv-rz.w,
+.cv-rz.nw,
+.cv-rz.sw {
+  left: 0;
+}
+.cv-rz.e,
+.cv-rz.ne,
+.cv-rz.se {
+  left: 100%;
+}
+.cv-rz.nw,
+.cv-rz.se {
+  cursor: nwse-resize;
+}
+.cv-rz.ne,
+.cv-rz.sw {
+  cursor: nesw-resize;
+}
+.cv.resizing .cv-frame {
+  transition: none;
+}
+.cv-fbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: var(--glass-blur);
+  transform-origin: 50% 100%;
+  transform: translate(-50%, calc(-100% - 14px)) scale(calc(1 / var(--vk, 1)));
+  animation: cv-kbar 0.16s var(--ease) both;
+}
+.cv-swatch {
+  --fc: var(--space);
+  width: 20px;
+  height: 20px;
+  margin: 0 1px;
+  border-radius: 50%;
+  background: var(--fc);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  transition: scale var(--dur-fast) var(--ease);
+}
+.cv-swatch:hover {
+  scale: 1.12;
+}
+.cv-swatch.on {
+  box-shadow:
+    0 0 0 2px var(--popover-bg),
+    0 0 0 3.5px var(--fc);
+}
+.cv-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cv-kbtn.wide {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+/* ---- snapping guides (Shift while dragging) ---- */
+.cv-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-guides line {
+  stroke: #f2416b;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.cv-guides .gap line {
+  stroke-dasharray: 3 3;
+}
+.cv-guides text {
+  fill: #fff;
+  font-size: calc(11px * var(--hs, 1));
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #f2416b;
+  stroke-width: calc(5px * var(--hs, 1));
+  stroke-linejoin: round;
+}
+
+/* ---- the way out, and something new ---- */
+.cv-top {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cv-top .winctl {
+  gap: 5px;
+  padding: 0 4px 0 2px;
+}
+.cv-top .wc {
+  width: 10px;
+  height: 10px;
+  /* solid on the board: the window's own see-through grey let the board's dots show through them */
+  background: color-mix(in srgb, var(--fg) 26%, var(--popover-bg));
+}
+.cv-top .wc svg {
+  width: 6.5px;
+  height: 6.5px;
+}
+.cv.entering .cv-top {
+  animation: cv-fade 0.3s ease-out 0.1s both;
+}
+.cv.leaving .cv-top {
+  opacity: 0;
+}
+.cv-new {
+  position: absolute;
+  z-index: 13;
+  width: 360px;
+  max-width: calc(100% - 20px);
+  translate: -50% -50%;
+  padding: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: var(--glass-blur);
+  animation: cv-new 0.18s var(--ease) both;
+}
+@keyframes cv-new {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+.cv-new-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  white-space: nowrap;
+  color: var(--fg-dim);
+}
+.cv-new-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg);
+  background: transparent;
+  user-select: text;
+}
+.cv-new-row kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+  background: var(--surface);
+}
+.cv-new-row.actions {
+  justify-content: space-between;
+  padding: 4px 2px 0;
+  border-top: 1px solid var(--border);
+}
+.cv-new-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+.cv-new-note:hover {
+  background: var(--surface-hover);
+}
+.cv-new-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  padding-right: 6px;
+}
+
+/* ---- expanded page: reader, snapshot or the live page ---- */
+.cv-seg {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.cv-seg button {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--fg-dim);
+}
+.cv-seg button:hover:not(:disabled) {
+  color: var(--fg);
+}
+.cv-seg button.on {
+  color: var(--fg);
+  background: var(--card-bg);
+  box-shadow: none;
+}
+.cv-seg button:disabled {
+  opacity: 0.45;
+}
+.cv-seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* a drag puts the selection's bars away; they come back (fading in) when it ends */
+.cv.dragging .cv-fbar,
+.cv.dragging .cv-kbar,
+.cv.resizing .cv-fbar {
+  display: none;
+}
+.cv.over-frame {
+  cursor: default;
+}
+
+/* how a card is placed: the quiet chip and its menu */
+.cv-chip-place {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  color: #fff;
+  background: rgb(20 20 24 / 0.72);
+  backdrop-filter: blur(8px);
+  animation: cv-fade 0.3s ease-out both;
+}
+.cv-chip-place b {
+  padding: 1px 7px;
+  border-radius: 7px;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgb(255 255 255 / 0.1);
+}
+.cv-chip-place:hover b {
+  background: rgb(255 255 255 / 0.2);
+}

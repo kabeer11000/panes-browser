@@ -1,0 +1,1067 @@
+/* ---- tabs along the top ---- */
+.tabbar {
+  zoom: var(--s);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(34px * var(--d));
+  padding: calc(4px * var(--d)) 8px 0 10px;
+}
+[data-platform='darwin'] .tabbar {
+  padding-left: 80px;
+}
+.tabbar-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+}
+.htab-list {
+  --fade-size: 18px;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bot)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bot)),
+    transparent 100%
+  );
+  animation: scroll-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+.htab {
+  position: relative;
+  flex: 1 1 180px;
+  min-width: 40px;
+  max-width: 220px;
+  height: calc(26px * var(--d));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-3);
+  color: var(--fg-dim);
+  font-size: var(--fs-m);
+  overflow: hidden;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast),
+    translate var(--dur) var(--ease);
+}
+.htab:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+.htab.active {
+  background: var(--surface-active);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.htab.grouped {
+  box-shadow: inset 0 -2px 0 var(--gc);
+}
+.htab.active.grouped {
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 0 -2px 0 var(--gc);
+}
+.htab.unloaded .favicon,
+.htab.unloaded .htab-title {
+  opacity: 0.55;
+}
+.htab.dragging {
+  opacity: 0.35;
+}
+.htab.drop-before::before,
+.htab.drop-after::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.htab.drop-before::before {
+  left: 0;
+}
+.htab.drop-after::before {
+  right: 0;
+}
+.htab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.htab-btn {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  color: var(--fg-dim);
+  transition:
+    opacity var(--dur-fast),
+    background var(--dur-fast);
+}
+.htab-btn:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+.htab-btn.close {
+  opacity: 0;
+}
+.htab:hover .htab-btn.close,
+.htab.active .htab-btn.close {
+  opacity: 1;
+}
+.htab-btn.audio {
+  color: var(--accent);
+}
+.htab-btn.audio.muted {
+  color: var(--fg-dim);
+}
+.hgroup {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(20px * var(--d));
+  padding: 0 8px;
+  margin: 0 2px;
+  border-radius: var(--r-3);
+  background: color-mix(in srgb, var(--gc) 30%, transparent);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  cursor: default;
+}
+.hgroup.collapsed {
+  opacity: 0.8;
+}
+.hgroup-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hgroup-count {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.hgroup-input {
+  width: 96px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--r-2);
+  background: var(--surface-active);
+  color: var(--fg);
+  font: inherit;
+}
+
+/* spaces in a top bar or the collapsed strip: smaller chips, one row, and an editor that drops down */
+.tabbar .space-row,
+.strip .space-row {
+  flex-wrap: nowrap;
+  padding: 0;
+}
+.tabbar .space-chip,
+.strip .space-chip {
+  width: 28px;
+  height: 28px;
+}
+.tabbar .space-chip.add,
+.strip .space-chip.add {
+  width: 24px;
+  height: 24px;
+}
+.strip .space-switcher {
+  margin: 0 6px 0 2px;
+}
+/* the strip folds away by clipping; when it is shown, let the space editor hang out of it */
+.strip:not(.hidden) {
+  overflow: visible;
+}
+.space-popover.down {
+  z-index: 60;
+}
+
+/* ---- site settings panel ---- */
+.addr-site.open {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+
+/* a tab dragged over a group's header: it will join */
+.group-head.drop-target,
+.hgroup.drop-target {
+  background: color-mix(in srgb, var(--gc) 38%, transparent);
+  box-shadow: 0 0 0 2px var(--gc);
+  color: var(--fg);
+}
+
+/* the default-browser offer: the update pill's shape, with a button to dismiss it */
+.default-pill {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.default-pill .pill-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.default-pill .pill-main i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--space);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--space) 30%, transparent);
+}
+.default-pill .pill-main span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.default-pill .pill-x {
+  flex: none;
+  width: 32px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+}
+.default-pill .pill-x:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--space) 22%, transparent);
+}
+
+/* editable fields in the save prompt: a stacked pair of rounded inputs, label above each */
+.sp-fields:has(.sp-input) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible;
+  background: transparent;
+}
+.sp-fields:has(.sp-input) .sp-field {
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+  min-height: 0;
+  padding: 0;
+}
+.sp-fields:has(.sp-input) .sp-field::before {
+  display: none;
+}
+.sp-fields:has(.sp-input) .sp-key {
+  width: 100%;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.sp-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+  font: inherit;
+  outline: 0;
+  user-select: text;
+  transition:
+    box-shadow var(--dur-fast),
+    background var(--dur-fast);
+}
+.sp-input::placeholder {
+  color: var(--fg-dim);
+  opacity: 0.7;
+}
+.sp-input.mono {
+  font-family: ui-monospace, Consolas, monospace;
+}
+.sp-input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.sp-fields:has(.sp-input) .sp-eye {
+  align-self: center;
+  margin-left: -34px; /* sits inside the password input's right edge */
+  position: relative;
+}
+.sp-fields:has(.sp-input) .sp-input.mono,
+.sp-fields:has(.sp-input) .sp-field:last-child .sp-input {
+  padding-right: 36px;
+}
+
+/* tabs along the top, address bar across the whole row: the sides take what they need, the bar the rest */
+.strip.full {
+  grid-template-columns: auto minmax(160px, 1fr) auto;
+}
+/* the bar is not held to its usual width and middle here: it takes the whole column */
+.strip.full .address {
+  max-width: none;
+  justify-self: stretch;
+}
+
+/* a close button on every stack card (the front one most visible), and always findable on grid cards */
+.stack-close {
+  opacity: 0.55;
+}
+.stack-card.front .stack-close,
+.stack-card:hover .stack-close {
+  opacity: 1;
+}
+.grid-card .card-btn {
+  opacity: 0.5;
+}
+.grid-card:hover .card-btn,
+.grid-card.selected .card-btn {
+  opacity: 1;
+}
+
+/* sound on a group's header: pushed to the end of the row, small enough not to grow it */
+.group-audio {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+}
+.hgroup .group-audio {
+  margin-left: 0;
+  height: 18px;
+}
+
+/* page loading while the top bar is tucked away: a glowing sweep along the very top edge, over the page margin */
+.stage-wrap {
+  position: relative;
+}
+.stage-wrap.with-strip.no-bar {
+  padding-top: max(var(--edge), 4px);
+}
+.rim-load {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.rim-load span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent) 45%, #fff 70%, var(--accent));
+  box-shadow: 0 0 10px var(--accent);
+  animation: rim-sweep 1.2s var(--ease) infinite;
+}
+@keyframes rim-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(270%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rim-load span {
+    animation: none;
+    width: 100%;
+    opacity: 0.7;
+  }
+}
+
+/* group headers slide too while a tab is dragged past them */
+.group-head,
+.hgroup {
+  transition: translate var(--dur) var(--ease);
+}
+
+/* private tabs carry the incognito mark, Tor tabs the onion in Tor's purple: as the icon when the page has none, else as a badge */
+.fav-priv {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+.fav-priv > i {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 11px;
+  height: 11px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #2a2a33;
+  color: #e8e8f0;
+  box-shadow: 0 0 0 1.5px var(--popover-bg);
+}
+.fav-priv > i svg {
+  width: 8px;
+  height: 8px;
+}
+.fav-priv.tor > i {
+  background: #7d4698;
+  color: #fff;
+}
+.favicon.mark {
+  color: var(--fg);
+}
+.fav-priv.tor .favicon.mark {
+  color: #a56fc4;
+}
+
+/* efficient mode: no animated layout, so nothing slides or resizes page views frame by frame */
+[data-fx='low'] .sidebar,
+[data-fx='low'] .sidebar-inner,
+[data-fx='low'] .strip,
+[data-fx='low'] .stage-wrap,
+[data-fx='low'] .pane,
+[data-fx='low'] .tab-list {
+  transition: none !important;
+}
+/* efficient mode: nothing see-through. A backdrop blur is redrawn whenever what is under it moves (every frame of a
+   board pan or a playing card), and the grain is a whole-window blended layer. The surfaces that had a blur are 60-97%
+   opaque already, so they read the same without it. */
+[data-fx='low'] *,
+[data-fx='low'] *::before,
+[data-fx='low'] *::after {
+  backdrop-filter: none !important;
+}
+[data-fx='low'] .themed::before {
+  display: none;
+}
+
+/* ---- tabs that look like tabs, not pills ---- */
+.tab-row {
+  border-radius: var(--r-2);
+}
+.tab-row.active {
+  /* no edge bar (it fought the rounded corners): a filled tab with a hint of the highlight colour */
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-active));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.tab-row.grouped {
+  border-radius: 3px var(--r-2) var(--r-2) 3px;
+}
+.htab-list {
+  align-self: stretch;
+  align-items: flex-end;
+}
+.htab {
+  border-radius: var(--r-3) var(--r-3) 0 0;
+}
+.htab.active {
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 1px 0 0 var(--border),
+    inset -1px 0 0 var(--border);
+}
+.htab.active.grouped {
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 1px 0 0 var(--border),
+    inset -1px 0 0 var(--border),
+    inset 0 -2px 0 var(--gc);
+}
+.htab {
+  height: calc(
+    30px * var(--d)
+  ); /* the full height of the row, so a tab sits on the bar below like a folder tab */
+}
+
+/* camera, microphone and screen sharing: red, and gently pulsing, so a live capture is hard to miss. The pulse is a
+   layer fading in opacity (compositor only) rather than an animated background, which repainted the row each frame. */
+.capture-badge {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px;
+  border-radius: var(--r-2);
+  color: #ff5a52;
+  background: color-mix(in srgb, #ff3b30 16%, transparent);
+}
+.capture-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, #ff3b30 16%, transparent);
+  opacity: 0;
+  animation: capture-pulse 2s ease-in-out infinite;
+}
+.capture-badge svg {
+  width: 13px;
+  height: 13px;
+}
+@keyframes capture-pulse {
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .capture-badge::before {
+    animation: none;
+  }
+}
+
+/* ---- top tabs: one surface from the active tab down into the toolbar, fixed tab width, split tabs joined ---- */
+:root {
+  --tab-surface: rgba(255, 255, 255, 0.1);
+}
+[data-scheme='light'] {
+  --tab-surface: rgba(255, 255, 255, 0.62);
+}
+.strip.hstrip {
+  background: var(--tab-surface);
+}
+/* a tab's width never depends on its title, so nothing shifts as titles load or change */
+.htab {
+  flex: 0 1 200px;
+  width: 200px;
+  min-width: 56px;
+  max-width: 200px;
+}
+.htab.active,
+.htab.active.grouped {
+  background: var(--tab-surface);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.htab.active.grouped {
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--gc);
+}
+
+/* ---- the active tab and the page it shows are one plane ---- */
+/* top tabs: the toolbar is the same surface as the active tab, and the page card sits inside it */
+.stage-wrap.with-strip.hlayout {
+  padding-top: 0;
+}
+/* ...but with the bar tucked away (canvas) nothing sits above the page: give it the same margin as the other edges */
+.stage-wrap.with-strip.hlayout.no-bar {
+  padding-top: max(var(--edge), 4px);
+}
+.strip.hstrip {
+  padding-bottom: calc(6px * var(--d));
+  height: calc(var(--strip-h) + 6px * var(--d));
+}
+/* side tabs: the active tab runs out to the page, square on that side */
+.tab-row.active {
+  background: var(--tab-surface);
+  box-shadow: none;
+  margin-right: calc(-10px * var(--d));
+  padding-right: calc(18px * var(--d));
+  border-radius: var(--r-3) 0 0 var(--r-3);
+}
+.tab-row.active.grouped {
+  border-radius: 3px 0 0 3px;
+}
+/* the list scrolls, so it clips: widen it into the sidebar's padding so the active tab can reach the page */
+.tab-list {
+  margin-right: calc(-10px * var(--d));
+  padding-right: calc(10px * var(--d));
+}
+
+/* ---- the taper: where the active tab meets the toolbar, the surface curves up into it ---- */
+.htab.active {
+  overflow: visible;
+}
+.htab-foot {
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.htab-foot.l {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--tab-surface) 10px);
+}
+.htab-foot.r {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--tab-surface) 10px);
+}
+.htab-list {
+  padding: 0 10px; /* room for the first and last tab's feet */
+}
+/* and the surface goes all the way down: toolbar, the margins around the page, and the bottom edge */
+.stage-wrap.hlayout {
+  background: var(--tab-surface);
+}
+
+/* a sidebar the pointer asked for opens quickly: it was wanted now */
+.hover-open .sidebar,
+.hover-open .stage-wrap {
+  transition-duration: 0.18s;
+}
+.hover-open .sidebar-inner {
+  transition-duration: 0.14s, 0.18s;
+}
+
+/* ---- top tabs, calmer: no outlines anywhere. A tab is a fill; the toolbar and the page are the only edges ---- */
+.htab.active,
+.htab.active.grouped,
+.htab.in-split.active,
+.htab.in-split + .htab.in-split.active {
+  box-shadow: none;
+}
+.htab.active.grouped,
+.htab.in-split.active.grouped {
+  box-shadow: inset 0 -2px 0 var(--gc);
+}
+.htab.in-split + .htab.in-split:not(.active) {
+  box-shadow: inset 1px 0 0 var(--border);
+}
+
+/* the address bar keeps still when a split pane is focused: no ring, no pulse */
+.hstrip .address.pane-focus,
+.hstrip .address.pane-focus:hover {
+  background: var(--surface);
+  box-shadow: none;
+}
+.hstrip .address.pane-focus.editing {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.hstrip .addr-pulse {
+  display: none;
+}
+
+/* the sidebar the pointer opened slides in from the left while the page area, at its own size, slides over
+   with it (the page views follow from the main process): the one thing that changes is a translation */
+.app {
+  overflow: hidden;
+}
+.hover-open .sidebar {
+  position: absolute;
+  z-index: 40;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--sidebar-full);
+  /* no fill of its own: it is the same themed window the pushed sidebar sits on, so the two look alike */
+  transform: translateX(calc(var(--slide, 0px) - var(--sidebar-full)));
+  will-change: transform;
+  transition: none;
+}
+.hover-open .main {
+  transform: translateX(var(--slide, 0px));
+  will-change: transform;
+}
+.hover-open .sidebar-inner,
+.hover-open .stage-wrap {
+  transition: none;
+}
+
+/* side tabs: the page sits on a plane of its own, and the active tab flows into it with tapered corners */
+.stage-wrap.plane {
+  background: var(--tab-surface);
+  border-radius: var(--r-5) 0 0 var(--r-5);
+}
+.tab-row.active {
+  overflow: visible;
+}
+.trow-foot {
+  position: absolute;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.trow-foot.t {
+  top: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--tab-surface) 10px);
+}
+.trow-foot.b {
+  bottom: -10px;
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, var(--tab-surface) 10px);
+}
+/* the page is inset from its plane on every side, the left one too, so the tab flows into a margin, not into the page */
+.stage-wrap.plane {
+  padding-left: var(--edge);
+}
+
+/* a tab beside the active one keeps its hover to text: its tint would run under the active tab's curved feet */
+.htab:has(+ .htab.active):hover,
+.htab.active + .htab:hover {
+  background: transparent;
+  color: var(--fg);
+}
+
+/* from the moment Restart is chosen: the window says what is happening until it closes */
+.installing-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--card-bg) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--fg);
+  animation: share-fade 0.2s ease both;
+}
+.installing-veil b {
+  font-size: var(--fs-xl);
+}
+.installing-veil > span:last-child {
+  color: var(--fg-dim);
+}
+.installing-spin {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid var(--surface-active);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+/* ---- split tabs, joined: one surface for the whole split, a hairline between tiles, feet on its outer ends ---- */
+.htab.foot-left,
+.htab.foot-right {
+  overflow: visible;
+}
+.htab.in-split.pair-active,
+.htab.in-split.pair-active:not(.active) {
+  background: var(--tab-surface);
+}
+.htab.in-split:not(.pair-active) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.htab.in-split.split-first {
+  border-radius: var(--r-3) 0 0 0;
+}
+.htab.in-split.split-last {
+  border-radius: 0 var(--r-3) 0 0;
+}
+.htab.in-split.split-first.split-last {
+  border-radius: var(--r-3) var(--r-3) 0 0;
+}
+.htab.in-split:not(.split-first) {
+  box-shadow: inset 1px 0 0 var(--border);
+}
+.htab.in-split:not(.split-first).grouped {
+  box-shadow:
+    inset 1px 0 0 var(--border),
+    inset 0 -2px 0 var(--gc);
+}
+.htab:has(+ .htab.foot-left):hover,
+.htab.foot-right + .htab:hover {
+  background: transparent;
+  color: var(--fg);
+}
+
+/* ---- finishing the top strip: the + sits right after the last tab, group labels are centred in the row,
+   the active tile of a split is the brightest, and every tile of a grouped split carries the group line ---- */
+:root {
+  --tab-surface-strong: rgba(255, 255, 255, 0.17);
+}
+[data-scheme='light'] {
+  --tab-surface-strong: rgba(255, 255, 255, 0.9);
+}
+.tabbar .htab-plus {
+  margin-left: -9px; /* the list keeps 10px for the last tab's foot */
+}
+.htab-list .hgroup {
+  align-self: center;
+}
+.htab-list .htab.in-split.pair-active.active {
+  background: var(--tab-surface-strong);
+}
+.htab-list .htab.in-split:not(.split-first).grouped,
+.htab-list .htab.in-split.grouped {
+  box-shadow: inset 0 -2px 0 var(--gc);
+}
+.htab-list .htab.in-split:not(.split-first).grouped {
+  box-shadow:
+    inset 1px 0 0 var(--border),
+    inset 0 -2px 0 var(--gc);
+}
+
+/* a tab being dragged along the top strip: it is the tab itself that moves, lifted above the others */
+.htab.floating {
+  z-index: 6;
+  opacity: 1;
+  transition: none;
+  box-shadow: var(--shadow-2);
+  background: var(--tab-surface-strong);
+  cursor: grabbing;
+}
+.htab-list:has(.htab.floating) {
+  overflow: visible;
+}
+.tab-row.in-split:not(.pair-active) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.tab-row.pair-active,
+.tab-row.pair-active.active {
+  overflow: visible;
+  margin-right: calc(-10px * var(--d));
+  padding-right: calc(18px * var(--d));
+  background: var(--tab-surface);
+  box-shadow: none;
+  border-radius: 0;
+}
+.tab-row.pair-active.active {
+  background: var(--tab-surface-strong);
+}
+.tab-row.pair-active.pair-first {
+  border-radius: var(--r-3) 0 0 0;
+}
+.tab-row.pair-active.pair-last {
+  border-radius: 0 0 0 var(--r-3);
+}
+.tab-row.pair-active.pair-first.pair-last {
+  border-radius: var(--r-3) 0 0 var(--r-3);
+}
+.tab-row.pair-active:not(.pair-first) {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.stage-wrap.plane {
+  transition: background-color var(--dur-fast);
+}
+
+/* while the hover sidebar is out, the top bar's controls are the sidebar's own, so they fade, and the bar and the
+   page margins take on the plane's surface: all of it follows how far out the sidebar is (--slide-p), so there is
+   no moment at the end where something snaps on or off */
+/* (not while the bar itself has been brought back by the pointer: then it is just the bar) */
+.hover-open .strip:not(.peeking) {
+  background: color-mix(in srgb, var(--tab-surface) calc(var(--slide-p, 0) * 100%), transparent);
+}
+.hover-open .strip:not(.peeking) > * {
+  opacity: calc(1 - var(--slide-p, 0));
+  pointer-events: none;
+  transition: none;
+}
+.stage-wrap.plane-hover {
+  background: color-mix(in srgb, var(--tab-surface) calc(var(--slide-p, 0) * 100%), transparent);
+  border-radius: var(--r-5) 0 0 var(--r-5);
+  transition: none;
+}
+.strip > * {
+  transition: opacity var(--dur-fast);
+}
+
+/* the sound control is a badge on the chip's corner, so the chip (and the strip) never change width when audio starts or stops */
+.space-sound {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--overlay-solid);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--accent);
+  animation: space-sound-in 0.16s var(--ease);
+}
+.space-sound::before {
+  content: '';
+  position: absolute;
+  inset: -4px; /* a larger target than the badge */
+}
+.space-sound svg {
+  width: 11px;
+  height: 11px;
+}
+.space-sound.muted {
+  color: var(--fg-dim);
+}
+@keyframes space-sound-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.space-sound:hover {
+  background: var(--surface-active);
+}
+.space-sound:focus-visible {
+  outline: var(--ring);
+  outline-offset: 1px;
+}
+
+/* ---- top tab sizes: the tab you are on is a little wider, the others share what is left, as in Edge and Chrome.
+   A width depends only on whether a tab is active and how many there are, never on a title. The change is small
+   and eases out plainly (no overshoot-like settle): the strip should not seem to breathe on every switch. ---- */
+.htab {
+  flex: 0 1 150px;
+  width: 150px;
+  min-width: 42px;
+  max-width: 150px;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast),
+    translate var(--dur) var(--ease),
+    flex-basis var(--dur-fast) ease-out,
+    width var(--dur-fast) ease-out;
+}
+.htab.active {
+  flex-basis: 176px;
+  width: 176px;
+  max-width: 176px;
+  min-width: 112px;
+}
+.htab.in-split.pair-active {
+  flex-basis: 164px;
+  width: 164px;
+  max-width: 164px;
+  min-width: 96px;
+}
+.htab.floating {
+  transition: none;
+}
+
+/* ---- group name fields: the same quiet, rounded field in the sidebar and the top strip ---- */
+.group-input,
+.hgroup-input {
+  border: 0;
+  outline: 0;
+  border-radius: var(--r-3);
+  background: var(--surface-active);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  user-select: text;
+}
+.hgroup-input {
+  width: 104px;
+  height: 20px;
+  padding: 0 6px;
+}
+.group-input {
+  height: 24px;
+  padding: 0 8px;
+}
+.hgroup:has(.hgroup-input) {
+  padding: 0 4px;
+}
+
+/* ---- split tabs without straight lines: each tile is a tab of its own, side by side on one surface ---- */
+.htab.in-split,
+.htab.in-split.split-first,
+.htab.in-split.split-last,
+.htab.in-split.split-first.split-last {
+  border-radius: var(--r-3) var(--r-3) 0 0;
+}
+.htab.in-split:not(.split-first),
+.htab.in-split:not(.split-first).grouped,
+.htab-list .htab.in-split:not(.split-first).grouped {
+  box-shadow: none;
+}
+.htab-list .htab.in-split.grouped,
+.htab-list .htab.in-split:not(.split-first).grouped {
+  box-shadow: inset 0 -2px 0 var(--gc);
+}
+.tab-row.in-split:not(.group-first) {
+  margin-top: 0;
+}
+.tab-row.pair-active,
+.tab-row.pair-active.pair-first,
+.tab-row.pair-active.pair-last,
+.tab-row.pair-active.pair-first.pair-last {
+  border-radius: var(--r-3) 0 0 var(--r-3);
+}
+.tab-row.pair-active:not(.pair-first) {
+  box-shadow: none;
+}
+.tab-row.in-split:not(.pair-active) {
+  border-radius: var(--r-3);
+}
+
+/* ---- pinned tabs: small, at the start of the list, no close button to hit by mistake ---- */
+.htab.pinned,
+.htab.pinned.active {
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  padding: 0;
+  justify-content: center;
+}
+.htab.pinned .htab-title,
+.htab.pinned .htab-btn,
+.htab.pinned .capture-badge {
+  display: none;
+}
+.tab-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--fg-dim);
+  opacity: 0.7;
+}
+.tab-pin svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* the tab being dragged along its list is the tab itself, lifted above the others, in the sidebar as along the top */
+.tab-row.floating {
+  z-index: 6;
+  opacity: 1;
+  transition: none;
+  background: var(--tab-surface-strong);
+  box-shadow: var(--shadow-2);
+  cursor: grabbing;
+}
+.tab-list:has(.tab-row.floating) {
+  overflow: visible;
+}
+
+/* ---- tabs picked with Shift or Ctrl: a soft accent fill, the same in the sidebar and along the top ---- */
+.tab-row.picked,
+.htab.picked {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.tab-row.picked:hover,
+.htab.picked:hover {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}

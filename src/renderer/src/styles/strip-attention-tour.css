@@ -1,0 +1,789 @@
+/* ---- pane view as a strip down the right edge (Settings, Pane view): the page stays in view, the tabs scroll past beside it ---- */
+.stack-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+}
+.stack.side {
+  inset: 10px 10px 10px auto;
+  width: 232px;
+  /* no panel: the cards float over the page, lifted by a shallow shade that deepens toward the edge */
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  transition: --shade 0.5s var(--ease);
+}
+.stack.side::before,
+.stack.side::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  bottom: -10px;
+  width: 290px; /* a little wider than the strip, so no edge of the shade shows: it thins out into the page */
+  pointer-events: none;
+  /* the layers fill the page area exactly, so they take its right-hand corners and never paint outside them */
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+}
+/* behind the cards: the page deepens toward the edge, in the window's own colour (white in light, dark in dark).
+   Eased in from the left (roughly t^2.2), so the shade has no start to be seen */
+.stack.side::before {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in srgb, var(--shade) 1.3%, transparent) 15%,
+    color-mix(in srgb, var(--shade) 5.8%, transparent) 30%,
+    color-mix(in srgb, var(--shade) 14%, transparent) 45%,
+    color-mix(in srgb, var(--shade) 27%, transparent) 60%,
+    color-mix(in srgb, var(--shade) 44%, transparent) 75%,
+    color-mix(in srgb, var(--shade) 65%, transparent) 90%,
+    color-mix(in srgb, var(--shade) 82%, transparent)
+  );
+}
+/* over the cards: the scroll shade at the top and bottom, as in the menus, fading out sideways with the shade */
+.stack.side::after {
+  z-index: 2;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--shade) 94%, transparent),
+    transparent 120px,
+    transparent calc(100% - 120px),
+    color-mix(in srgb, var(--shade) 94%, transparent)
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.1) 25%,
+    rgb(0 0 0 / 0.45) 55%,
+    #000 85%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.1) 25%,
+    rgb(0 0 0 / 0.45) 55%,
+    #000 85%
+  );
+}
+.stack.side .stack-scene {
+  inset: -10px 0; /* the strip itself keeps a 10px margin; the cards run the page area's full height, from the bar to the window's edge */
+  perspective: none;
+  /* cut off at the page area's edges (the strip sits 10px inside it on the right) and its rounded corners, so nothing
+     reaches the margin or the window frame; open to the left, where a tilted card and its shadow reach */
+  clip-path: inset(0 -10px 0 -120px round 0 var(--radius-m) var(--radius-m) 0);
+}
+.stack.side .stack-card {
+  width: calc(100% - 28px);
+  border-radius: var(--r-4);
+}
+.stack.side .stack-card .card-head {
+  height: 28px;
+  padding: 0 6px 0 9px;
+  gap: 6px;
+  font-size: var(--fs-s);
+}
+.stack.side .card-favicons .favicon {
+  width: 14px;
+  height: 14px;
+}
+.stack.side .card-split {
+  display: none; /* the favicons side by side already say it is a split */
+}
+.stack.side .mini-layout {
+  inset: 4px;
+}
+.stack.side .stack-card.front {
+  /* no coloured glow under the front card in the strip: the same neutral lift as the others, and a ring */
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent),
+    0 12px 28px -14px rgb(0 0 0 / 0.5);
+}
+
+/* set for a moment when the hover sidebar hands back to the ordinary layout: nothing may animate across that change */
+.no-anim .sidebar,
+.no-anim .sidebar-inner,
+.no-anim .stage-wrap,
+.no-anim .strip,
+.no-anim .strip > * {
+  transition: none !important;
+}
+
+/* the top bar the pointer brought out: it slides down over the page area, which slides down with it at its own size
+   (the page views follow from the main process), so nothing is laid out again; --slide-y is how far out it is */
+.main {
+  position: relative;
+}
+.bar-over .strip {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  right: 0;
+  transform: translateY(calc(var(--slide-y, 0px) - 100%));
+  will-change: transform;
+  transition: none;
+}
+/* the out-bar sits above the page area, where the search popover lives: its own address text would show over the popover's input */
+.search-drop.bar-over .strip {
+  pointer-events: none; /* its empty middle sits over the popover's input and would take the clicks */
+}
+.search-drop.bar-over .strip .strip-side {
+  pointer-events: auto;
+}
+.search-drop.bar-over .strip .address {
+  visibility: hidden;
+}
+/* the tab strip and the toolbar: one box in the markup, not there for layout */
+.topbars {
+  display: contents;
+}
+/* the canvas board is the whole window: its top margin is where the window is dragged from */
+.board-drag {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: max(var(--edge), 6px);
+  -webkit-app-region: drag;
+}
+.popover-open .board-drag {
+  -webkit-app-region: no-drag;
+}
+.cv-top .winctl {
+  align-self: center;
+}
+.bar-over .stage-wrap {
+  transform: translateY(var(--slide-y, 0px));
+  will-change: transform;
+  transition: none;
+}
+
+/* the welcome tour fills the window: no sidebar, no tab bar, no toolbar, no margin round the page */
+.immersive .sidebar,
+.immersive .tabbar,
+.immersive .strip {
+  display: none;
+}
+.immersive .stage-wrap {
+  padding: 0;
+  background: #08080c;
+}
+.immersive .stage,
+.immersive .pane-body {
+  border-radius: 0;
+}
+
+/* ---- attention: something new or a call waiting in a tab or a space. Quiet marks; only a call moves, and only with
+   opacity and transform, so it costs no layout or paint ---- */
+.fav-attn {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+:root {
+  /* a notification badge reads the same on every theme and accent: red, with a white number in it */
+  --badge-bg: #e5484d;
+  --badge-fg: #fff;
+}
+.fav-attn > b {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--badge-bg);
+  box-shadow: 0 0 0 1.5px var(--popover-bg);
+  pointer-events: none;
+}
+.fav-attn > b.count {
+  white-space: nowrap;
+  top: -7px;
+  right: -10px;
+  width: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  color: var(--badge-fg);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* a tab with something new reads like an unread mail: its title in full colour and a touch heavier */
+.tab-row.attn .tab-title,
+.htab.attn .htab-title {
+  color: var(--fg);
+  font-weight: 600;
+}
+.call-badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 2px 5px;
+  border-radius: var(--r-2);
+  color: #3dd68c;
+  background: color-mix(in srgb, #30a46c 18%, transparent);
+  animation: call-blink 1.1s ease-in-out infinite;
+}
+.call-badge svg {
+  width: 13px;
+  height: 13px;
+}
+@keyframes call-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* a pinned top tab has no room for badges: a ringing one gets the ring around it instead */
+.htab.pinned .call-badge {
+  display: none;
+}
+.htab.pinned.ringing::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: var(--r-3);
+  box-shadow: inset 0 0 0 1.5px #30a46c;
+  pointer-events: none;
+  animation: call-blink 1.1s ease-in-out infinite;
+}
+/* the speaker stays visible on a pinned top tab too, as a badge on the icon's corner */
+.htab.pinned .htab-btn.audio {
+  display: grid;
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--overlay-solid);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.htab.pinned .htab-btn.audio svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* space avatars: a count (or a dot) for what waits in another space, a ring around it for a call there */
+.space-attn {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 9px;
+  height: 9px;
+  border-radius: var(--r-pill);
+  background: var(--badge-bg);
+  box-shadow: 0 0 0 1.5px var(--overlay-solid);
+  pointer-events: none;
+}
+.space-attn:not(:empty) {
+  white-space: nowrap;
+  top: -6px;
+  right: -7px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  color: var(--badge-fg);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.space-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-4);
+  box-shadow: 0 0 0 2px #30a46c;
+  pointer-events: none;
+}
+/* a chip with a call is never dimmed like the other inactive ones */
+.space-chip:has(.space-ring) {
+  opacity: 1;
+}
+.space-ring.live {
+  animation: call-breathe 2.4s ease-in-out infinite;
+}
+.space-ring.ringing {
+  animation: call-ring 1.1s ease-out infinite;
+}
+@keyframes call-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
+@keyframes call-ring {
+  from {
+    opacity: 1;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-badge,
+  .htab.pinned.ringing::after,
+  .space-ring.live,
+  .space-ring.ringing {
+    animation: none;
+  }
+}
+
+.sharing-bar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 3px 0 4px;
+  border-radius: var(--r-5);
+  background: color-mix(in srgb, #ff3b30 18%, transparent);
+  color: #ff6a62;
+  font-size: var(--fs-s);
+  -webkit-app-region: no-drag;
+}
+.sharing-who,
+.sharing-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-4);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sharing-who svg {
+  width: 13px;
+  height: 13px;
+}
+.sharing-stop {
+  background: #ff3b30;
+  color: #fff;
+  font-weight: 600;
+}
+.sharing-stop:hover {
+  background: #ff5247;
+}
+.sharing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff3b30;
+  animation: capture-pulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sharing-dot {
+    animation: none;
+  }
+}
+.sidebar-inner .sharing-bar {
+  display: flex;
+  margin: 0 0 6px;
+}
+.sidebar-inner .sharing-who {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-inner .sharing-who span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sharing-who svg,
+.sharing-dot {
+  flex: none;
+}
+
+/* ---- window status chips: a saved session, Tor not connected ---- */
+.status-chips {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-5);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  animation: status-in 0.18s var(--ease) both;
+}
+@keyframes status-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.status-chip button {
+  height: 20px;
+  margin-right: -4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-4);
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.status-chip.tor.down {
+  background: color-mix(in srgb, #e0a030 20%, transparent);
+  color: #e0a030;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status-dot.busy {
+  animation: capture-pulse 1.4s ease-in-out infinite;
+}
+/* a tab shown live in a shared space (LiveHosts.tsx): a red dot, the host's answers beside it */
+.status-dot.live {
+  background: #ff3b30;
+  animation: capture-pulse 1.8s ease-in-out infinite;
+}
+.status-chip.live button {
+  margin-right: 0;
+}
+.status-chip.live button:last-child {
+  margin-right: -4px;
+}
+.status-chip.live button:not(.primary) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-chip,
+  .status-dot.busy,
+  .status-dot.live {
+    animation: none;
+  }
+}
+.sidebar-inner .status-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0 0 6px;
+}
+.status-chip button {
+  white-space: nowrap;
+}
+.sidebar-inner .status-chip {
+  white-space: normal;
+  height: auto;
+  min-height: 26px;
+  padding-block: 4px;
+}
+
+/* the dithered photo: its cells are whole device pixels, so it is drawn without smoothing; it reaches past the page
+   (DITHER_PAD in useDitheredPhoto.ts) instead of being scaled, so the parallax drift never blurs it */
+.newtab-photo.dithered {
+  inset: auto;
+  left: -34px;
+  top: -34px;
+  width: auto;
+  height: auto;
+  transform: none;
+  image-rendering: pixelated;
+}
+/* the dithered photo is busier than a plain one: more dim behind the content, and a soft shadow so labels stay clear */
+.newtab.has-photo:has(.dithered)::before {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgb(0 0 0 / 0.2) 36%, rgb(0 0 0 / 0.62) 100%),
+    rgb(0 0 0 / 0.3);
+}
+.newtab.has-photo:has(.dithered) .newtab-label,
+.newtab.has-photo:has(.dithered) .newtab-hello {
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.7);
+}
+
+/* ---- the guided tour: the window dims except the part a step is about, with a card beside it ---- */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none; /* the dim is drawn by the lit box's shadow; only the card takes clicks */
+}
+.tour-card {
+  pointer-events: auto;
+}
+.tour-lit {
+  position: absolute;
+  border-radius: var(--r-4);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.5);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  top: 0;
+  left: 0;
+  transition:
+    transform var(--spring-space-dur, 0.3s) var(--spring-space, ease),
+    width var(--spring-space-dur, 0.3s) var(--spring-space, ease),
+    height var(--spring-space-dur, 0.3s) var(--spring-space, ease);
+  pointer-events: none;
+}
+.tour-lit.none {
+  transform: translate(50vw, 50vh);
+  width: 0;
+  height: 0;
+  outline: none;
+}
+.tour-card {
+  position: absolute;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 16px 12px;
+  border-radius: var(--r-pop);
+  background: color-mix(in srgb, var(--popover-bg, var(--card-bg)) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  color: var(--fg);
+  box-shadow: var(--float-shadow);
+  animation: tour-in var(--dur) var(--ease-snappy) both;
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.tour-card b {
+  font-size: 15px;
+}
+.tour-card p {
+  margin: 0;
+  color: var(--fg-dim);
+  line-height: 1.45;
+}
+.tour-card kbd {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-dim);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.tour-n {
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+.tour-acts {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.tour-acts button {
+  padding: 6px 12px;
+  border-radius: var(--r-3);
+  color: var(--fg);
+  background: var(--surface);
+}
+.tour-acts button:hover {
+  background: var(--surface-hover);
+}
+.tour-acts .tour-skip {
+  margin-right: auto;
+  background: transparent;
+  color: var(--fg-dim);
+}
+.tour-acts .primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.tour-acts .primary:hover {
+  filter: brightness(1.1);
+  background: var(--accent);
+}
+.tour-acts button:focus-visible {
+  outline: var(--ring);
+  outline-offset: 1px;
+}
+
+/* ---- tour: interactive bits (Tour.tsx) — a progress bar, a shortcut cue, and a tick when the step is done ---- */
+.tour-bar {
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--surface-active);
+  overflow: hidden;
+  margin: -2px 0 8px;
+}
+.tour-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.45s var(--ease);
+}
+.tour-cue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--r-3);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--fg);
+  font-size: 12.5px;
+  min-height: 32px;
+}
+.tour-cue kbd {
+  flex: none;
+  align-self: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.tour-cue.ok {
+  background: color-mix(in srgb, #4fb477 24%, transparent);
+}
+.tour-cue-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  animation: tour-pop 0.4s var(--ease);
+}
+.tour-lit.done {
+  outline-color: #4fb477;
+  animation: tour-litpulse 0.6s var(--ease);
+}
+.tour-tick {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #4fb477;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: tour-pop 0.42s var(--ease);
+}
+.tour-tick path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: tour-draw 0.4s 0.06s var(--ease) forwards;
+}
+@keyframes tour-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes tour-pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+@keyframes tour-litpulse {
+  0% {
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55);
+  }
+  40% {
+    box-shadow:
+      0 0 0 9999px rgb(0 0 0 / 0.55),
+      0 0 0 10px color-mix(in srgb, #4fb477 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-tick,
+  .tour-cue-ok,
+  .tour-lit.done {
+    animation: none;
+  }
+  .tour-tick path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Recover.tsx: what a render error shows instead of a blank window */
+.recover {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-5);
+  background: var(--overlay-solid, var(--bg));
+  color: var(--fg);
+  font-family: var(--font);
+  text-align: center;
+}
+.recover-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+.recover-sub {
+  margin: 0;
+  max-width: 420px;
+  font-size: var(--fs-m);
+  color: var(--fg-dim);
+}
+.recover-actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.recover-btn {
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-m);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.recover-btn:hover {
+  background: var(--surface-hover);
+}
+.recover-btn:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+.recover-btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}

@@ -1,0 +1,1137 @@
+/* ---- the right-click menu ---- */
+.cv-ctx-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+/* the board's right-click menu: a plain list on a quiet surface, one hairline, one soft shadow */
+.cv-ctx {
+  --ctx-hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  position: absolute;
+  z-index: 15;
+  min-width: 196px;
+  max-width: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  outline: none;
+  pointer-events: auto;
+  font-size: 13px;
+  line-height: 1;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  animation: cv-ctx-in 0.1s ease-out both;
+  scrollbar-width: thin;
+}
+.cv-ctx.sub {
+  min-width: 168px;
+}
+@keyframes cv-ctx-in {
+  from {
+    opacity: 0;
+  }
+}
+.cv-ctx-title {
+  padding: 7px 8px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg-dim);
+}
+.cv-ctx button[role='menuitem'],
+.cv-ctx button[role='menuitemcheckbox'] {
+  width: 100%;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  background: none;
+  cursor: default;
+}
+.cv-ctx-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-ctx-lead {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--fg);
+}
+.cv-ctx-dot {
+  --fc: var(--space);
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--fc);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.cv-ctx-more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-right: -4px;
+  color: var(--fg-dim);
+  opacity: 0.7;
+}
+.cv-ctx
+  button:is([role='menuitem'], [role='menuitemcheckbox']):is(
+    :hover,
+    :focus-visible,
+    :focus,
+    .open
+  ) {
+  background: var(--ctx-hover);
+  outline: none;
+}
+.cv-ctx button:is([role='menuitem'], [role='menuitemcheckbox'])[aria-disabled='true'] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cv-ctx button.danger {
+  color: var(--danger, #e5484d);
+}
+.cv-ctx button.danger:is(:hover, :focus-visible, :focus) {
+  background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent);
+}
+.cv-ctx kbd {
+  flex: none;
+  margin-left: 12px;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--fg-dim);
+  opacity: 0.8;
+}
+.cv-ctx-sep {
+  height: 1px;
+  margin: 4px 8px;
+  border: 0;
+  background: var(--border);
+}
+.cv-ctx-swatches {
+  display: flex;
+  gap: 5px;
+  padding: 6px 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-ctx {
+    animation: none;
+  }
+}
+.cv-note-edit {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  padding: 0;
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--fg);
+  background: transparent;
+  user-select: text;
+}
+.cv-pill.small {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.cv-prompt {
+  position: relative;
+}
+.cv-mention {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--pop-gap));
+  min-width: 240px;
+  max-width: 360px;
+  padding: 5px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+}
+.cv-mention button {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 12.5px;
+}
+.cv-mention button:hover {
+  background: var(--surface-hover);
+}
+
+/* ---- drawings: lines and shapes in one SVG layer, in board coordinates ---- */
+.cv {
+  --m0: var(--fg);
+  --m1: var(--accent);
+  --m2: #e5605a;
+  --m3: #ee9a3a;
+  --m4: #e8c547;
+  --m5: #4fb477;
+  --m6: #4f8fe8;
+  --m7: #a070e0;
+}
+.cv-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-marks .sel > path,
+.cv-marks path.sel {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 80%, transparent));
+}
+.cv-mark-text {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  text-align: center;
+  line-height: 1.25;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-family: var(--font);
+  user-select: none;
+}
+.cv-mark-text.plain {
+  justify-content: flex-start;
+  text-align: left;
+}
+.cv-mark-edit {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 6px;
+  text-align: center;
+  line-height: 1.25;
+  font-family: var(--font);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  user-select: text;
+}
+.cv-mark-handles .outline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+.cv-mark-handles .grip {
+  pointer-events: all;
+  fill: var(--overlay-solid);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+.cv-mark-handles circle.grip {
+  /* a curved arrow (rotate), with the usual hand where custom cursors are off */
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M5 12a7 7 0 1 1 2.05 4.95' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M2 9l3 4 3-4' fill='black' stroke='white' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E")
+      12 12,
+    grab;
+}
+.cv-draft {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+/* a pile of older results: the cards are folded away behind the first */
+.cv-frame.stack {
+  background: var(--card-bg);
+  box-shadow:
+    0 0 0 1px var(--border),
+    5px 5px 0 -1px var(--card-bg),
+    5px 5px 0 0 var(--border),
+    10px 10px 0 -1px var(--card-bg),
+    10px 10px 0 0 var(--border);
+}
+.cv-stack-open {
+  position: absolute;
+  inset: 44px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  color: var(--fg-dim);
+  background: var(--surface);
+  pointer-events: auto;
+  transition: background var(--dur-fast);
+}
+.cv-stack-open:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cv-stack-open b {
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cv-stack-open span {
+  font-size: 12px;
+}
+/* the card a citation points at */
+.cv-card.pulse {
+  animation: cv-pulse 1.4s ease-out;
+}
+@keyframes cv-pulse {
+  0%,
+  40% {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+  }
+  100% {
+    outline: 3px solid transparent;
+    outline-offset: 10px;
+  }
+}
+/* the sidebar or the top bar is out over the board: one backdrop layer blurs and dims everything under it (the
+   board, marks, card toolbars) in a single composited pass. Filtering the board itself re-rasterised every card and
+   broke their own backdrop blurs; the chrome above (bars, menus, popovers, z >= 12) stays crisp and fully opaque. */
+.cv::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0;
+  background: rgb(0 0 0 / 0.28);
+  backdrop-filter: blur(6px);
+  transition: opacity var(--dur) ease-out;
+}
+.cv.dim::after {
+  opacity: 1;
+}
+
+/* ---- the board: a calm flat surface with small, quiet dots (a 1x grid fading into a 4x one with zoom) ---- */
+.cv {
+  --board: var(--overlay-solid);
+  --dot: rgb(255 255 255 / 0.13);
+  background-color: var(--board);
+}
+/* the board's own colour under the dots: an opaque layer is cheaper to draw every frame of a pan than a clear one
+   (about 7% more frames where the window is drawn in software); nothing but the board's background is under it */
+.cv-grid {
+  background-color: var(--board);
+  background-image:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--dot) calc(var(--da, 1) * 100%), transparent) 0.85px,
+      transparent 1.25px
+    ),
+    radial-gradient(circle, var(--dot) 0.85px, transparent 1.25px);
+  background-size:
+    var(--ds, 24px) var(--ds, 24px),
+    var(--ds2, 96px) var(--ds2, 96px);
+}
+[data-scheme='light'] .cv {
+  --board: color-mix(in srgb, var(--space) calc(var(--tint, 0%) * 0.08), #fafafb);
+  --dot: rgb(0 0 0 / 0.14);
+}
+
+/* ---- sections: an opaque panel of their colour, a 1px edge of the same hue, a solid title pill ---- */
+.cv-frame {
+  --fill: color-mix(in srgb, #fff 7%, var(--board));
+  --line: color-mix(in srgb, #fff 13%, var(--board));
+  border-radius: 16px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+[data-scheme='light'] .cv-frame {
+  --fill: color-mix(in srgb, #000 4.5%, var(--board));
+  --line: color-mix(in srgb, #000 11%, var(--board));
+}
+.cv-frame[class*=' fc'] {
+  --fill: color-mix(in srgb, var(--fc) 17%, var(--board));
+  --line: color-mix(in srgb, var(--fc) 40%, var(--board));
+}
+[data-scheme='light'] .cv-frame[class*=' fc'] {
+  --fill: color-mix(in srgb, var(--fc) 12%, #fff);
+  --line: color-mix(in srgb, var(--fc) 34%, #fff);
+}
+.cv-frame.other,
+.cv-frame.private {
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cv-frame.sel,
+.cv-frame.hov.sel {
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 0 0 calc(1.5px * var(--hs, 1)) var(--accent);
+}
+.cv-frame.hov:not(.sel) {
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 0 0 calc(1px * var(--hs, 1)) color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.cv-frame.drop {
+  background: color-mix(in srgb, var(--accent) 10%, var(--fill));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.cv-frame-count {
+  background: transparent;
+  opacity: 0.8;
+}
+.cv-rz {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast);
+}
+.cv-frame.sel .cv-rz,
+.cv-frame.hov .cv-rz {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---- notes size themselves to their text; their handles resize them ---- */
+.cv-note {
+  transition:
+    height 0.18s var(--ease),
+    width 0.18s var(--ease),
+    box-shadow var(--dur-fast);
+}
+.cv.resizing .cv-note,
+.cv.dragging .cv-note {
+  transition: none;
+}
+.cv-note-measure {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: inherit;
+}
+.cv-note p,
+.cv-note textarea {
+  overflow: hidden;
+}
+.cv-nrz {
+  position: absolute;
+  opacity: 0;
+  pointer-events: auto;
+  z-index: 2;
+  transition: opacity var(--dur-fast);
+}
+.cv-note:hover .cv-nrz,
+.cv-note.sel .cv-nrz {
+  opacity: 1;
+}
+.cv-nrz.e {
+  top: 12px;
+  bottom: 12px;
+  right: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.cv-nrz.s {
+  left: 12px;
+  right: 12px;
+  bottom: -4px;
+  height: 8px;
+  cursor: ns-resize;
+}
+.cv-nrz.se {
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+  cursor: nwse-resize;
+  scale: var(--hs, 1);
+}
+
+/* ---- split view: the tabs side by side, one joined card ---- */
+.cv-splitbox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* concentric with the cards inside (their 14px radius plus the 12px padding) */
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--board));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, var(--board));
+  pointer-events: none;
+}
+/* the split view's title row, in its 32px lip: the label is its drag handle, and Unsplit takes it apart */
+.cv-splithead {
+  position: absolute;
+  left: 18px;
+  top: 2px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: scale(var(--hs, 1));
+  transform-origin: 0 50%;
+  pointer-events: auto;
+}
+.cv-splithead span {
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 80%, var(--fg));
+  cursor: grab;
+}
+.cv-splithead button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: var(--fg-dim);
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast),
+    color var(--dur-fast);
+}
+.cv-splitbox:hover .cv-splithead button,
+.cv-splithead:hover button,
+.cv-splithead button:focus-visible {
+  opacity: 1;
+}
+.cv-splithead button + button {
+  margin-left: -6px;
+}
+.cv-splithead button svg {
+  width: 14px;
+  height: 14px;
+}
+.cv-splithead button:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+/* inside a section: the same shape, a little lighter over the section's colour */
+.cv-splitbox.framed {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+/* a page dragged over another: the whole card is the target */
+.cv-card.split-into {
+  outline: none;
+}
+.cv-card.split-into::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  pointer-events: none;
+}
+/* ---- the preview: a quiet sheet over a dimmed, softly blurred board ---- */
+.cv-scrim {
+  background: color-mix(in srgb, var(--board, var(--overlay-solid)) 62%, transparent);
+  backdrop-filter: blur(6px) saturate(0.9);
+}
+.cv-panel {
+  border-radius: 12px;
+  background: var(--card-bg);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent),
+    0 20px 60px rgb(0 0 0 / 0.32);
+}
+
+/* one slim row: the page on the left (it gives way), then what comes and goes, then the tabs, then Ask, More and
+   the way back. The tabs hang from the fixed buttons at the right: a longer title, a button appearing, something
+   starting to play, never moves a tab that is already there. */
+.cv-panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 12px;
+  min-height: 0;
+  height: 34px;
+  padding: 0 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.cv-panel-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+.cv-panel-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+.cv-panel-title {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: -4px;
+}
+.cv-panel-title strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+}
+/* the site gives way first when the row is short */
+.cv-panel-title span {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+/* the site doubles as the address: click it (or Ctrl+L) to type another */
+.cv-panel-title .cv-panel-site {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--fg-dim);
+  cursor: text;
+}
+.cv-panel-title .cv-panel-site:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.cv-hzone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+.cv-hzone > :not(.cv-panel-title) {
+  flex: none;
+}
+.cv-hzone-c {
+  gap: 14px;
+}
+.cv-hzone-r,
+.cv-hvar {
+  justify-content: flex-end;
+}
+/* the slim bar's buttons, a size down from the board's own */
+.cv-panel-head .cv-hbtn,
+.cv-panel-head .cv-nav button {
+  width: 26px;
+  height: 26px;
+}
+/* every icon dead centre in its button (an inline svg rode the text baseline, 2px above the favicons beside it) */
+.cv-panel-head .cv-hbtn > svg,
+.cv-panel-head .cv-nav button > svg {
+  display: block;
+  margin: auto;
+}
+.cv-panel-head .cv-hbtn.cv-hask {
+  width: auto;
+}
+/* the address pill: icon, title and site in one quiet capsule. A long title gives way before the address, which
+   keeps room enough to see and click (Ctrl+L too); the title opens the address as well. */
+.cv-hzone-l .cv-panel-title strong {
+  flex: 0 1000 auto;
+  min-width: 24px;
+}
+.cv-hzone-l .cv-panel-title strong.edit {
+  cursor: text;
+}
+.cv-hzone-l .cv-panel-title .cv-panel-site,
+.cv-hzone-l .cv-panel-title > span:last-child {
+  flex: 0 1 auto;
+  min-width: min(140px, 40%);
+}
+.cv-hzone-l .cv-panel-title {
+  flex: 0 1 auto;
+  align-items: center;
+  height: 24px;
+  margin-left: 0;
+  padding: 0 10px 0 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.cv-panel-title .cv-panel-icon {
+  flex: none;
+  align-self: center;
+}
+.cv-panel-title .cv-sitebtn {
+  width: 20px;
+  height: 20px;
+  margin: 0 -2px;
+  border-radius: 5px;
+}
+.cv-panel-title .cv-sitebtn:hover {
+  background: var(--surface-hover);
+}
+.cv-panel-title .cv-sitebtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* previous / next among the section's cards */
+
+/* Reader / Snapshot / Live: words, the chosen one in full colour with a hairline under it */
+.cv-panel-head .cv-seg {
+  height: 100%;
+  gap: 14px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.cv-panel-head .cv-seg button {
+  position: relative;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  font-size: 12.5px;
+  color: var(--fg-dim);
+  background: none;
+  box-shadow: none;
+}
+.cv-panel-head .cv-seg button.on {
+  color: var(--fg);
+  background: none;
+  box-shadow: none;
+}
+.cv-panel-head .cv-seg button.on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--fg);
+}
+.cv-panel-head .cv-pill {
+  height: 26px;
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--fg-dim);
+  background: transparent;
+}
+.cv-panel-head .cv-pill:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.cv-panel-head .cv-pill.on {
+  color: var(--fg);
+}
+
+/* the actions: same-weight line icons, quiet until hovered */
+.cv-hacts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cv-hbtn,
+.cv-hbtn:hover,
+.cv-hbtn.on {
+  color: var(--accent);
+}
+.cv-hbtn.quiet:not(:hover) {
+  opacity: 0.45;
+}
+.cv-hbtn:focus-visible,
+.cv-hbtn.cv-hask {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.cv-hzoom {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+  background: var(--surface-hover);
+}
+.cv-hzoom:hover {
+  color: var(--fg);
+}
+.cv-findrow {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.cv-findrow .findbar {
+  width: min(360px, 100%);
+  margin: 0;
+}
+
+/* an open card takes the whole board, edge to edge: no sheet edge or shadow, the board's own corners */
+.cv-panel {
+  border-radius: var(--radius-m);
+  box-shadow: none;
+}
+/* the toolbar steps out of its way, down and out, and back when it closes */
+.cv-bar {
+  transition:
+    opacity 0.18s ease,
+    translate 0.22s var(--ease),
+    left 0.34s var(--ease); /* moves over as the conversation dock slides in or out, with it */
+}
+/* resizing the dock by its edge: the bar follows the pointer, not a beat behind it */
+.cv:has(.cv-dock-rz.on) .cv-bar {
+  transition: none;
+}
+.cv.reading .cv-bar {
+  opacity: 0;
+  translate: -50% 24px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-bar {
+    transition: opacity var(--dur-fast);
+  }
+
+  .cv.reading .cv-bar {
+    translate: -50% 0;
+  }
+}
+/* the board's own top bar steps back while a card is open (Esc still closes the card first) */
+.cv-top {
+  transition: opacity var(--dur-fast);
+}
+.cv-top.under {
+  opacity: 0;
+  pointer-events: none;
+}
+.cv-reader {
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  line-height: 1.7;
+  padding-top: 36px;
+}
+.cv-reader p.li {
+  position: relative;
+  padding-left: 1.2em;
+  text-indent: 0;
+}
+.cv-reader p.li::before {
+  content: '';
+  position: absolute;
+  left: 0.3em;
+  top: 0.75em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+}
+.cv-pdf-reader {
+  background: color-mix(in srgb, var(--fg) 5%, var(--card-bg));
+}
+.cv-pdf-count {
+  display: none;
+}
+.cv-pdf-tools {
+  position: sticky;
+  left: 100%;
+  bottom: 14px;
+  float: right;
+  margin-right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgb(0 0 0 / 0.66);
+  backdrop-filter: blur(8px);
+}
+.cv-pdf-tools button {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 15px;
+}
+.cv-pdf-tools button:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.cv-pdf-zoom {
+  min-width: 40px;
+  text-align: center;
+}
+.cv-pdf-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 6px;
+  background: rgb(255 255 255 / 0.3);
+}
+.cv-pdf-tools > span:last-child {
+  padding-right: 8px;
+}
+
+/* ---- the prompt keeps quiet on focus: the pill's own inset line, no accent ring on the field inside ---- */
+.cv-prompt input:focus-visible,
+.cv-dock-qrow input:focus-visible,
+.cv-mark-edit:focus-visible,
+.cv-table-edit input:focus-visible {
+  outline: none;
+}
+
+/* ---- blocks: table, checklist, code (in board units; the text scales with the board) ---- */
+.cv-marks foreignObject.editing,
+.cv-marks foreignObject.block {
+  overflow: visible;
+}
+.cv-marks foreignObject.editing {
+  pointer-events: all;
+}
+.cv-block {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font);
+  color: var(--fg);
+  background: var(--card-bg);
+  border-radius: var(--r-3);
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-1);
+  user-select: none;
+}
+.cv-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.cv-table th,
+.cv-table td {
+  padding: 0 0.6em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  border: 1px solid var(--border);
+}
+.cv-table th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mc) 14%, transparent);
+}
+.cv-check {
+  list-style: none;
+  padding: 16px 12px;
+}
+.cv-check li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.cv-check li span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cv-check button {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  border-radius: var(--r-1);
+  box-shadow: inset 0 0 0 1.5px var(--fg-dim);
+  pointer-events: all;
+  cursor: pointer;
+}
+.cv-check li.done button {
+  background: var(--mc)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.4 6.8 11 12 5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 90% no-repeat;
+  box-shadow: none;
+}
+.cv-check li.done span {
+  color: var(--fg-dim);
+  text-decoration: line-through;
+}
+.cv-code {
+  padding: 16px;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+.cv-mark-edit.block {
+  padding: 16px 12px;
+  text-align: left;
+  line-height: 28px;
+  border-radius: var(--r-3);
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.cv-mark-edit.code {
+  padding: 16px;
+  line-height: 20px;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+.cv-table-edit {
+  width: max-content;
+  min-width: 100%;
+  border-radius: var(--r-3);
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+  font-family: var(--font);
+}
+.cv-table-edit table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cv-table-edit td {
+  border: 1px solid var(--border);
+}
+.cv-table-edit input {
+  width: 100%;
+  min-width: 6em;
+  height: 34px;
+  padding: 0 0.6em;
+  border: 0;
+  font: inherit;
+  color: var(--fg);
+  background: transparent;
+}
+.cv-table-edit input:focus {
+  background: var(--surface);
+}
+.cv-table-more {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+}
+.cv-table-more button {
+  padding: 2px 8px;
+  border-radius: var(--r-2);
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+}
+.cv-table-more button:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.cv-mark-handles .grip.ew {
+  cursor: ew-resize;
+}
+.cv-marks .locked .cv-mark-handles .outline {
+  stroke: var(--fg-dim);
+}
+
+/* ---- the bar over selected drawings ---- */
+.cv-swatch.none {
+  background:
+    linear-gradient(135deg, transparent 45%, var(--m2) 45% 55%, transparent 55%), var(--surface);
+}
+.cv-msize {
+  min-width: 52px;
+  font-size: var(--fs-s);
+  text-align: center;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-mmenu-host {
+  position: relative;
+}
+.cv-mmenu {
+  left: 50%;
+  bottom: auto;
+  top: calc(100% + var(--pop-gap));
+  translate: -50% 0;
+  min-width: 190px;
+}
+.cv-mmenu button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cv-mmenu button {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+/* the frame popover is drawn on the screen, not the board: no counter-scale, and it never leaves the window */
+.cv-fbar.screen {
+  z-index: 11;
+  transform-origin: 50% 100%;
+  transform: translate(-50%, calc(-100% - 10px));
+}
+.cv-fbar.screen.below {
+  transform-origin: 50% 0;
+  transform: translate(-50%, 10px);
+}
+.cv-mbar.below {
+  transform-origin: 50% 0;
+  transform: translate(-50%, 14px) scale(calc(1 / var(--vk, 1)));
+}
+.cv-mbar.below .cv-mmenu {
+  top: auto;
+  bottom: calc(100% + var(--pop-gap));
+}
+.cv-saved {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+}
+
+/* ---- even spacing: both gaps drawn the same, in the accent ---- */
+.cv-guides .gap.even line {
+  stroke: var(--accent);
+  stroke-dasharray: none;
+}
+.cv-guides .gap.even text {
+  stroke: var(--accent);
+}

@@ -1,0 +1,934 @@
+/* ---- new tab: the time, one big input and your most used sites as tiles, on a wash of the space colour ---- */
+.newtab {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: 4vh;
+  background:
+    radial-gradient(
+      1100px 620px at 50% -10%,
+      color-mix(in srgb, var(--space) 22%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      700px 420px at 85% 110%,
+      color-mix(in srgb, var(--space) 10%, transparent),
+      transparent
+    ),
+    var(--stage-bg);
+}
+.newtab-body {
+  width: min(680px, 90%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 30px;
+  animation: nt-in 0.4s var(--ease) both;
+}
+@keyframes nt-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.newtab-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.newtab-clock {
+  font-size: 76px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.newtab-hello {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: var(--fs-xl);
+  color: var(--fg-dim);
+}
+.newtab-hello span {
+  opacity: 0.7;
+}
+.newtab-hello span::before {
+  content: '\00b7';
+  margin-right: 10px;
+}
+.newtab-site:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+.newtab-sites {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px 12px;
+}
+.newtab-site {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 104px;
+  padding: 4px;
+  border-radius: var(--r-5);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  animation: nt-in 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 30ms + 80ms);
+  transition: color var(--dur-fast);
+}
+.newtab-site:hover {
+  color: var(--fg);
+}
+.newtab-tile {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-6);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition:
+    background var(--dur-fast),
+    transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.newtab-site:hover .newtab-tile {
+  background: var(--surface-hover);
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 12px 24px -12px rgb(0 0 0 / 0.5);
+}
+.newtab-site:active .newtab-tile {
+  transform: scale(0.95);
+}
+.newtab-tile img,
+.newtab-tile .site-globe {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-3);
+}
+.newtab-tile img {
+  object-fit: contain;
+}
+.newtab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.newtab-private {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.newtab-private button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  opacity: 0.75;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast),
+    opacity var(--dur-fast);
+}
+.newtab-private button:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+  opacity: 1;
+}
+/* the smart part (AI on): a usual site, articles to go back to, boards */
+.newtab-smart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.newtab-smart section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.newtab-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-4);
+  text-align: left;
+  transition: background var(--dur-fast);
+}
+.newtab-row:hover {
+  background: var(--surface-hover);
+}
+.newtab-row .newtab-tile {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-3);
+}
+.newtab-row .newtab-tile img,
+.newtab-row .newtab-tile b {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-1);
+  font-size: var(--fs-m);
+}
+.newtab-row > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.newtab-row > span:last-child b,
+.newtab-row > span:last-child i {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.newtab-row > span:last-child b {
+  color: var(--fg);
+  font-size: var(--fs-m);
+  font-weight: 550;
+}
+.newtab-row > span:last-child i {
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  font-style: normal;
+}
+.newtab-boards {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2) !important;
+}
+.newtab-boards button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--board) 18%, var(--surface));
+  color: var(--fg);
+  font-size: var(--fs-s);
+  transition: background var(--dur-fast);
+}
+.newtab-boards button:hover {
+  background: color-mix(in srgb, var(--board) 30%, var(--surface-hover));
+}
+@media (max-width: 560px) {
+  .newtab-clock {
+    font-size: 56px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .newtab-body,
+  .newtab-site {
+    animation: none;
+  }
+}
+
+/* the daily photo: under everything, with a scrim so the text stays readable, and the page turns to light-on-dark */
+.newtab-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.1); /* room to drift (see useParallax) */
+  transition: opacity 0.8s var(--ease);
+  will-change: transform;
+}
+.newtab.has-photo .newtab-photo {
+  opacity: 1;
+}
+.newtab.has-photo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  /* a vignette: the corners darker than the middle, over an even dim */
+  background:
+    radial-gradient(ellipse at 50% 45%, transparent 38%, rgb(0 0 0 / 0.55) 100%), rgb(0 0 0 / 0.26);
+  pointer-events: none;
+}
+.newtab.has-photo {
+  --fg: #fff;
+  --fg-dim: rgb(255 255 255 / 0.82);
+  --surface: rgb(255 255 255 / 0.16);
+  --surface-hover: rgb(255 255 255 / 0.24);
+  --surface-active: rgb(255 255 255 / 0.3);
+  --border: rgb(255 255 255 / 0.2);
+  color: #fff;
+}
+.newtab.has-photo .newtab-tile {
+  backdrop-filter: blur(14px);
+}
+.newtab.has-photo .newtab-clock {
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.35);
+}
+[data-fx='low'] .newtab.has-photo .newtab-tile {
+  backdrop-filter: none;
+}
+.newtab-body {
+  position: relative;
+  z-index: 2;
+}
+
+/* frosted glass: everything clickable on the new tab is one even, heavily frosted pane tinted with the space colour, with no outline */
+.newtab {
+  --glass: color-mix(in srgb, var(--space) 52%, transparent);
+  --glass-hover: color-mix(in srgb, var(--space) 68%, transparent);
+  --glass-rim: 0 8px 24px -10px rgb(0 0 0 / 0.45);
+}
+.newtab-tile,
+.newtab-private button {
+  background: var(--glass);
+  backdrop-filter: blur(34px) saturate(1.5);
+  box-shadow: var(--glass-rim);
+  color: var(--fg);
+}
+.newtab-private button {
+  opacity: 1;
+}
+.newtab-site:hover .newtab-tile,
+.newtab-private button:hover {
+  background: var(--glass-hover);
+  box-shadow: var(--glass-rim);
+}
+.newtab-site .newtab-label,
+.newtab-hello,
+.newtab-clock {
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.45);
+}
+.newtab:not(.has-photo) .newtab-site .newtab-label,
+.newtab:not(.has-photo) .newtab-hello,
+.newtab:not(.has-photo) .newtab-clock {
+  text-shadow: none;
+}
+[data-fx='low'] .newtab-tile,
+[data-fx='low'] .newtab-private button {
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--space) 70%, rgb(24 24 32));
+}
+
+.newtab-bg {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-5);
+  background: var(--glass);
+  backdrop-filter: blur(34px) saturate(1.5);
+  box-shadow: var(--glass-rim);
+  color: var(--fg);
+  opacity: 0.85;
+  transition:
+    background var(--dur-fast),
+    opacity var(--dur-fast),
+    transform var(--dur) var(--ease);
+}
+.newtab-bg:hover {
+  background: var(--glass-hover);
+  opacity: 1;
+}
+.newtab-bg:active {
+  transform: scale(0.94);
+}
+.newtab-bg svg {
+  width: 18px;
+  height: 18px;
+}
+[data-fx='low'] .newtab-bg {
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--space) 70%, rgb(24 24 32));
+}
+
+/* ---- command bar ---- */
+/* the gap is only a few pixels, so the grab area reaches into the neighbouring panes */
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.divider.row::before {
+  left: -7px;
+  right: -7px;
+}
+.divider.col::before {
+  top: -7px;
+  bottom: -7px;
+}
+
+/* ---- auto-hidden top bar ---- */
+.stage-wrap.with-strip.no-bar {
+  padding-top: var(--edge);
+}
+
+/* ---- thin, quiet scrollbars everywhere ---- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(128 128 140 / 0.35) transparent;
+}
+
+/* ---- command bar ---- */
+.addr-display.placeholder {
+  color: var(--fg-dim);
+}
+.pal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 11vh;
+  background: rgb(0 0 0 / 0.28);
+}
+.pal-backdrop.popover {
+  position: fixed;
+  z-index: 60;
+  display: block;
+  padding: 0;
+  background: transparent;
+}
+.pal {
+  width: min(640px, 92%);
+  max-height: min(520px, 74%);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-5);
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  overflow: hidden;
+}
+.pal.popover {
+  position: fixed;
+  max-height: min(440px, calc(100vh - 80px));
+  border-radius: var(--r-4);
+}
+.pal-input {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 14px;
+  color: var(--fg-dim);
+}
+.pal-input input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-l);
+  user-select: text;
+}
+.pal-list {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--border);
+  overscroll-behavior: contain;
+}
+.pal-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: var(--r-3);
+  cursor: default;
+}
+.pal-row.selected {
+  background: var(--surface-active);
+}
+.pal-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+}
+.pal-fav {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+.pal-noicon {
+  display: grid;
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+.pal-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-m);
+}
+.pal-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pal-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+.pal-kind {
+  flex: none;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+/* the tabs used last, as pictures, before anything is typed: Alt+1 .. Alt+5 */
+.pal-recent {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+}
+.pal-recent-tab {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.pal-recent-tab:hover {
+  background: var(--surface-active);
+}
+.pal-recent-pic {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.pal-recent-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+.pal-recent-pic .pal-recent-fav {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.pal-recent-pic kbd {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--fg-dim);
+  background: var(--popover-bg);
+}
+.pal-recent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+}
+/* a tab's picture, at the end of its row (fits the row: the list never changes height as the pick moves) */
+.pal-preview {
+  flex: none;
+  width: 48px;
+  height: 30px;
+  border-radius: 5px;
+  object-fit: cover;
+  object-position: top left;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.pal-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--fg-dim);
+  font-size: var(--fs-m);
+}
+
+/* behind the command bar the page is a stored snapshot; soften it instead of showing it stretched */
+.pane-frozen {
+  transition:
+    filter var(--dur),
+    transform var(--dur);
+}
+@keyframes frozen-blur-in {
+  from {
+    filter: blur(0) brightness(1);
+  }
+}
+.panes.fb-slight .pane-frozen,
+.panes.fb-strong .pane-frozen {
+  animation: frozen-blur-in 0.3s var(--ease) both;
+}
+.panes.fb-slight .pane-frozen {
+  filter: blur(3px) brightness(1); /* no scaling: the picture stays exactly where the page was */
+}
+.panes.fb-strong .pane-frozen {
+  filter: blur(8px) brightness(0.92);
+}
+/* blurring is GPU work: efficient mode shows the stored picture as it is */
+[data-fx='low'] .panes .pane-frozen {
+  filter: none;
+  animation: none;
+}
+
+/* the tab whose page is floating in picture in picture */
+/* the popover is the address bar grown larger: same corners and inner spacing */
+.pal.popover {
+  border-radius: var(--pal-r, 8px) var(--pal-r, 8px) 12px 12px;
+  box-shadow: var(--float-shadow);
+}
+.pal.popover.up {
+  flex-direction: column-reverse;
+  border-radius: 12px 12px var(--pal-r, 8px) var(--pal-r, 8px);
+  transform-origin: bottom center;
+}
+.pal.popover .pal-input {
+  padding: 0 12px;
+  gap: 8px;
+}
+.pal.popover .pal-input input {
+  font-size: calc(13px * var(--addr));
+}
+
+/* save-password prompt: a card under the address bar, or the same card in the popover view */
+.sp-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: 8px;
+  animation: sp-open 0.4s var(--ease);
+}
+@keyframes sp-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.sp-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.sp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-5);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.sp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-tile {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-3);
+  color: var(--space);
+  background: color-mix(in srgb, var(--space) 16%, transparent);
+}
+.sp-tile svg {
+  width: 17px;
+  height: 17px;
+}
+.sp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sp-text b {
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--fg);
+}
+.sp-text span {
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-x,
+.sp-eye {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.sp-x {
+  align-self: flex-start;
+  width: 24px;
+  height: 24px;
+  margin: -2px -2px 0 0;
+  border-radius: var(--r-4);
+}
+.sp-eye {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-3);
+}
+.sp-x:hover,
+.sp-eye:hover {
+  background: var(--surface-active);
+  color: var(--fg);
+}
+.sp-fields {
+  border-radius: var(--r-4);
+  background: var(--surface);
+  overflow: hidden;
+}
+.sp-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  font-size: var(--fs-s);
+}
+.sp-field + .sp-field::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 0;
+  height: 1px;
+  background: var(--border);
+}
+.sp-key {
+  flex: none;
+  width: 68px;
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+}
+.sp-val {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.sp-val.mask {
+  letter-spacing: 2px;
+  color: var(--fg-dim);
+}
+.sp-val.mono {
+  font-family: ui-monospace, Consolas, monospace;
+  user-select: text;
+}
+.sp-actions {
+  display: flex;
+  gap: 8px;
+}
+.sp-btn {
+  flex: 1;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-3);
+  background: var(--surface-active);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  font-weight: 550;
+  white-space: nowrap;
+  transition:
+    filter var(--dur-fast),
+    transform var(--dur-fast) var(--ease);
+}
+.sp-btn:hover {
+  filter: brightness(1.15);
+}
+.sp-btn:active {
+  transform: scale(0.97);
+}
+.sp-btn.primary {
+  background: var(--space);
+  color: #fff;
+}
+.sp-x:focus-visible,
+.sp-eye:focus-visible,
+.sp-btn:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-wrap {
+    animation: none;
+  }
+}
+
+/* update ready: a quiet pill above the sidebar footer, because a restart is waiting */
+.update-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-4);
+  background: color-mix(in srgb, var(--space) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--space) 45%, transparent);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  font-weight: 550;
+  text-align: left;
+  transition:
+    background var(--dur-fast),
+    transform var(--dur-fast) var(--ease);
+}
+.update-pill:hover {
+  background: color-mix(in srgb, var(--space) 32%, transparent);
+}
+.update-pill:active {
+  transform: scale(0.98);
+}
+.update-pill i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--space);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--space) 30%, transparent);
+}
+.update-pill span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- scroll fades ----
+   The top and bottom edges of a scrolling list or popover dissolve while there is more to see in that
+   direction, and stay crisp when there is not. Driven by the scroll position itself (no script), and
+   inert when the content fits. Only on elements without their own shadow, since a mask clips shadows. */
+@property --fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bot {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  0% {
+    --fade-top: 0px;
+    --fade-bot: var(--fade-size, 22px);
+  }
+  6% {
+    --fade-top: var(--fade-size, 22px);
+  }
+  94% {
+    --fade-bot: var(--fade-size, 22px);
+  }
+  100% {
+    --fade-top: var(--fade-size, 22px);
+    --fade-bot: 0px;
+  }
+}
+/* every scrolling list and menu without a shadow of its own (one with a shadow scrolls in an inner list instead,
+   as the board's notifications do: a mask clips everything outside the box, the shadow and edge too, which is why the
+   space menu is not here) */
+/* One rule for every one of them (a second copy of the keyframes once overrode these with other names, so most
+   lists lost their bottom fade). Readers and documents scroll here too: their text fades under the edge as well. */
+.tab-list,
+.taskview,
+.pal-list,
+.perm-sources,
+.perm-certs,
+.space-pop-scroll,
+.cv-cmd-list,
+.cv-dock-scroll,
+.cv-bell-scroll,
+.cv-chat-list,
+.cv-nc-list,
+.cv-reader,
+.cv-pdf-reader,
+.cv-answer-full,
+.pn-body,
+.share-grid,
+.chat-history,
+.chat-scroll,
+.ask-body,
+.pr-scroll,
+.pr-form {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bot)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bot)),
+    transparent 100%
+  );
+  animation: scroll-fade linear both;
+  animation-timeline: scroll(self block);
+}

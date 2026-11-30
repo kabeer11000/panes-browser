@@ -1,0 +1,691 @@
+/* ---- the toolbar, after FigJam's: a roomy white bar; the chosen tool sits on a solid accent pill that springs from
+   tool to tool; the pencil and the sticky pad are objects standing in the bar, cut off by its floor, and rise when
+   hovered or picked; every motion here is one of the shared springs (motion.ts) ---- */
+.cv-bar {
+  gap: 2px;
+  padding: 5px 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 1px 2px rgb(0 0 0 / 0.06),
+    0 10px 30px -6px rgb(0 0 0 / 0.18);
+}
+.cv-bar .cv-sep {
+  height: 22px;
+  margin: 0 5px;
+  opacity: 0.8;
+}
+.cv-bar .cv-tool {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--fg);
+}
+.cv-bar .cv-tool > svg {
+  width: 19px;
+  height: 19px;
+}
+.cv-bar .cv-tool:hover:not(:disabled):not(.on) {
+  background: var(--surface-hover);
+}
+.cv-bar .cv-zoom {
+  height: 34px;
+  border-radius: 9px;
+}
+.cv-bar-pill {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  height: 34px;
+  width: var(--pill-w, 0);
+  translate: var(--pill-x, 0) 0;
+  border-radius: 9px;
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 1px 3px rgb(0 0 0 / 0.18);
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    translate var(--spring-snappy-dur) var(--spring-snappy),
+    width var(--spring-snappy-dur) var(--spring-snappy),
+    scale var(--spring-bouncy-dur) var(--spring-bouncy),
+    opacity 0.16s ease;
+  pointer-events: none;
+}
+.cv-bar.has-pill .cv-bar-pill {
+  opacity: 1;
+  scale: 1;
+}
+.cv-bar .cv-tool,
+.cv-bar .cv-zoom {
+  position: relative;
+}
+.cv-bar .cv-tool.on {
+  background: none; /* the pill is its background */
+  color: var(--accent-fg, #fff);
+  transition: color 0.12s ease;
+}
+.cv-bar .cv-tool > svg,
+.cv-bar .cv-tool > span {
+  transition:
+    translate var(--spring-snappy-dur) var(--spring-snappy),
+    scale var(--spring-snappy-dur) var(--spring-snappy),
+    rotate var(--spring-bouncy-dur) var(--spring-bouncy);
+}
+.cv-bar .cv-tool:hover:not(:disabled):not(.cv-phys) > svg {
+  scale: 1.08;
+}
+.cv-bar .cv-tool:active:not(:disabled) > svg {
+  scale: 0.86;
+  transition-duration: 0.07s;
+}
+.cv-bar .cv-tool:disabled {
+  cursor: default;
+}
+/* the shapes cluster is a bigger drawing: it gets its own room */
+.cv-bar .cv-cluster {
+  width: 40px;
+}
+.cv-bar .cv-cluster > svg {
+  width: 25px;
+  height: 25px;
+}
+.cv-bar .cv-cluster.on {
+  color: var(--fg);
+}
+.cv-bar .cv-cluster.on > svg {
+  color: var(--accent-fg, #fff);
+}
+/* the round plus at the end, its cross turning to an x while its menu is open */
+.cv-bar .cv-plus {
+  width: 28px;
+  height: 28px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--surface-hover);
+}
+.cv-bar .cv-plus > svg {
+  width: 15px;
+  height: 15px;
+}
+.cv-bar .cv-plus.open > svg {
+  rotate: 45deg;
+}
+/* the objects: they stand on the bar's floor and are cut off by it (the clip only bites at the bottom) */
+.cv-bar .cv-phys-slot {
+  align-self: stretch;
+}
+.cv-bar .cv-phys {
+  align-self: center;
+  height: 44px; /* the bar's full height (34 + its padding): the art never makes the bar taller */
+  margin: -5px 0;
+  border-radius: 0;
+  overflow: visible;
+  clip-path: inset(-40px -8px 0 -8px);
+  align-items: flex-start;
+}
+.cv-bar .cv-phys:hover:not(.on) {
+  background: none;
+}
+.cv-bar .cv-phys.pencil {
+  width: 28px;
+}
+.cv-bar .cv-phys.sticky {
+  width: 46px;
+}
+.cv-bar .cv-phys > svg {
+  width: auto;
+  height: 46px;
+  flex: none;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.18));
+  translate: 0 12px;
+  transition:
+    translate var(--spring-bouncy-dur) var(--spring-bouncy),
+    rotate var(--spring-bouncy-dur) var(--spring-bouncy),
+    filter 0.2s ease;
+}
+.cv-bar .cv-phys.sticky > svg {
+  height: 41px;
+  translate: 0 14px;
+  rotate: -4deg;
+}
+.cv-bar .cv-phys:hover > svg {
+  translate: 0 6px;
+}
+.cv-bar .cv-phys.pencil:hover > svg {
+  rotate: -5deg;
+}
+.cv-bar .cv-phys.sticky:hover > svg {
+  translate: 0 8px;
+  rotate: -1deg;
+}
+/* picked: it stands up out of the bar */
+.cv-bar .cv-phys.on > svg {
+  translate: 0 -4px;
+  rotate: 0deg;
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.2));
+}
+.cv-bar .cv-phys.sticky.on > svg {
+  translate: 0 -2px;
+  rotate: 2deg;
+}
+.cv-bar .cv-phys:active > svg {
+  scale: 0.94;
+  transition-duration: 0.07s;
+}
+/* a tool with a menu: a small mark in its corner (click it again, or right-click, for the menu) */
+.cv-tool.has-menu::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.55;
+}
+.cv-bar .cv-menu {
+  /* from the bar's edge: what it hangs from sits --bar-inset inside the bar */
+  bottom: calc(100% + var(--bar-inset, 5px) + var(--pop-gap));
+  border-radius: 14px;
+  padding: 6px;
+  transform-origin: 24px 100%;
+  animation: cv-menu-pop var(--spring-snappy-dur) var(--spring-snappy) both;
+}
+/* a split button (28px) is centred in the bar's 34: 3px more in than its padding */
+.cv-bar .cv-split {
+  --bar-inset: 8px;
+}
+.cv-bar .cv-phys-slot .cv-menu {
+  bottom: calc(100% + 18px);
+}
+.cv-menu-sep {
+  display: block;
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border);
+}
+@keyframes cv-menu-pop {
+  from {
+    opacity: 0;
+    scale: 0.9;
+    translate: 0 8px;
+  }
+}
+.cv.entering .cv-bar {
+  animation: cv-bar-spring var(--spring-bouncy-dur) var(--spring-bouncy) 0.08s both;
+}
+@keyframes cv-bar-spring {
+  from {
+    opacity: 0;
+    translate: -50% 36px;
+    scale: 0.92;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-bar-pill,
+  .cv-bar .cv-tool > svg {
+    transition: none;
+  }
+  .cv-bar .cv-menu,
+  .cv.entering .cv-bar {
+    animation: none;
+  }
+}
+/* a menu open from the bar goes over the toasts and banners that sit just above the bar */
+.cv-bar:has(.cv-menu) {
+  z-index: 14;
+}
+
+/* The recent tabs are icons in equal slots: the strip keeps one width and no tab ever moves; the open one is marked by
+   the pill alone (its name is already at the left of the header; every name is on hover) */
+.cv-recent button {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.cv-recent button > span:last-child {
+  display: none;
+}
+
+/* a card picture that had to be waited for (Pic.tsx) comes in softly rather than popping */
+.cv-pic-in {
+  animation: cv-pic-in 180ms ease-out;
+}
+@keyframes cv-pic-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-pic-in {
+    animation: none;
+  }
+}
+
+/* Settings, Preview toolbar: Bottom. The panel is turned over, the page above and its toolbar below, and what the
+   toolbar opens rises from it instead of dropping */
+.cv-panel.bar-bottom {
+  flex-direction: column-reverse;
+}
+.cv-panel.bar-bottom .cv-panel-head {
+  /* its last buttons keep clear of the downloads bin's sliver: a native view over the window's bottom edge from
+     WIDTH + INSET to INSET px off the right (main/dock.ts) that takes every click there, plus a little room */
+  padding-right: 120px;
+  border-bottom: 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+/* ---- the tab strip (TabStrip.tsx): the same row on the board (top centre) and in the preview's header ---- */
+/* on the board: on a quiet plate of its own, centred over the board (clear of the conversation column) */
+.cv-strip-row {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 520px);
+  /* backwards, not both: a fade still held once it is over keeps the row an opacity layer, the backdrop root of the
+     frosted plates and lists in it, which then blurred only the empty row (see-through, never frosted) */
+  animation: cv-fade 0.2s ease-out backwards;
+  transition: left 0.34s var(--ease);
+}
+.cv-strip.board {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--fg) 12%, transparent),
+    0 8px 24px rgb(0 0 0 / 0.22);
+}
+/* the bell on its own round plate, the strip's height */
+.cv-strip-bellbox {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.cv-strip-bellbox .cv-strip-bell {
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  border-radius: 50%;
+}
+.cv-strip-bellbox .cv-strip-bell > b {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  box-shadow: 0 0 0 2px var(--chrome, var(--popover-bg));
+}
+/* a tab with something new: how many, small, on its icon's top right corner, cut out of the strip by a ring */
+.cv-recent button > .cv-unread {
+  position: absolute;
+  top: -2px;
+  left: calc(50% + 5px);
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--badge-bg);
+  box-shadow: 0 0 0 1.5px var(--chrome, var(--popover-bg));
+  pointer-events: none;
+}
+.cv-recent button > .cv-unread.dot {
+  top: 3px;
+  left: calc(50% + 4px);
+  min-width: 7px;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+}
+/* what plays: a moving level and its name, then play or pause, set off from the tabs by a hairline */
+.cv-strip-play {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  /* one width whatever plays: a longer title never pushes the tabs beside it along (it ends in an ellipsis) */
+  width: 196px;
+  padding-right: 6px;
+  margin-right: 2px;
+  color: var(--fg);
+}
+.cv-strip-play::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.cv-strip-play-go {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  color: inherit;
+}
+.cv-strip-play-go:hover,
+.cv-strip-play-btn:hover {
+  background: var(--surface-hover);
+}
+.cv-strip-play.call .cv-eq {
+  color: var(--badge-bg);
+}
+.cv-strip-play .cv-eq {
+  color: var(--accent);
+}
+.cv-strip-call {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cv-strip-call > span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+.cv-strip-call > span > svg {
+  width: 13px;
+  height: 13px;
+}
+/* live: the badge's red, as the tab's own call dot; muted: quiet */
+.cv-strip-call > .on {
+  color: var(--badge-bg);
+}
+.cv-strip-call > .off {
+  color: color-mix(in srgb, var(--fg) 50%, transparent);
+}
+.cv-strip-play-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-strip-play-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: inherit;
+}
+.cv-strip-play-btn:focus-visible,
+.cv-strip-play-go:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ---- now playing, every space (NowPlaying in TabStrip.tsx): today's pill, a +N, and the list it opens into ---- */
+.cv-island {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.cv-island-head {
+  display: flex;
+  align-items: center;
+}
+/* the hairline that sets what plays apart from the tabs goes after the whole island, +N included */
+.cv-island .cv-strip-play {
+  margin-right: 0;
+}
+.cv-island .cv-strip-play::after {
+  display: none;
+}
+.cv-strip .cv-island {
+  padding-right: 6px;
+  margin-right: 2px;
+}
+.cv-strip .cv-island::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+/* playing in another space: its space's icon before the name */
+.cv-island-space {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 2px 0 4px;
+}
+.cv-island-more {
+  flex: none;
+  height: 22px;
+  min-width: 26px;
+  margin: 0 6px 0 -2px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--fg);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cv-island-more:hover,
+.cv-island-more[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.cv-island-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* the list grows out of the pill, below it (above it when the preview's bar is at the bottom) */
+.cv-island-list {
+  --leave-y: -4px; /* it drops from the strip: it leaves upward (<Presence>) */
+  position: absolute;
+  top: calc(100% + var(--pop-gap));
+  left: -4px;
+  z-index: 30;
+  width: 360px;
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  transform-origin: top left;
+  animation: cv-nc-in 0.26s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* on the board's strip the island sits inside the plate's 3px padding: the gap is from the plate's edge */
+.cv-strip.board .cv-island-list {
+  top: calc(100% + 3px + var(--pop-gap));
+}
+.cv-panel.bar-bottom .cv-island-list {
+  top: auto;
+  bottom: calc(100% + var(--pop-gap));
+  transform-origin: bottom left;
+}
+.cv-island-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+  padding-right: 2px;
+  border-radius: 8px; /* concentric: the list's radius less its padding */
+  color: var(--fg);
+}
+.cv-island-row:hover {
+  background: var(--surface-hover);
+}
+.cv-island-row.here {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.cv-island-go {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+}
+.cv-island-go:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cv-island-row .cv-eq {
+  color: var(--accent);
+}
+.cv-island-row.call .cv-strip-call > .on {
+  color: var(--badge-bg);
+}
+.cv-island-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-island-where {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 110px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+/* in the tab view's top bar: at the end of its left side, against the address bar (the bar keeps the address centred) */
+.strip-island {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+/* a notification's words, for a few seconds, floating beside its tab over the strip (inside the bar's height: below
+   it in the preview is the page, which nothing can cover) */
+.cv-recent button > .cv-strip-peek {
+  position: absolute;
+  left: calc(100% - 6px);
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 3;
+  display: block;
+  width: max-content;
+  max-width: 260px;
+  height: auto;
+  padding: 6px 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: left;
+  opacity: 1;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--popover-bg) var(--glass-alpha), transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--float-shadow);
+  pointer-events: none;
+  animation: cv-strip-peek 0.36s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes cv-strip-peek {
+  from {
+    opacity: 0;
+    translate: -6px -50%;
+  }
+}
+/* on the board there is room under the strip: the words drop below their tab, covering none of its neighbours */
+.cv-strip.board .cv-recent button > .cv-strip-peek {
+  left: 50%;
+  top: calc(100% + var(--pop-gap));
+  translate: -50% 0;
+  animation-name: cv-strip-drop;
+}
+@keyframes cv-strip-drop {
+  from {
+    opacity: 0;
+    translate: -50% -6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-recent button > .cv-strip-peek {
+    animation: none;
+  }
+}
+
+/* a tab in the preview's strip pointed at: named where the page's own title is, a touch quieter */
+.cv-panel-title.cv-pointed {
+  color: var(--fg-dim);
+  animation: cv-fade 0.12s ease-out both;
+}
+.cv-panel-title.cv-hidden {
+  display: none;
+}
+
+/* the bell rings once when something new comes in (its key changes, so the animation runs again each time) */
+.cv-strip-bell.ring > svg {
+  transform-origin: 50% 15%;
+  animation: cv-bell-ring 0.7s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@keyframes cv-bell-ring {
+  15% {
+    rotate: 14deg;
+  }
+  35% {
+    rotate: -11deg;
+  }
+  55% {
+    rotate: 7deg;
+  }
+  75% {
+    rotate: -3deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-strip-bell.ring > svg {
+    animation: none;
+  }
+}
