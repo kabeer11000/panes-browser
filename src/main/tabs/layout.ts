@@ -1,7 +1,7 @@
 import { Notification, type Session, type WebContents } from 'electron'
 import { browseWith } from '@shared/browse'
-import { innerRect, onScreen } from '@shared/geometry'
-import { edgeRuns, sameRuns, type EdgeRun } from '@shared/edgeColor'
+import { innerRect, mostlyOnScreen } from '@shared/geometry'
+import { edgeRuns, NO_EDGES, sameEdges, type EdgeRun, type PageEdges } from '@shared/edgeColor'
 import { keepStart } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
 import { NOTIFY_PREFIX, parseNotify } from '@shared/notify'
@@ -862,14 +862,14 @@ export abstract class TabsLayout extends TabsNavigation {
     this.edgesSoon()
   }
 
-  // ---- the colours down the pages' left edge (shared/edgeColor.ts) ----
+  // ---- the colours along the pages' edges (shared/edgeColor.ts) ----
 
   private edgeTimer: NodeJS.Timeout | null = null
-  private edgeSent: EdgeRun[] = []
+  private edgeSent: PageEdges = NO_EDGES
   /** Each sampling's number: one overtaken by a later one (the layout moved on mid-capture) sends nothing. */
   private edgeGen = 0
 
-  /** The left edge of the pages beside the sidebar, sampled soon (a burst of changes is sampled once). */
+  /** The pages' edges beside the tabs, sampled soon (a burst of changes is sampled once). */
   edgesSoon(delay = 150): void {
     if (this.edgeTimer) return
     this.edgeTimer = setTimeout(() => {
@@ -879,15 +879,16 @@ export abstract class TabsLayout extends TabsNavigation {
     this.edgeTimer.unref()
   }
 
-  /** The runs last sent, for a window page that starts (or reloads) after they were sent. */
-  edgeRunsNow(): EdgeRun[] {
+  /** The edges last sent, for a window page that starts (or reloads) after they were sent. */
+  edgeRunsNow(): PageEdges {
     return this.edgeSent
   }
 
   /**
-   * The sidebar's active tab is painted in the colour of the page it flows into: a column two pixels wide at the
-   * left of each page on screen that touches the sidebar (the left-most), as runs of one colour in window
-   * coordinates. Pages parked under an overlay, or none on screen (the board, a blank tab), keep what was sent.
+   * The active tab is painted in the colour of the page it flows into: a strip two pixels wide down the left of each
+   * page on screen that touches the sidebar (the left-most), and along the top of each page under the top tabs (the
+   * top-most), as runs of one colour in window coordinates. Pages parked under an overlay, or none on screen (the
+   * board, a blank tab), keep what was sent.
    */
   private async sampleEdges(): Promise<void> {
     if (this.win.isDestroyed() || this.canvasMode) return
@@ -895,18 +896,18 @@ export abstract class TabsLayout extends TabsNavigation {
     const [w, h] = this.win.getContentSize()
     const shown: Array<{ wc: WebContents; b: Electron.Rectangle }> = []
     const ids = this.visibleIds()
-    // a blank tab is drawn by the window itself (the new tab page): no page colour, the tab takes the background
+    // a blank tab is drawn by the window itself (the new tab page): no page colour, the tab takes the background,
+    // also while the command bar a new tab opens with is over it
     if (
-      !this.overlay &&
       ids.length > 0 &&
       ids.every((id) => {
         const t = this.tabs.get(id)
         return !t || this.isBlank(t)
       })
     ) {
-      if (this.edgeSent.length > 0) {
-        this.edgeSent = []
-        this.send('tabs:edge', [])
+      if (this.edgeSent.left.length > 0 || this.edgeSent.top.length > 0) {
+        this.edgeSent = NO_EDGES
+        this.send('tabs:edge', NO_EDGES)
       }
       return
     }
@@ -915,27 +916,49 @@ export abstract class TabsLayout extends TabsNavigation {
       const wc = t && !t.unloaded ? liveContents(t) : null
       if (!t || !wc || wc.isDestroyed() || !t.view.getVisible()) continue
       const b = t.view.getBounds()
-      if (onScreen(b, w, h)) shown.push({ wc, b })
+      // a page set aside to warm up (a sliver at the window's corner) is not beside the tabs
+      if (mostlyOnScreen(b, w, h)) shown.push({ wc, b })
     }
     if (shown.length === 0) return
-    const left = Math.min(...shown.map((s) => s.b.x))
-    const runs: EdgeRun[] = []
-    for (const { wc, b } of shown.filter((s) => s.b.x <= left + 2)) {
+    const minX = Math.min(...shown.map((s) => s.b.x))
+    const minY = Math.min(...shown.map((s) => s.b.y))
+    const sample = async (
+      wc: WebContents,
+      rect: Electron.Rectangle,
+      css: number,
+      start: number,
+      along: 'x' | 'y'
+    ): Promise<EdgeRun[]> => {
       try {
-        const img = await wc.capturePage({ x: 0, y: 0, width: 2, height: b.height })
-        if (img.isEmpty()) continue
+        const img = await wc.capturePage(rect)
+        if (img.isEmpty()) return []
         const size = img.getSize()
-        runs.push(...edgeRuns(img.toBitmap(), size.width, size.height, size.height / b.height, b.y))
+        const scale = (along === 'y' ? size.height : size.width) / css
+        return edgeRuns(img.toBitmap(), size.width, size.height, scale, start, along)
       } catch {
-        // the page went away mid-capture: the next change samples again
+        return [] // the page went away mid-capture: the next change samples again
       }
+    }
+    const left: EdgeRun[] = []
+    const top: EdgeRun[] = []
+    for (const { wc, b } of shown) {
+      if (b.x <= minX + 2)
+        left.push(
+          ...(await sample(wc, { x: 0, y: 0, width: 2, height: b.height }, b.height, b.y, 'y'))
+        )
+      if (b.y <= minY + 2)
+        top.push(
+          ...(await sample(wc, { x: 0, y: 0, width: b.width, height: 2 }, b.width, b.x, 'x'))
+        )
     }
     // a later sampling started while this one captured (the sidebar sliding in after a change of tab layout, rows
     // still moving): its geometry is the current one, so these runs, placed by bounds since left, are dropped
-    if (gen !== this.edgeGen || runs.length === 0) return
-    runs.sort((a, b) => a.y0 - b.y0)
-    if (sameRuns(runs, this.edgeSent)) return
-    this.edgeSent = runs
-    this.send('tabs:edge', runs)
+    if (gen !== this.edgeGen || (left.length === 0 && top.length === 0)) return
+    left.sort((a, b) => a.from - b.from)
+    top.sort((a, b) => a.from - b.from)
+    const edges = { left, top }
+    if (sameEdges(edges, this.edgeSent)) return
+    this.edgeSent = edges
+    this.send('tabs:edge', edges)
   }
 }

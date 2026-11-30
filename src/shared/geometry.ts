@@ -45,3 +45,14 @@ export function onScreen(r: Rect, width: number, height: number): boolean {
     r.y + r.height > 0
   )
 }
+
+/**
+ * At least half of the view shows in the window. A page set aside to warm up or wait (parked at the window's far
+ * corner with a sliver inside) is on screen by `onScreen` but is not where anyone sees it.
+ */
+export function mostlyOnScreen(r: Rect, width: number, height: number): boolean {
+  if (!onScreen(r, width, height)) return false
+  const w = Math.min(r.x + r.width, width) - Math.max(r.x, 0)
+  const h = Math.min(r.y + r.height, height) - Math.max(r.y, 0)
+  return w * h * 2 >= r.width * r.height
+}

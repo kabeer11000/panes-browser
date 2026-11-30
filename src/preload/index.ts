@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { isOffscreenTab, startOffscreenPages } from './osr'
 import type { UpdateState } from '@shared/update'
-import type { EdgeRun } from '@shared/edgeColor'
+import type { PageEdges } from '@shared/edgeColor'
 import type { KeyLike } from '@shared/tour'
 import type { CanvasFoundEvent } from '@shared/ai/canvasFind'
 import type {
@@ -29,7 +29,7 @@ const api: PanesApi = {
   getState: () => ipcRenderer.invoke('tabs:get') as Promise<InitialData>,
   onState: (cb) => subscribe<[TabsState]>('tabs:state', cb),
   getEdges: () => ipcRenderer.invoke('tabs:edge-get'),
-  onEdges: (cb) => subscribe<[EdgeRun[]]>('tabs:edge', cb),
+  onEdges: (cb) => subscribe<[PageEdges]>('tabs:edge', cb),
   onThumb: (cb) => subscribe<[number, string]>('tabs:thumb', cb),
   onCommand: (cb) => subscribe<[UiCommand]>('ui:command', cb),
   onTypeAheadKey: (cb) => subscribe<[string, number]>('ui:type-ahead-key', cb),

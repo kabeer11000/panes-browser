@@ -11,6 +11,7 @@ import { GroupAudio } from './TabGroupHeader'
 import { TabFavicon } from './TabFavicon'
 import { WindowControls } from './WindowControls'
 import { useGlider } from '@renderer/hooks/useGlider'
+import { useJoinColor } from '@renderer/hooks/useJoinColor'
 
 interface Props {
   tabs: TabInfo[]
@@ -149,13 +150,10 @@ export function HorizontalTabs({
   const pairHasActive = split.includes(activeId ?? -1)
   // the tab you are on is one raised card that glides along the row
   const glider = useRef<HTMLSpanElement>(null)
-  useGlider(
-    list,
-    glider,
-    '.htab.active',
-    `${activeSpaceId}|${activeId}|${tabs.map((t) => t.id).join(',')}`,
-    pairHasActive
-  )
+  const rowsKey = `${activeSpaceId}|${activeId}|${tabs.map((t) => t.id).join(',')}`
+  useGlider(list, glider, '.htab.active', rowsKey, pairHasActive)
+  // the tab you are on, the toolbar under it and the page are one surface in the page's colour (.tabs-join-top)
+  useJoinColor(list, `${rowsKey}|${split.join(',')}`, true, 'top', '.app')
 
   return (
     <div className="tabbar drag">

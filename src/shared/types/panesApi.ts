@@ -1,5 +1,5 @@
 import type { LocalSuggestion } from '../search'
-import type { EdgeRun } from '../edgeColor'
+import type { PageEdges } from '../edgeColor'
 import type { UpdateState } from '../update'
 import type { Edge } from '../layout'
 import type { CaptureKind } from '../capture'
@@ -38,9 +38,10 @@ export interface PanesApi {
   isOffscreenTab?(tabId: number): boolean
   getState(): Promise<InitialData>
   onState(cb: (state: TabsState) => void): () => void
-  /** The colours down the left edge of the pages beside the sidebar (shared/edgeColor.ts): last sent, and pushes. */
-  getEdges(): Promise<EdgeRun[]>
-  onEdges(cb: (runs: EdgeRun[]) => void): () => void
+  /** The colours down the left edge of the pages beside the sidebar and along the top of the pages under the top tabs
+   * (shared/edgeColor.ts): last sent, and pushes. */
+  getEdges(): Promise<PageEdges>
+  onEdges(cb: (edges: PageEdges) => void): () => void
   onThumb(cb: (id: number, dataUrl: string) => void): () => void
   onCommand(cb: (cmd: UiCommand) => void): () => void
   /**

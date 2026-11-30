@@ -970,6 +970,8 @@ function App(): React.JSX.Element {
         (horizontal ? ' horizontal' : '') +
         // side tabs beside the page (not floating over it, not the board): the tab you are on flows into the page
         (pushed && !horizontal && !board ? ' tabs-join' : '') +
+        // top tabs: the tab you are on, the toolbar under it and the page are one surface
+        (horizontal && !board ? ' tabs-join-top' : '') +
         (mode ? ' overlay-open' : '')
       }
       style={{ '--sidebar-w': pushed ? 'var(--sidebar-full)' : '0px' } as React.CSSProperties}

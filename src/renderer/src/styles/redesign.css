@@ -253,20 +253,26 @@ time,
 .tabs-join .stage-wrap.plane .pane-body {
   clip-path: inset(-48px -48px -48px 0);
 }
-/* the list scrolls, so it clips: it reaches into the sidebar's right padding, to the page */
-.tabs-join .tab-list {
+/* what holds the joined tab: the side tab list, or the whole window with top tabs (the toolbar and the page join too) */
+.tabs-join .tab-list,
+.app.tabs-join-top {
   --joinc: var(--join, var(--stage-bg));
   --join-ink: var(--fg);
+  transition: --joinc 0.18s ease-out;
+}
+.tabs-join .tab-list[data-join-ink='dark'],
+.app.tabs-join-top[data-join-ink='dark'] {
+  --join-ink: rgb(20 20 24 / 0.92);
+}
+.tabs-join .tab-list[data-join-ink='light'],
+.app.tabs-join-top[data-join-ink='light'] {
+  --join-ink: rgb(255 255 255 / 0.94);
+}
+/* the list scrolls, so it clips: it reaches into the sidebar's right padding, to the page */
+.tabs-join .tab-list {
   margin: -10px calc(-10px * var(--d)) -10px 0;
   /* room above the first row and below the last for the feet, which the list would otherwise clip */
   padding: 10px calc(10px * var(--d)) 10px 0;
-  transition: --joinc 0.18s ease-out;
-}
-.tabs-join .tab-list[data-join-ink='dark'] {
-  --join-ink: rgb(20 20 24 / 0.92);
-}
-.tabs-join .tab-list[data-join-ink='light'] {
-  --join-ink: rgb(255 255 255 / 0.94);
 }
 .tabs-join .tab-glider {
   border-radius: var(--r-4) 0 0 var(--r-4);
@@ -326,6 +332,107 @@ time,
 }
 .tabs-join .tab-row.pair-active .trow-foot.b {
   background: radial-gradient(circle at 0 100%, transparent 9.5px, var(--joinc) 10px);
+}
+
+/* -- top tabs (.tabs-join-top, App.tsx): the tab you are on, the toolbar under it and the page are one surface, in
+   the page's own colour along its top edge under that tab (--join on the window: main samples the pages' top edge,
+   useJoinColor picks the run under the tab). The tab rises out of the toolbar with tapered feet, as Chrome's does,
+   and the page sits flush under the toolbar with no rim between. A split joins the pane under the tab you are on;
+   its tabs are one block, the one you are on marked by a bar. -- */
+/* the tabs stand on the toolbar: the list fills the bar's height (it scrolls, so it clips) and the tabs sit at its
+   foot, with room at the ends for the first and last tab's feet */
+.tabs-join-top .htab-list {
+  align-self: stretch;
+  align-items: flex-end;
+  padding: 0 10px;
+}
+.tabs-join-top .htab-glider {
+  border-radius: var(--r-3) var(--r-3) 0 0;
+  background: var(--joinc);
+  box-shadow: none;
+}
+.tabs-join-top .htab-glider::before,
+.tabs-join-top .htab-glider::after,
+.tabs-join-top .htab-foot {
+  content: '';
+  display: block;
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.tabs-join-top .htab-glider::before,
+.tabs-join-top .htab-foot.l {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--joinc) 10px);
+}
+.tabs-join-top .htab-glider::after,
+.tabs-join-top .htab-foot.r {
+  right: -10px;
+  left: auto;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--joinc) 10px);
+}
+/* the glider carries the feet; a lone active tab's own are for when it is dragged (no glider then) */
+.tabs-join-top .htab-list.glides:not(.drag-active) .htab.active:not(.in-split) .htab-foot {
+  display: none;
+}
+.tabs-join-top .htab-list .htab.in-split.pair-active,
+.tabs-join-top .htab-list .htab.in-split.pair-active.active {
+  overflow: visible;
+  border-radius: 0;
+  background: var(--joinc);
+  box-shadow: none;
+}
+.tabs-join-top .htab.in-split.pair-active:not(.split-last) {
+  margin-right: -2px; /* over the list's 2px gap: one surface */
+}
+.tabs-join-top .htab.in-split.pair-active.split-first {
+  border-top-left-radius: var(--r-3);
+}
+.tabs-join-top .htab.in-split.pair-active.split-last {
+  border-top-right-radius: var(--r-3);
+}
+.tabs-join-top .htab-list .htab.in-split.pair-active.active {
+  font-weight: var(--fw-semibold, 600);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+/* the toolbar: the page's colour, as wide as the page */
+.tabs-join-top .strip.hstrip {
+  margin-inline: var(--edge);
+  border-radius: var(--r-4) var(--r-4) 0 0;
+  background: var(--joinc);
+}
+/* what stands on the page's colour (the joined tab, the toolbar's controls) is drawn in ink that reads on it; an
+   address being typed in keeps its own card */
+.tabs-join-top .htab-list.glides:not(.drag-active) .htab.active,
+.tabs-join-top .htab-list .htab.in-split.pair-active,
+.tabs-join-top .hstrip .strip-side,
+.tabs-join-top .hstrip .address:not(.editing) {
+  --fg: var(--join-ink);
+  --fg-dim: color-mix(in srgb, var(--join-ink) 72%, transparent);
+  --fg-faint: color-mix(in srgb, var(--join-ink) 52%, transparent);
+  --surface: color-mix(in srgb, var(--join-ink) 9%, transparent);
+  --surface-hover: color-mix(in srgb, var(--join-ink) 14%, transparent);
+  color: var(--fg);
+}
+.tabs-join-top .hstrip .address:not(.editing) {
+  background: var(--surface);
+  box-shadow: none;
+}
+/* the page flush under the toolbar: no margin above it, square at the top, its shadow kept off that side. Under
+   the page the toolbar's colour runs on a little, so a page placed on a whole pixel below a fractional toolbar edge
+   (a density that is not 1) leaves no hairline between them. */
+.tabs-join-top .stage-wrap.with-strip.hlayout {
+  padding-top: 0;
+}
+.tabs-join-top .stage-wrap.hlayout .pane-body {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  clip-path: inset(0 -48px -48px -48px);
+  background-image: linear-gradient(var(--joinc), var(--joinc));
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
 }
 .group-head {
   border-radius: var(--r-3);
