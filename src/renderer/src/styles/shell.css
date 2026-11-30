@@ -1021,6 +1021,19 @@ button {
 .panes.resizing .pane {
   transition: none;
 }
+/* During a drag the preview's panes glide by position only, on the compositor. The size glide laid out and painted
+   every pane each frame for a third of a second at every change of drop target (most of a drag's frames over 20 ms);
+   their size now changes at once. The pages are pictures meanwhile, and the real layout glides as before. */
+.panes.any-drag .pane {
+  transition:
+    transform var(--dur-slow) var(--ease),
+    filter var(--dur);
+  will-change: transform;
+}
+.panes.any-drag .divider {
+  transition: transform var(--dur-slow) var(--ease);
+  will-change: transform;
+}
 .divider {
   position: absolute;
   display: grid;

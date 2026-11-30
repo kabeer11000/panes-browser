@@ -159,10 +159,13 @@ export function Panes({
     }
   }, [])
 
-  // Tell main where each native view goes. Runs every frame while panes are moving.
+  // Tell main where each native view goes. Runs every frame while panes are moving. Not during a drag: the pages are
+  // pictures meanwhile (the views are parked), and measuring every frame forced a layout into each frame of the
+  // preview's glide. The arrangement the drag ends on is reported when it ends.
+  const dragging = dragId !== null
   useLayoutEffect(() => {
     const el = containerRef.current
-    if (!el) return
+    if (!el || dragging) return
     let last = ''
     let raf = 0
     let end = performance.now() + SETTLE_MS
@@ -190,7 +193,7 @@ export function Panes({
       cancelAnimationFrame(raf)
       if (now?.current === report) now.current = null
     }
-  }, [structureKey, size.w, size.h, liveKey])
+  }, [structureKey, size.w, size.h, liveKey, dragging])
 
   // Dragging a divider parks the native views (they would swallow pointer events), at once: waiting for fresh pictures
   // left the pages in place long enough for a quick drag to run onto one and be lost. The drag follows the pointer on
