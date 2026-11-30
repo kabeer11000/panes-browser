@@ -87,7 +87,6 @@ export function Expanded({
   onClose,
   onBack,
   bar = 'top',
-  onCover,
   onTab,
   onText,
   onStep,
@@ -327,6 +326,13 @@ export function Expanded({
   /** A split's Panes measures and reports its panes now through this (see settle). */
   const splitMeasure = useRef<(() => void) | null>(null)
   const still = (): boolean => reduced || reducedMotion()
+  /**
+   * The board behind the preview at rest is put away (preview.css `data-covered`), by hand as data-closing is: as the
+   * board's state it drew the whole board again when the preview came to rest and again when it closed.
+   */
+  const markCovered = (on: boolean): void => {
+    root.current?.closest('.cv')?.toggleAttribute('data-covered', on)
+  }
   /** Where the flight starts (and ends, closing): the card's picture as it is on the board now. */
   const measure = (): Flight | null => {
     const r = root.current
@@ -464,9 +470,19 @@ export function Expanded({
     if (!covered.current) {
       covered.current = true
       coverCard(m.id, true)
-      onCover?.(true)
+      markCovered(true)
     }
   }
+  // gone (closed, or another card's preview took its place): its card shows again, and the board is not covered
+  // unless the next preview covers it (its layout effect runs after this cleanup)
+  const cardId = useRef(m.id)
+  useLayoutEffect(
+    () => () => {
+      markCovered(false)
+      coverCard(cardId.current, false)
+    },
+    []
+  )
   const open = (velocity?: number): void => {
     const s = spring()
     void s.to(1, { spring: fxLow() ? 'previewOut' : 'preview', velocity }).then(() => {
@@ -480,7 +496,8 @@ export function Expanded({
       // in place of the last card's preview (or no motion): at rest from its first frame, nothing flies or fades
       drawRef.current(1)
       covered.current = true
-      onCover?.(true)
+      coverCard(m.id, true)
+      markCovered(true)
       rest.current.done = true
       rest.current.resolve()
       return

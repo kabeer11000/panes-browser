@@ -19,10 +19,10 @@
    frame in the board's colour. The board comes back the moment the preview starts to close (Expanded marks the
    board `data-closing` by hand, no render; an attribute, not :has(), which made every change in the board check
    the preview again: twice the style work opening and closing one), before it shrinks. */
-.cv.covered:not([data-closing]) :is(.cv-board, .cv-grid, .cv-strip-row, .cv-top) {
+.cv[data-covered]:not([data-closing]) :is(.cv-board, .cv-grid, .cv-strip-row, .cv-top) {
   visibility: hidden;
 }
-.cv.covered:not([data-closing]) .cv-expand > .cv-scrim {
+.cv[data-covered]:not([data-closing]) .cv-expand > .cv-scrim {
   backdrop-filter: none;
   background: var(--board, var(--overlay-solid));
 }

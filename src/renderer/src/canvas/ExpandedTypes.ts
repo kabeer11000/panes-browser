@@ -24,8 +24,6 @@ export interface ExpandedProps extends ExpandSource {
   onBack?: () => boolean
   /** Where the toolbar sits (Settings): above the page, or below it. */
   bar?: 'top' | 'bottom'
-  /** The panel now covers its card (true, once it has grown) or is about to uncover it (false, as it closes). */
-  onCover?: (covered: boolean) => void
   /** A tab was made for the live page: the card should remember it. */
   onTab: (tab: number) => void
   /** The text of a note was edited. */

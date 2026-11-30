@@ -221,8 +221,6 @@ export function Canvas({
   } | null>(null)
   const closeContext = useCallback(() => setCtx(null), [])
   // `live`: open straight onto the live page (something the assistant just opened for the person)
-  // the open preview covers its card (it has grown over it): only then is the card hidden, so the two cross-fade
-  const [expandedCovers, setExpandedCovers] = useState(false)
   const [expanded, setExpanded] = useState<{
     id: number
     from: ExpandSource['from']
@@ -1016,8 +1014,7 @@ export function Canvas({
           (tool === 'text' ? ' tool-text' : tool !== 'select' && tool !== 'hand' ? ' draw' : '') +
           (dim ? ' dim' : '') +
           (expanded ? ' reading' : '') +
-          // the preview has grown over the board and rests there: the board behind it is put away (see preview.css)
-          (expanded && expandedCovers ? ' covered' : '') +
+          // (the preview at rest puts the board behind it away by hand: data-covered, see Expanded and preview.css)
           (dockOpen ? ' docked' : '')
         }
         style={{ '--dock-w': `${dockW}px` } as React.CSSProperties}
@@ -1126,8 +1123,6 @@ export function Canvas({
           vis={vis}
           modelFor={modelFor}
           fresh={fresh}
-          expanded={expanded}
-          expandedCovers={expandedCovers}
           ranks={ranks}
           onClose={onClose}
           onExpand={onExpand}
@@ -1366,13 +1361,10 @@ export function Canvas({
             layout={layout}
             allTabs={tabs}
             thumbs={thumbs}
-            onCover={setExpandedCovers}
             onClose={() => {
-              setExpandedCovers(false)
               setExpanded(null)
-              // data-closing stays: taken off here (by hand, at once) while .covered went only with the next render,
-              // one frame had the board covered and not closing, hidden: a black flash as the preview closed. The next
-              // preview takes it off as it opens (Expanded), and without .covered it does nothing.
+              // data-closing stays: the next preview takes it off as it opens (Expanded), and without data-covered
+              // (taken off as this preview goes, see Expanded) it does nothing
             }}
             onBack={() => {
               // Ctrl+W on the preview's page: the preview stays, on the tab used just before it here (the strip's

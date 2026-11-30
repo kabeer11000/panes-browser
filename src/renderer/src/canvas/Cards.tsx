@@ -62,7 +62,6 @@ interface CardProps {
   h?: number
   selected: boolean
   fresh: boolean
-  hidden: boolean
   rank: number
   onClose: (id: number) => void
   onExpand: (id: number) => void
@@ -384,7 +383,6 @@ export const CardView = memo(
     h = CARD_H,
     selected,
     fresh,
-    hidden,
     rank,
     onClose,
     onExpand,
@@ -423,7 +421,7 @@ export const CardView = memo(
           (m.current ? ' current' : '') +
           (titled ? ' titled' : '') +
           (fresh ? ' fresh' : '') +
-          (hidden ? ' away' : '') +
+          // (under the open preview it is `away`, set by hand: see coverCard in ExpandedParts)
           (m.asleep ? ' asleep' : '')
         }
         data-cid={m.id}
@@ -614,7 +612,6 @@ export const CardView = memo(
     a.h === b.h &&
     a.selected === b.selected &&
     a.fresh === b.fresh &&
-    a.hidden === b.hidden &&
     a.rank === b.rank &&
     a.onClose === b.onClose &&
     a.onExpand === b.onExpand &&

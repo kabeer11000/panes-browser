@@ -15,7 +15,6 @@ import { ExpandIcon, UnsplitIcon } from './icons'
 import { Connectors, type ConnectorsHandle, type Style } from './Connectors'
 import type { CardModel } from './model'
 import { RemoteCursors } from './Presence'
-import { type ExpandSource } from './Expanded'
 import { Marks } from './Marks'
 import { MarkBar } from './MarkBar'
 import {
@@ -53,8 +52,6 @@ export function BoardLayer({
   vis,
   modelFor,
   fresh,
-  expanded,
-  expandedCovers,
   ranks,
   onClose,
   onExpand,
@@ -125,8 +122,6 @@ export function BoardLayer({
     sharedSite?: string
   }) => CardModel | null
   fresh: Set<number>
-  expanded: { id: number; from: ExpandSource['from']; live?: boolean; swap?: number } | null
-  expandedCovers: boolean
   ranks: Map<number, number>
   onClose: (id: number) => void
   onExpand: (id: number) => void
@@ -275,7 +270,6 @@ export function BoardLayer({
             h={ch}
             selected={sel.has(`c:${c.id}`)}
             fresh={fresh.has(c.id)}
-            hidden={expanded?.id === c.id && expandedCovers}
             rank={ranks.get(c.id) ?? 0}
             onClose={onClose}
             onExpand={onExpand}
