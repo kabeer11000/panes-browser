@@ -12,7 +12,9 @@
   z-index: 15;
   min-width: 196px;
   max-width: 280px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* the list inside scrolls (.cv-ctx-list), never the frosted box */
   padding: 4px;
   border-radius: 10px;
   outline: none;
@@ -23,6 +25,12 @@
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--float-shadow);
   animation: cv-ctx-in 0.1s ease-out both;
+}
+/* a long menu scrolls here, its highlight with it (rows and pill are measured against this box) */
+.cv-ctx-list {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-width: thin;
 }
 .cv-ctx.sub {

@@ -390,6 +390,8 @@ function Level({
   onActivate: (i: number) => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
+  // what scrolls in a long menu: the rows and the highlight, inside the frosted box (which does not move)
+  const listEl = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<Placed | null>(null)
   // placed before it is painted, from its own measured size: no flash at the wrong spot
   useLayoutEffect(() => {
@@ -451,7 +453,7 @@ function Level({
       !!row && !row.classList.contains('danger') && !row.getAttribute('aria-disabled')
     setHot(pickable ? Number(row.dataset.i) : null)
   }
-  useGlider(box, pill, `[data-i="${hot ?? -1}"]`, String(hot), hot === null)
+  useGlider(listEl, pill, `[data-i="${hot ?? -1}"]`, String(hot), hot === null)
   const openRow = (): HTMLElement | null =>
     open === undefined
       ? null
@@ -506,54 +508,58 @@ function Level({
       onPointerLeave={onMenuLeave}
     >
       <Backdrop />
-      <div className="cv-ctx-pill" ref={pill} aria-hidden="true" />
-      {title && (
-        <div className="cv-ctx-title" aria-hidden="true">
-          {title}
-        </div>
-      )}
-      {list.map((e, i) =>
-        e === 'sep' ? (
-          <div key={i} role="separator" className="cv-ctx-sep" />
-        ) : (
-          <button
-            key={i}
-            type="button"
-            tabIndex={-1}
-            data-i={i}
-            role={e.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
-            aria-checked={e.checked}
-            aria-disabled={e.disabled || undefined}
-            aria-haspopup={e.items ? 'menu' : undefined}
-            aria-expanded={e.items ? open === i : undefined}
-            aria-keyshortcuts={e.keys?.replace('Ctrl', 'Control').replace(/\bDel\b/, 'Delete')}
-            className={(e.danger ? 'danger' : '') + (open === i ? ' open' : '')}
-            onPointerMove={(ev) => onRow(i, pt(ev))}
-            onPointerLeave={(ev) => onLeave(i, pt(ev))}
-            onClick={() => onActivate(i)}
-          >
-            {lead && (
-              <span className="cv-ctx-lead" aria-hidden="true">
-                {e.checked && <Check />}
-              </span>
-            )}
-            {e.swatch && (
-              <i
-                className={'cv-ctx-dot ' + (e.swatch.cls ?? '')}
-                style={e.swatch.color ? { background: e.swatch.color } : undefined}
-                aria-hidden="true"
-              />
-            )}
-            <span className="cv-ctx-label">{e.label}</span>
-            {e.keys && <kbd>{e.keys}</kbd>}
-            {e.items && (
-              <span className="cv-ctx-more" aria-hidden="true">
-                <More />
-              </span>
-            )}
-          </button>
-        )
-      )}
+      {/* The frosted box stays put and only the list scrolls. When the box itself scrolled, its frosted layer (an
+          absolute child) scrolled away with the first screenful and the solid colour showed under the rest. */}
+      <div className="cv-ctx-list" ref={listEl}>
+        <div className="cv-ctx-pill" ref={pill} aria-hidden="true" />
+        {title && (
+          <div className="cv-ctx-title" aria-hidden="true">
+            {title}
+          </div>
+        )}
+        {list.map((e, i) =>
+          e === 'sep' ? (
+            <div key={i} role="separator" className="cv-ctx-sep" />
+          ) : (
+            <button
+              key={i}
+              type="button"
+              tabIndex={-1}
+              data-i={i}
+              role={e.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+              aria-checked={e.checked}
+              aria-disabled={e.disabled || undefined}
+              aria-haspopup={e.items ? 'menu' : undefined}
+              aria-expanded={e.items ? open === i : undefined}
+              aria-keyshortcuts={e.keys?.replace('Ctrl', 'Control').replace(/\bDel\b/, 'Delete')}
+              className={(e.danger ? 'danger' : '') + (open === i ? ' open' : '')}
+              onPointerMove={(ev) => onRow(i, pt(ev))}
+              onPointerLeave={(ev) => onLeave(i, pt(ev))}
+              onClick={() => onActivate(i)}
+            >
+              {lead && (
+                <span className="cv-ctx-lead" aria-hidden="true">
+                  {e.checked && <Check />}
+                </span>
+              )}
+              {e.swatch && (
+                <i
+                  className={'cv-ctx-dot ' + (e.swatch.cls ?? '')}
+                  style={e.swatch.color ? { background: e.swatch.color } : undefined}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="cv-ctx-label">{e.label}</span>
+              {e.keys && <kbd>{e.keys}</kbd>}
+              {e.items && (
+                <span className="cv-ctx-more" aria-hidden="true">
+                  <More />
+                </span>
+              )}
+            </button>
+          )
+        )}
+      </div>
     </div>
   )
 }
