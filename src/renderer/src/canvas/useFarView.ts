@@ -19,14 +19,25 @@ import {
   type CanvasState,
   type Viewport
 } from '@shared/ai/canvas'
+import type { Settings } from '@shared/types'
+import { DEFAULT_SETTINGS } from '@shared/settings'
 import { SPRINGS, springCurve } from '@shared/spring'
-import { GL_K, parseColor, parseShadows, SlotPool, SpatialIndex, type Rgba } from '@shared/farView'
+import {
+  GL_K,
+  parseColor,
+  parseShadows,
+  slotsFor,
+  SlotPool,
+  SpatialIndex,
+  type Rgba
+} from '@shared/farView'
 import { Nearest } from '@shared/boardCull'
 import { boardMoving, onBoardMotion } from './boardMotion'
 import { FarGl, type FarInstance, type FarLook } from './farGl'
 import { frameClass } from './frameClass'
 import { bakeCell, type CellLook } from './farCells'
 import { farBridge } from './farBridge'
+import { noteZoom } from './cellCache'
 import { full, picLook, prepare, small } from './pics'
 import type { CardModel } from './model'
 
@@ -52,9 +63,37 @@ const XL = 512
 const XL_N = 48
 const XL_MAX = 160
 const XL_UNIT = 6
-/** Slots a texture array is made with to hold `layer`: a power of two from 32, at most `cap`. */
-export const slotsFor = (layer: number, cap: number): number =>
-  Math.min(cap, Math.max(32, 2 ** Math.ceil(Math.log2(layer + 1))))
+/**
+ * Cards zoomed in further, with sharper card pictures on (the setting): their picture at its size on screen up to XXL
+ * a side. Few cards are this big on a screen at once; the texture starts at a few slots (4 MB each with its levels).
+ */
+const XXL = 1024
+const XXL_N = 8
+const XXL_MAX = 48
+const XXL_UNIT = 7
+/** The exact-size tiers as they start: empty, each at its first size. */
+function freshTiers(): Array<{
+  unit: number
+  size: number
+  n: number
+  max: number
+  pool: SlotPool<string>
+  has: Map<number, string>
+  area: Map<string, { w: number; h: number; under: boolean }>
+}> {
+  return [
+    { unit: MID_UNIT, size: MID, n: MID_N, max: MID_MAX },
+    { unit: LARGE_UNIT, size: LARGE, n: LARGE_N, max: LARGE_MAX },
+    { unit: XL_UNIT, size: XL, n: XL_N, max: XL_MAX },
+    { unit: XXL_UNIT, size: XXL, n: XXL_N, max: XXL_MAX }
+  ].map((t) => ({
+    ...t,
+    pool: new SlotPool<string>(t.n),
+    has: new Map<number, string>(),
+    area: new Map<string, { w: number; h: number; under: boolean }>()
+  }))
+}
+
 /** The stylesheet's hover transition on a card's lift (`transition: box-shadow 0.22s ease`). */
 const HOVER_MS = 220
 /** A card on screen wider than this many device px is drawn from a picture at its size on screen. */
@@ -215,7 +254,11 @@ export function useFarView({
   const [node, setNode] = useState<HTMLCanvasElement | null>(null)
   const gl = useRef<FarGl | null>(null)
   const [ready, setReady] = useState(false)
+  /** Bumped when a lost context comes back: the layer is made again. */
+  const [generation, setGeneration] = useState(0)
   const look = useRef<Look | null>(null)
+  /** Sharper card pictures (the setting): the largest cards keep pictures up to XXL instead of XL a side. */
+  const sharp = useRef(DEFAULT_SETTINGS.sharpCardPictures)
   /** The cell look the pictures in the slots were baked with, and its generation (a bake under an older one is dropped). */
   const bakedLook = useRef('')
   const lookGen = useRef(0)
@@ -258,18 +301,7 @@ export function useFarView({
    */
   const smallPool = useRef(new SlotPool<string>(SMALL_CHUNK * SMALL_UNITS))
   /** The exact-size tiers: what each slot holds (content and size) and the part of the slot it fills. */
-  const tiers = useRef(
-    [
-      { unit: MID_UNIT, size: MID, n: MID_N, max: MID_MAX },
-      { unit: LARGE_UNIT, size: LARGE, n: LARGE_N, max: LARGE_MAX },
-      { unit: XL_UNIT, size: XL, n: XL_N, max: XL_MAX }
-    ].map((t) => ({
-      ...t,
-      pool: new SlotPool<string>(t.n),
-      has: new Map<number, string>(),
-      area: new Map<string, { w: number; h: number; under: boolean }>()
-    }))
-  )
+  const tiers = useRef(freshTiers())
   /** The small picture each card shows (its content key), committed. */
   const smallHas = useRef(new Map<number, string>())
   /** Pictures in their slots, waiting for the rest of their batch. */
@@ -364,7 +396,26 @@ export function useFarView({
       p = begin()
     }
     start()
+    // The GPU's context can be taken away (its process crashed or was reset, often when memory runs out). The layer
+    // then draws nothing while the cards' and sections' elements stay hidden for it: the board went blank. At once the
+    // board goes back to all elements, and when the context comes back the layer starts again from nothing.
+    const lost = (): void => {
+      cancelAnimationFrame(wait)
+      gl.current = null
+      forgetSlots()
+      for (const el of r.querySelectorAll('[data-pic], [data-words]')) {
+        el.removeAttribute('data-pic')
+        el.removeAttribute('data-words')
+      }
+      setReady(false)
+      refresh.current?.()
+    }
+    const restored = (): void => setGeneration((n) => n + 1)
+    c.addEventListener('webglcontextlost', lost)
+    c.addEventListener('webglcontextrestored', restored)
     return () => {
+      c.removeEventListener('webglcontextlost', lost)
+      c.removeEventListener('webglcontextrestored', restored)
       cancelAnimationFrame(wait)
       p?.remove()
       gl.current?.dispose()
@@ -373,7 +424,23 @@ export function useFarView({
     }
     // begin only reads refs (and sets state)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node, root])
+  }, [node, root, generation])
+
+  /** Everything the slots held, forgotten: a new context starts with empty textures. */
+  const forgetSlots = (): void => {
+    lookGen.current++ // pictures being made for the old slots are dropped as they land
+    smallPool.current = new SlotPool<string>(SMALL_CHUNK * SMALL_UNITS)
+    smallHas.current.clear()
+    tiers.current = freshTiers()
+    pending.current = []
+    pendingKeys.current.clear()
+    uploads.current = []
+    baking.current.clear()
+    missingSmall.current = new Set(drawn.current.map((f) => f.card.id))
+    builtFor.current = { shape: -1, frames: null }
+    picAll.current = true
+    dirty.current = true
+  }
 
   /** The layer's first set-up once its program is linked: the stylesheet's look read, then it is ready to draw. */
   const begin = (): HTMLDivElement | null => {
@@ -398,6 +465,22 @@ export function useFarView({
     setReady(true)
     return p
   }
+
+  // the setting changed: every card's pick again (the largest ones' sizes on screen differ)
+  useEffect(() => {
+    const take = (st: Partial<Settings>): void => {
+      const v = st.sharpCardPictures ?? DEFAULT_SETTINGS.sharpCardPictures
+      if (v === sharp.current) return
+      sharp.current = v
+      picAll.current = true
+      dirty.current = true
+      schedule()
+    }
+    void window.api.getSettings().then(take)
+    return window.api.onSettings(take)
+    // schedule only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // the theme or the space's colour changed: read the look again, and the sections' looks
   useEffect(() => {
@@ -817,7 +900,11 @@ export function useFarView({
             // The texture holds the slots in use so far, doubling as they fill (the pools hand out the lowest slot
             // first): made at full size at once, the textures cost the board's first second about a second of the
             // driver clearing memory a board of fifty cards never uses.
-            const arr = gg.array(unit, size, slotsFor(layer, tier ? tier.n : SMALL_CHUNK))
+            const arr = gg.array(
+              unit,
+              size,
+              slotsFor(layer, tier ? tier.n : SMALL_CHUNK, size >= XXL ? 4 : 32)
+            )
             arr.put(layer, mips)
             drop() // in the texture now
             if (tier && area) tier.area.set(sk, area)
@@ -848,7 +935,7 @@ export function useFarView({
     const under = k >= GL_K
     const w = f.w * k * dpr()
     const h = (f.h + (under ? CARD_UNDER : 0)) * k * dpr()
-    const fitIn = Math.min(1, XL / Math.max(w, h))
+    const fitIn = Math.min(1, (sharp.current ? XXL : XL) / Math.max(w, h))
     return {
       w: Math.max(1, Math.round(w * fitIn)),
       h: Math.max(1, Math.round(h * fitIn)),
@@ -861,7 +948,9 @@ export function useFarView({
       ? tiers.current[0]
       : Math.max(a.w, a.h) <= LARGE
         ? tiers.current[1]
-        : tiers.current[2]
+        : Math.max(a.w, a.h) <= XL
+          ? tiers.current[2]
+          : tiers.current[3]
   /** Whether the card has its picture at its size on screen at zoom `k`. */
   const hasExact = (id: number, f: { key: string; w: number; h: number }, k: number): boolean =>
     tierFor(areaOf(f, k)).has.get(id) === exact(f, k)
@@ -971,6 +1060,7 @@ export function useFarView({
     const dim = dimAt(now)
     g.dim = 1 - (1 - QUICK_DIM) * dim
     g.words = !(root.current?.classList.contains('words-off') ?? true)
+    noteZoom(v.k)
     g.draw(v, dpr())
     if (
       uploads.current.length ||
@@ -1245,6 +1335,7 @@ export function useFarView({
       mid: tiers.current[0].has.size,
       large: tiers.current[1].has.size,
       xl: tiers.current[2].has.size,
+      xxl: tiers.current[3].has.size,
       // cards in view big enough for an exact-size picture that do not have one (drawn from a smaller copy)
       inexact: (() => {
         const r = root.current

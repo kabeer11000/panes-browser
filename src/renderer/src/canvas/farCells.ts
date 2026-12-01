@@ -9,6 +9,7 @@ import { cachedIcon } from '@shared/favicon'
 import { bad, full, picLook, prepare, small } from './pics'
 import { drawCell, type CellLook, type DrawJob } from './farCellDraw'
 import CellWorker from './farCellWorker?worker&inline'
+import { bytesKey, getCell, putCell } from './cellCache'
 
 export type { CellLook } from './farCellDraw'
 
@@ -38,17 +39,66 @@ async function sharp(src: string): Promise<HTMLImageElement | null> {
  * through pics.ts. Null when it cannot be fetched (the slower path then).
  */
 let warned = false
-async function bitmap(src: string): Promise<ImageBitmap | null> {
+async function picBytes(src: string): Promise<Blob | null> {
   if (bad.has(src)) return null
   try {
     const r = await fetch(src)
-    if (!r.ok) return null
-    return await createImageBitmap(await r.blob())
+    return r.ok ? await r.blob() : null
   } catch (e) {
     if (!warned) console.warn('[far] picture fetch failed', src.slice(0, 60), String(e))
     warned = true
     return null
   }
+}
+
+/**
+ * Whether the disk cache is worth it on this machine. On an SSD a kept picture comes back in a millisecond or two, far
+ * sooner than it is made again; on a hard disk scattered reads can take longer than the making itself. Both are timed
+ * as they happen (a running average of each), and once there is enough of both, the cache is used only while reading
+ * stays clearly quicker. It is looked at again as the averages move.
+ */
+const diskMs = { avg: 0, n: 0 }
+const makeMs = { avg: 0, n: 0 }
+const MIN_SAMPLES = 12
+function timed(t: { avg: number; n: number }, ms: number): void {
+  t.n++
+  t.avg += (ms - t.avg) / Math.min(t.n, 50)
+}
+function diskPays(): boolean {
+  if (diskMs.n < MIN_SAMPLES || makeMs.n < MIN_SAMPLES) return true
+  return diskMs.avg < makeMs.avg * 0.7
+}
+
+/** Pictures' byte hashes by address (an address names one picture: a new one gets a new address). */
+const hashes = new Map<string, string>()
+async function hashOf(src: string, bytes: Blob): Promise<string> {
+  let h = hashes.get(src)
+  if (h) return h
+  h = await bytesKey(await bytes.arrayBuffer())
+  if (hashes.size > 20_000) hashes.clear()
+  hashes.set(src, h)
+  return h
+}
+
+/** Everything a slot's pixels depend on besides the picture itself (cellCache.ts keys by both). */
+function cellKey(
+  hash: string,
+  job: CellJob,
+  size: number,
+  look: CellLook,
+  area: { w: number; h: number } | undefined
+): string {
+  const words = job.words ? JSON.stringify([job.words.title, job.words.site, job.words.under]) : ''
+  return [
+    'v1',
+    hash,
+    `${job.w}x${job.h}`,
+    size,
+    area ? `${area.w}x${area.h}` : '-',
+    words,
+    JSON.stringify(look),
+    TEXT_BOOST
+  ].join('|')
 }
 
 /** A decoded picture to draw a slot `width` px wide from (null: none yet): the small copy when it is enough. */
@@ -138,8 +188,21 @@ export async function bakeCell(
   const sy = (area?.h ?? size) / (job.h + under)
   let pic: ImageBitmap | null = null
   let edge: string | null = null
+  // made before (this run or an earlier one) and kept on disk: back at once, nothing decoded or drawn
+  const bytes = job.snap ? await picBytes(job.snap) : null
+  let key: string | null = null
+  if (bytes && job.snap && diskPays()) {
+    key = cellKey(await hashOf(job.snap, bytes), job, size, look, area)
+    const t0 = performance.now()
+    const kept = await getCell(key)
+    if (kept) {
+      timed(diskMs, performance.now() - t0)
+      return kept.map((l) => new ImageData(l.data, l.w, l.h))
+    }
+  }
+  const made = performance.now()
   // the fast way: the picture decoded, then cut and shrunk to the slot, both on the browser's own threads
-  const whole = job.snap ? await bitmap(job.snap) : null
+  const whole = bytes ? await createImageBitmap(bytes).catch(() => null) : null
   let strip: ImageBitmap | null = null
   if (whole) {
     const f = cardPicFit(whole.width / whole.height, job.w / job.h)
@@ -218,5 +281,10 @@ export async function bakeCell(
     w.postMessage({ id, job: draw }, moved)
   })
   if (!mips) throw new Error('slot not drawn')
-  return mips.map((m) => new ImageData(m.data, m.w, m.h))
+  const out = mips.map((m) => new ImageData(m.data, m.w, m.h))
+  // kept for next time only when made from the picture's bytes (the key is their hash)
+  if (whole) timed(makeMs, performance.now() - made)
+  // a card's small picture (no area: one size for every zoom) is kept at once, the rest once the zoom settles
+  if (key && whole && diskPays()) putCell(key, out, area !== undefined)
+  return out
 }

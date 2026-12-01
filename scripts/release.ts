@@ -167,20 +167,23 @@ if (missing.length) fail(`electron-builder did not produce ${missing.join(', ')}
  */
 const MAC_ARCHES = ['arm64', 'x64'] as const
 async function macLayers(publish: boolean): Promise<string[]> {
-  // both at once (each has its own work, out and cache files): they were the slowest part of a release, in turn
-  const made = await Promise.all(
-    MAC_ARCHES.map(async (arch) => {
-      const asar = `dist/mac/app-darwin-${arch}.asar`
-      const built = await $`bun scripts/mac-layer.ts --arch ${arch} --out ${asar}`.nothrow()
-      if (built.exitCode !== 0) {
-        console.log(`release: no Mac layer for ${arch} (scripts/mac-layer.ts said why, above)`)
-        return null
-      }
-      const out = `dist/layer-darwin-${arch}`
-      await $`bun scripts/release-layer.ts --asar ${asar} --target darwin-${arch} --out ${out} ${publish ? ['--publish'] : []}`
-      return `darwin-${arch}`
-    })
-  )
+  // One after the other: both at once ran out of memory compressing their deltas (zstd with a 1 GB window each) on a
+  // machine with a few GB free, and the release stopped with Windows out and the Macs not.
+  const made: Array<string | null> = []
+  for (const arch of MAC_ARCHES)
+    made.push(
+      await (async () => {
+        const asar = `dist/mac/app-darwin-${arch}.asar`
+        const built = await $`bun scripts/mac-layer.ts --arch ${arch} --out ${asar}`.nothrow()
+        if (built.exitCode !== 0) {
+          console.log(`release: no Mac layer for ${arch} (scripts/mac-layer.ts said why, above)`)
+          return null
+        }
+        const out = `dist/layer-darwin-${arch}`
+        await $`bun scripts/release-layer.ts --asar ${asar} --target darwin-${arch} --out ${out} ${publish ? ['--publish'] : []}`
+        return `darwin-${arch}`
+      })()
+    )
   return made.filter((m): m is string => m !== null)
 }
 

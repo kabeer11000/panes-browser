@@ -111,6 +111,7 @@ uniform sampler2DArray uT3;
 uniform sampler2DArray uT4;
 uniform sampler2DArray uT5;
 uniform sampler2DArray uT6;
+uniform sampler2DArray uT7;
 uniform int uShadows;
 uniform vec4 uSh[${MAX_SHADOWS}]; // x, y, blur, spread (device px)
 uniform vec4 uShC[${MAX_SHADOWS}]; // straight rgba
@@ -162,7 +163,8 @@ float slotSize() {
   if (u == 3) return float(textureSize(uT3, 0).x);
   if (u == 4) return float(textureSize(uT4, 0).x);
   if (u == 5) return float(textureSize(uT5, 0).x);
-  return float(textureSize(uT6, 0).x);
+  if (u == 6) return float(textureSize(uT6, 0).x);
+  return float(textureSize(uT7, 0).x);
 }
 vec4 picLod0(vec2 uv) {
   int u = int(vTex.x + 0.5);
@@ -173,7 +175,8 @@ vec4 picLod0(vec2 uv) {
   if (u == 3) return textureLod(uT3, c, 0.0);
   if (u == 4) return textureLod(uT4, c, 0.0);
   if (u == 5) return textureLod(uT5, c, 0.0);
-  return textureLod(uT6, c, 0.0);
+  if (u == 6) return textureLod(uT6, c, 0.0);
+  return textureLod(uT7, c, 0.0);
 }
 /*
  * The box's picture at this pixel. A picture baked at the box's size on screen (to within a pixel) is drawn texel for
@@ -200,7 +203,8 @@ vec4 pic(vec2 uv) {
   if (u == 3) return texture(uT3, c, uBias);
   if (u == 4) return texture(uT4, c, uBias);
   if (u == 5) return texture(uT5, c, uBias);
-  return texture(uT6, c, uBias);
+  if (u == 6) return texture(uT6, c, uBias);
+  return texture(uT7, c, uBias);
 }
 void main() {
   float d = box(vP, vHalf, vRadius);
@@ -344,7 +348,7 @@ export class FarGl {
   private data = new Float32Array(0)
   private u: Record<string, WebGLUniformLocation | null> = {}
   /** Texture arrays by unit (at most 6). */
-  readonly arrays: Array<SlotArray | null> = [null, null, null, null, null, null, null]
+  readonly arrays: Array<SlotArray | null> = [null, null, null, null, null, null, null, null]
   private look: FarLook = {
     shadows: [],
     asleepSat: 1,
@@ -435,7 +439,8 @@ export class FarGl {
       'uT3',
       'uT4',
       'uT5',
-      'uT6'
+      'uT6',
+      'uT7'
     ])
       this.u[n] = gl.getUniformLocation(p, n)
     this.linked = true

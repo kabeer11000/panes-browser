@@ -104,6 +104,16 @@ export function MemorySection({ s, update }: Props): React.JSX.Element {
         />
       </Row>
       <Row
+        label="Sharper card pictures"
+        hint="Pages' pictures on the board are taken and kept at a higher resolution, so cards stay sharp when you zoom in. Turn off to use less memory and graphics memory."
+      >
+        <Toggle
+          label="Sharper card pictures"
+          on={s.sharpCardPictures}
+          onChange={(v) => void update({ sharpCardPictures: v })}
+        />
+      </Row>
+      <Row
         label="Live video on cards"
         hint="Videos playing in a tab play live on its card on the board. Turn off to save memory and graphics work: cards show a still picture and keep their play controls."
       >

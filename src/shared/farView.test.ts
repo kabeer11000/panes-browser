@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { parseColor, parseShadows, placeholderTile, SlotPool, SpatialIndex } from './farView'
+import {
+  parseColor,
+  parseShadows,
+  placeholderTile,
+  slotsFor,
+  SlotPool,
+  SpatialIndex
+} from './farView'
 
 const near = (a: number[], b: number[]): void => {
   expect(a.length).toBe(b.length)
@@ -107,5 +114,18 @@ describe('placeholderTile', () => {
   })
   test('a short box keeps the top padding', () => {
     expect(placeholderTile(240, 80).y).toBe(20)
+  })
+})
+
+describe('slotsFor', () => {
+  test('a power of two that holds the layer, from the minimum, at most the cap', () => {
+    expect(slotsFor(0, 512)).toBe(32)
+    expect(slotsFor(31, 512)).toBe(32)
+    expect(slotsFor(32, 512)).toBe(64)
+    expect(slotsFor(300, 512)).toBe(512)
+    expect(slotsFor(600, 512)).toBe(512)
+    expect(slotsFor(0, 48, 4)).toBe(4)
+    expect(slotsFor(5, 48, 4)).toBe(8)
+    expect(slotsFor(40, 48, 4)).toBe(48)
   })
 })

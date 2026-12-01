@@ -1,3 +1,4 @@
+import { tabPicWidth } from '@shared/tabPictures'
 import {
   dialog,
   nativeTheme,
@@ -30,7 +31,6 @@ import { linkOpensBehind } from '@shared/linkOpen'
 import {
   LEAVE_ASK_MS,
   PINCH_MAX,
-  THUMB_WIDTH,
   NO_WINDOW_DRAG,
   ZOOM_STEP,
   SOUND_HOLD_MS,
@@ -880,7 +880,9 @@ export abstract class TabsEvents extends TabsLayout {
       // encoded off main (main/jpegEncoder.ts); a newer picture may land meanwhile, and is kept
       const jpeg = await encodeJpeg(
         img,
-        sharp ? { quality: 82 } : { quality: 72, width: THUMB_WIDTH }
+        sharp
+          ? { quality: 82 }
+          : { quality: 72, width: tabPicWidth(this.deps.settings.get().sharpCardPictures ?? true) }
       )
       if (!this.tabs.has(id) || tab.thumbAt > startedAt) return
       tab.thumbSharp = sharp

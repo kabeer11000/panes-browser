@@ -5,6 +5,15 @@
  */
 
 /** Small copies are made this wide at least and at most; asked widths are rounded up to a step of this many pixels. */
+/**
+ * Widths pages' pictures are taken at. With sharper card pictures on (the default), every picture (a board card's, a
+ * tab's stand-in) is taken at one size, wide enough for a card zoomed in on a high-density screen; off, the board's
+ * own captures are small (about 30 KB each) and tabs' a little larger, as before.
+ */
+export const SHARP_PIC_W = 1280
+export const cardPicWidth = (sharp: boolean): number => (sharp ? SHARP_PIC_W : 480)
+export const tabPicWidth = (sharp: boolean): number => (sharp ? SHARP_PIC_W : 800)
+
 export const SMALL_MIN = 16
 export const SMALL_MAX = 4096
 export const SMALL_STEP = 16

@@ -6,6 +6,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Panel } from './Panel'
 import { installSpringTokens } from '@renderer/motion'
+import { hideBrokenImages } from '@renderer/brokenImages'
+
+hideBrokenImages()
 
 // prefers-color-scheme already matches the active space, so the panel wears the window's scheme.
 document.documentElement.dataset.scheme = matchMedia('(prefers-color-scheme: dark)').matches

@@ -149,6 +149,11 @@ export interface Settings {
   /** Playing videos show live on their board cards (a tab stream each); off, cards keep a still picture. */
   liveCards: boolean
   /**
+   * Board cards' pictures taken larger (shared/tabPictures.ts cardPicWidth) and kept larger by the board's GL layer:
+   * cards stay sharp zoomed in. Off, smaller pictures for less memory.
+   */
+  sharpCardPictures: boolean
+  /**
    * Experimental: pages are drawn off screen into the window itself (GPU textures, no copy) instead of in native views,
    * so the board can move and scale them like anything else. Applies to pages as they load.
    */

@@ -10,6 +10,9 @@ import { installSpringTokens } from './motion'
 import { installTooltips } from './tooltip'
 import { installNoHiddenScroll } from './noHiddenScroll'
 import { installFormatFocus } from './formatFocus'
+import { hideBrokenImages } from '@renderer/brokenImages'
+
+hideBrokenImages()
 
 document.documentElement.dataset.platform = window.api.platform
 installSpringTokens()

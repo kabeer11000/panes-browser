@@ -171,6 +171,10 @@ export class SpatialIndex<T extends Rect & { id: number }> {
  * Texture slots (layers of a texture array) handed out to keys and taken back from the least recently used when full.
  * `touch` marks a key used; `take` gives a key a slot, the evicted key (if any) said so the caller can drop it.
  */
+/** Slots a texture array is made with to hold `layer`: a power of two from 32, at most `cap`. */
+export const slotsFor = (layer: number, cap: number, min = 32): number =>
+  Math.min(cap, Math.max(min, 2 ** Math.ceil(Math.log2(layer + 1))))
+
 export class SlotPool<K> {
   private slots = new Map<K, number>()
   private free: number[] = []

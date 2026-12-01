@@ -43,7 +43,6 @@ export function parkedSize(
   return { width, height: Math.round(Math.min(2400, Math.max(400, width / aspect))) }
 }
 export const PW_CHECK_MS = 400
-export const THUMB_WIDTH = 800
 export const CANVAS_THUMB_WIDTH = 480 // pictures taken for the canvas are small at once: about 30 KB each
 /** See the tab's dom-ready: no part of a web page can drag the window. */
 export const NO_WINDOW_DRAG =

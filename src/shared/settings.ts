@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   darkenSites: false,
   memorySaver: true,
   liveCards: true,
+  sharpCardPictures: true,
   offscreenPages: false,
   unloadIdleMin: 30,
   maxLoadedTabs: 0,

@@ -10,6 +10,9 @@ import { Reader } from './pages/Reader'
 import { Recover } from '@renderer/Recover'
 import { installSpringTokens } from '@renderer/motion'
 import { applyPageTheme } from '@shared/pageTheme'
+import { hideBrokenImages } from '@renderer/brokenImages'
+
+hideBrokenImages()
 
 // Before the first paint. The preload normally put the page's colours on <html> already; this repeats it in case <html>
 // did not exist yet then. Without a theme (main did not answer) the page stays see-through until Shell has fetched one,

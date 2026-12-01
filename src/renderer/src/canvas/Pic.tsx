@@ -29,7 +29,12 @@ export function Pic({
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const boardLow = useBoardLod()
   const low = lowProp ?? boardLow
-  const fullOk = full.has(src)
+  // Decoded for this card: kept here too, not only in the shared cache, which holds only a few full-size pictures and
+  // let them go as other cards decoded theirs. Going by the cache alone, a card zoomed in near enough to show its
+  // picture whole fell back to its 224 px small copy on its next render, stretched over the card, and stayed so.
+  const [decoded, setDecoded] = useState<string | null>(null)
+  if (!low && decoded !== src && full.has(src)) setDecoded(src)
+  const fullOk = full.has(src) || decoded === src
   const smallUrl = small.peek(src)
   // Zoomed far out, a card showing its full picture moves to the small copy on its turn (smallTurns, a few cards a
   // frame). Drawn thirty times smaller than it is, the full picture aliased (hard dots, colour speckle, shimmer as the
@@ -60,7 +65,7 @@ export function Pic({
         ? keep === src && (!turned || !smallUrl)
           ? src
           : (smallUrl ?? (fullOk ? src : null))
-        : fullOk
+        : fullOk || keep === src
           ? src
           : (smallUrl ?? null)
   const [last, setLast] = useState<string | null>(() => pick(null))
@@ -78,7 +83,9 @@ export function Pic({
     if (low ? small.has(src) : full.has(src)) return
     let dead = false
     void prepare(src).then(() => {
-      if (!dead) bump()
+      if (dead) return
+      if (!low && full.has(src)) setDecoded(src)
+      bump()
     })
     return () => {
       dead = true

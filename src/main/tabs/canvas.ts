@@ -24,7 +24,7 @@ import { shareItems, type ShareAct, type ShareFacts } from '@shared/ai/canvasMen
 import { bulkOpenList } from '@shared/selection'
 import type { OpenItem, PageMenuPick } from '@shared/types'
 import { pageCaps, zoomPercent } from '@shared/ai/previewBar'
-import { thumbAddress } from '@shared/tabPictures'
+import { cardPicWidth, thumbAddress } from '@shared/tabPictures'
 import { holdUnseen } from '../unseen'
 import { encodeJpeg } from '../jpegEncoder'
 import {
@@ -107,7 +107,11 @@ export abstract class TabsCanvas extends TabsEvents {
       }
     })()
   }
-  captureHidden(id: number, width = CANVAS_THUMB_WIDTH): Promise<void> {
+  /** How wide a card's picture is taken (the sharper card pictures setting). */
+  protected cardPicW(): number {
+    return cardPicWidth(this.deps.settings.get().sharpCardPictures ?? true)
+  }
+  captureHidden(id: number, width = this.cardPicW()): Promise<void> {
     const running = this.hiddenShots.get(id)
     if (running) return running
     const p = this.captureHiddenNow(id, width).finally(() => this.hiddenShots.delete(id))
@@ -155,7 +159,7 @@ export abstract class TabsCanvas extends TabsEvents {
       try {
         // a page that never draws must not hold the card up: give up after a while (the card keeps its words)
         shot = await Promise.race([
-          this.cardPicture(wc, Math.max(CANVAS_THUMB_WIDTH, Math.round(width))),
+          this.cardPicture(wc, Math.max(this.cardPicW(), Math.round(width))),
           new Promise<null>((res) => setTimeout(() => res(null), 2500))
         ])
       } finally {
