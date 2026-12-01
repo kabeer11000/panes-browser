@@ -63,6 +63,9 @@ export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   }
   if (typeof patch.autoHideTopBar === 'boolean') out.autoHideTopBar = patch.autoHideTopBar
   if (typeof patch.frostedGlass === 'boolean') out.frostedGlass = patch.frostedGlass
+  if (typeof patch.animations === 'boolean') out.animations = patch.animations
+  if (typeof patch.websiteBlur === 'boolean') out.websiteBlur = patch.websiteBlur
+  if (typeof patch.websiteAnimations === 'boolean') out.websiteAnimations = patch.websiteAnimations
   if (typeof patch.paneHeadsOnHover === 'boolean') out.paneHeadsOnHover = patch.paneHeadsOnHover
   if (typeof patch.tooltips === 'boolean') out.tooltips = patch.tooltips
   if (typeof patch.menuShortcuts === 'boolean') out.menuShortcuts = patch.menuShortcuts

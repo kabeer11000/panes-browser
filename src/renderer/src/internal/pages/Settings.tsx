@@ -294,6 +294,36 @@ export function Settings(): React.JSX.Element {
             footer="Accent colour highlights controls, focus rings and the split view glow."
           >
             <Row
+              label="Animations"
+              hint="Panes' springs, fades and slides. Off: everything appears in its place at once, and websites are told you prefer reduced motion. Off in efficient mode."
+            >
+              <Toggle
+                label="Animations"
+                on={s.animations}
+                onChange={(v) => void update({ animations: v })}
+              />
+            </Row>
+            <Row
+              label="Animations on websites"
+              hint="Off: animations and transitions on every site end at once (motion a site draws itself, frame by frame, still plays). Not in Tor tabs."
+            >
+              <Toggle
+                label="Animations on websites"
+                on={s.websiteAnimations}
+                onChange={(v) => void update({ websiteAnimations: v })}
+              />
+            </Row>
+            <Row
+              label="Blur on websites"
+              hint="Frosted-glass backgrounds on websites. Off: turned off on every site, which saves graphics work. Off in efficient mode. Not in Tor tabs."
+            >
+              <Toggle
+                label="Blur on websites"
+                on={s.websiteBlur}
+                onChange={(v) => void update({ websiteBlur: v })}
+              />
+            </Row>
+            <Row
               label="Frosted glass"
               hint="Bars, menus and popovers in every window become translucent, blurred behind. Off in efficient mode."
             >

@@ -6,6 +6,9 @@ import { createRoot } from 'react-dom/client'
 import { parseSpaceTheme } from '@shared/errors'
 import { ErrorPage } from './ErrorPage'
 import { installSpringTokens } from '@renderer/motion'
+import { followMotionSetting } from '@renderer/motionSetting'
+
+followMotionSetting()
 
 // Before the first paint, so a light page never flashes dark. prefers-color-scheme already matches the space.
 document.documentElement.dataset.scheme = matchMedia('(prefers-color-scheme: dark)').matches

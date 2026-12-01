@@ -5,3 +5,18 @@
 @import './styles/top-tabs.css';
 @import './styles/strip-attention-tour.css';
 @import './styles/redesign.css';
+
+/* Animations off (Settings > Appearance, or efficient mode; main/uiFx.ts sets data-motion): every transition and
+   animation in Panes' own pages ends at once. A millionth of a second rather than none, so the events that say one
+   ended still come (code waiting on them carries on). Motion driven from script follows reducedMotion() (motion.ts),
+   and the Motion library's through motionSetting.ts. */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}

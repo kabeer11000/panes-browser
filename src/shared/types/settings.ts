@@ -68,6 +68,12 @@ export interface Settings {
   autoHideTopBar: boolean
   /** The board's bars and popovers translucent with a blur behind (off in efficient mode, whatever this says). */
   frostedGlass: boolean
+  /** Motion in Panes' own interface (springs, fades, slides). Off: everything appears in its place at once. */
+  animations: boolean
+  /** Websites may draw frosted-glass backgrounds (backdrop-filter). Off: turned off in every page (main/sitePrefs.ts). */
+  websiteBlur: boolean
+  /** Websites' animations run. Off: their CSS animations and transitions end at once (main/sitePrefs.ts). */
+  websiteAnimations: boolean
   /** Split view: a pane's header (its title, grip and close) shows only while the pointer is on its strip, or in a drag. */
   paneHeadsOnHover: boolean
   /** Panes' own tooltips on its buttons (and no system ones in their place when off). */

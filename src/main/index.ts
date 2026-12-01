@@ -40,6 +40,7 @@ import { Adblock } from './adblock'
 import { YouTube } from './youtube'
 import { applyPerformance, offscreenTest, runningMode } from './performance'
 import { registerUiFx } from './uiFx'
+import { registerSitePrefs } from './sitePrefs'
 import { FindFloat } from './findFloat'
 import { loadAi } from './ai/sdk'
 import { rewriteClientHints } from './identity'
@@ -306,10 +307,21 @@ function createWindow(): void {
     fx: runningMode() === 'efficient' ? 'low' : 'full',
     glass: settings.get().frostedGlass,
     tips: settings.get().tooltips,
-    keys: settings.get().menuShortcuts
+    keys: settings.get().menuShortcuts,
+    // efficient mode turns Panes' own animations off, as it does frosted glass
+    motion: (settings.get().animations ?? true) && runningMode() !== 'efficient'
+  }))
+  // animations off and blur off reach websites too (not Tor's: main/sitePrefs.ts)
+  const sitePrefs = registerSitePrefs([tabSession, privateSession], () => ({
+    // efficient mode: sites told to calm their motion and their blur turned off (stopping their animations outright
+    // stays its own choice: it can change how a site behaves)
+    motion: (settings.get().animations ?? true) && runningMode() !== 'efficient',
+    siteMotion: settings.get().websiteAnimations ?? true,
+    blur: (settings.get().websiteBlur ?? true) && runningMode() !== 'efficient'
   }))
   settings.onChange((s) => {
     uiFx.refresh()
+    sitePrefs.refresh()
     pushPageThemes() // the accent, worn by the open panes:// pages too
     if (s.debugPanes !== uiDebug) {
       uiDebug = s.debugPanes

@@ -27,7 +27,12 @@ function curve(p: SpringParams, velocity = 0): ReturnType<typeof springCurve> {
 }
 
 export const reducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  motionOff() ||
+  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+/** Animations turned off in Settings (main/uiFx.ts stamps data-motion on every Panes page). */
+export const motionOff = (): boolean =>
+  typeof document !== 'undefined' && document.documentElement.dataset['motion'] === 'off'
 
 /** Write the spring tokens on :root. Called once at startup (cheap: a few sampled curves). */
 export function installSpringTokens(root: HTMLElement = document.documentElement): void {

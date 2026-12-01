@@ -11,6 +11,9 @@ import { Recover } from '@renderer/Recover'
 import { installSpringTokens } from '@renderer/motion'
 import { applyPageTheme } from '@shared/pageTheme'
 import { hideBrokenImages } from '@renderer/brokenImages'
+import { followMotionSetting } from '@renderer/motionSetting'
+
+followMotionSetting()
 
 hideBrokenImages()
 

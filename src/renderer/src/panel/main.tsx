@@ -7,6 +7,9 @@ import { createRoot } from 'react-dom/client'
 import { Panel } from './Panel'
 import { installSpringTokens } from '@renderer/motion'
 import { hideBrokenImages } from '@renderer/brokenImages'
+import { followMotionSetting } from '@renderer/motionSetting'
+
+followMotionSetting()
 
 hideBrokenImages()
 

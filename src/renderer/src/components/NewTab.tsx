@@ -7,6 +7,7 @@ import { displayHost } from '@shared/url'
 import { CanvasIcon, ImageIcon, ShieldIcon } from './icons'
 import { useDitheredPhoto } from './useDitheredPhoto'
 import { SiteIcon } from './SiteIcon'
+import { reducedMotion } from '@renderer/motion'
 
 const MAX_SITES = 8
 
@@ -48,10 +49,7 @@ function useParallax(
   useEffect(() => {
     const el = root.current
     if (!on || !el) return
-    if (
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      document.documentElement.dataset.fx === 'low'
-    ) {
+    if (reducedMotion() || document.documentElement.dataset.fx === 'low') {
       return
     }
     let tx = 0

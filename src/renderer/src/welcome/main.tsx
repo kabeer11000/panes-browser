@@ -8,6 +8,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Welcome } from './Welcome'
 import { installSpringTokens } from '@renderer/motion'
+import { followMotionSetting } from '@renderer/motionSetting'
+
+followMotionSetting()
 
 // Dark until the space being set up is known (then it wears that space's light or dark, Welcome.tsx).
 document.documentElement.dataset.scheme = 'dark'

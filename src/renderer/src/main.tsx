@@ -11,6 +11,9 @@ import { installTooltips } from './tooltip'
 import { installNoHiddenScroll } from './noHiddenScroll'
 import { installFormatFocus } from './formatFocus'
 import { hideBrokenImages } from '@renderer/brokenImages'
+import { followMotionSetting } from '@renderer/motionSetting'
+
+followMotionSetting()
 
 hideBrokenImages()
 

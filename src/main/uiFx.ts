@@ -3,13 +3,13 @@ import { join } from 'path'
 import { pathToFileURL } from 'url'
 
 /**
- * How Panes' own pages look: efficient mode (`data-fx`), frosted glass (`data-glass`), tooltips (`data-tips`) and shortcuts in menus (`data-keys`), stamped on the root of every
+ * How Panes' own pages look: efficient mode (`data-fx`), frosted glass (`data-glass`), animations (`data-motion`), tooltips (`data-tips`) and shortcuts in menus (`data-keys`), stamped on the root of every
  * one of its pages, whichever window or view it is in (the main window, panes:// pages, popovers, the panel, the dock,
  * print...), so one setting means the same everywhere. styles.css turns these into --glass-alpha / --glass-blur.
  * Each page also keeps them for its next start (public/boot.js reads them before the first paint).
  */
 export function registerUiFx(
-  state: () => { fx: 'low' | 'full'; glass: boolean; tips: boolean; keys: boolean }
+  state: () => { fx: 'low' | 'full'; glass: boolean; tips: boolean; keys: boolean; motion: boolean }
 ): {
   refresh: () => void
 } {
@@ -23,14 +23,15 @@ export function registerUiFx(
   }
   const apply = (wc: WebContents): void => {
     if (!isUi(wc)) return
-    const { fx, glass, tips, keys } = state()
+    const { fx, glass, tips, keys, motion } = state()
+    const m = motion ? 'on' : 'off'
     const g = glass ? 'on' : 'off'
     const t = tips ? 'on' : 'off'
     const k = keys ? 'on' : 'off'
     void wc
       .executeJavaScript(
-        `(() => { const d = document.documentElement.dataset; d.fx = '${fx}'; d.glass = '${g}'; d.tips = '${t}'; d.keys = '${k}';` +
-          ` try { localStorage.setItem('panes:fx', '${fx}'); localStorage.setItem('panes:glass', '${g}');` +
+        `(() => { const d = document.documentElement.dataset; d.fx = '${fx}'; d.glass = '${g}'; d.tips = '${t}'; d.keys = '${k}'; d.motion = '${m}';` +
+          ` try { localStorage.setItem('panes:fx', '${fx}'); localStorage.setItem('panes:glass', '${g}'); localStorage.setItem('panes:motion', '${m}');` +
           ` localStorage.setItem('panes:tips', '${t}'); localStorage.setItem('panes:keys', '${k}') } catch (e) {} })()`
       )
       .catch(() => undefined)
