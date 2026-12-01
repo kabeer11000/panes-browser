@@ -37,6 +37,13 @@ import {
 } from './icons'
 import { iconSrc } from './iconSrc'
 import { SiteIcon } from './SiteIcon'
+import { sizedThumb } from '@shared/thumbSize'
+import { slideTarget } from '@renderer/slide'
+import { kindOf, type TabKind } from '@shared/tabkind'
+import { enterKind, KIND_NAME } from '@shared/newTabKind'
+import { TorProgress } from './TorProgress'
+import { SUGGESTION_SETTLE_MS } from '@shared/prefetch'
+import './searchKind.css'
 
 export interface Anchor {
   left: number
@@ -50,6 +57,11 @@ export interface Anchor {
 interface Props {
   tabs: TabInfo[]
   active: TabInfo | null
+  /**
+   * The kind of the page the palette acts for (shared/privacy.ts paletteKind), when that is not `active`'s: on the board,
+   * the card's tab, or normal for a new card; never the tab left active behind the board.
+   */
+  pageKind?: TabKind
   engineName: string
   variant: Settings['searchStyle']
   /** AI is on: its actions (chat, ask about selection) are offered. */
@@ -72,12 +84,25 @@ interface Props {
   onPickTab?: (id: number) => void
   /** Pictures of the tabs (by id): the recent strip and the picked tab's preview show them. */
   thumbs?: Record<number, string>
+  /** Opened in private or Tor mode (Ctrl+Shift+N, the menus): what is typed opens in a tab of that kind. */
+  kind?: TabKind
+  /**
+   * Open what was typed in a private or Tor tab (the mode's chip, Shift+Enter, Alt+Enter). Missing: a new tab of that
+   * kind, made active (the tab view); the board hands it to its own preview instead.
+   */
+  onKind?: (text: string, kind: Exclude<TabKind, 'normal'>) => void
 }
 
 const REMOTE_DEBOUNCE_MS = 110
 /** Tabs in the recent strip, shown before anything is typed (Alt+1 .. Alt+5 jump to them). */
 const RECENT_COUNT = 5
 const POPOVER_MIN_WIDTH = 560
+/** The width of the centred palette (.pal: min(640px, 92%)), for its pictures' sizes. */
+const centredWidth = (): number => Math.min(640, window.innerWidth * 0.92)
+/** A picture in the recent strip: five columns (.pal-recent: 12 px padding each side, 8 px gaps; 4 px inside each). */
+const recentPicWidth = (panel: number): number => (panel - 24 - 4 * 8) / 5 - 8
+/** A tab's picture at the end of a result row (.pal-preview). */
+const PREVIEW_W = 48
 const EDGE = 8
 
 function ResultIcon({ r }: { r: SearchResult }): React.JSX.Element {
@@ -183,6 +208,7 @@ const drafts = new Map<string, string>()
 export function SearchPalette({
   tabs,
   active,
+  pageKind,
   engineName,
   variant,
   ai = true,
@@ -193,7 +219,9 @@ export function SearchPalette({
   initial,
   onPick,
   onPickTab,
-  thumbs
+  thumbs,
+  kind,
+  onKind
 }: Props): React.JSX.Element {
   const [openedAt] = useState(() => Date.now())
   const draftKey = `${onPick ? 'board' : variant}:${active?.id ?? 'none'}:${active?.url ?? ''}`
@@ -204,7 +232,18 @@ export function SearchPalette({
     drafts.delete(draftKey)
     onClose()
   }
-  const [shown, setShown] = useState(initial ?? active?.url ?? '') // what the input displays, completion included
+  // Private or Tor mode: the chip before the field. Picking "New private tab" or "New Tor tab" turns this same popover
+  // into that mode (it made a blank tab and opened a second popover on it); Backspace on an empty field or a click on
+  // the chip leaves it. Follows the `kind` asked for if that changes while open (Ctrl+Shift+N again).
+  const [chip, setChip] = useState<TabKind>(kind ?? 'normal')
+  const [chipAsked, setChipAsked] = useState(kind)
+  if (kind !== chipAsked) {
+    setChipAsked(kind)
+    setChip(kind ?? 'normal')
+  }
+  // a private or Tor mode starts empty: the page in front's address is no start for a page of another kind
+  const startText = kind && kind !== 'normal' ? '' : (initial ?? active?.url ?? '')
+  const [shown, setShown] = useState(startText) // what the input displays, completion included
   const [typed, setTyped] = useState('') // what the user actually typed
   const [dirty, setDirty] = useState(false) // the prefilled address is not a search until edited
   const [sel, setSel] = useState(0)
@@ -277,7 +316,8 @@ export function SearchPalette({
   // A private or Tor tab in front: nothing from the person's own browsing is offered (history, bookmarks, pages by
   // meaning, their open tabs), as an incognito window's address bar. It offered "switch to" their normal tabs, so an
   // address typed in a private tab on the board went to a normal tab instead and the private tab stayed blank.
-  const privateMode = !!active && (active.private || active.tor)
+  // (and the popover's own private or Tor mode: the page it opens is that kind, whatever is in front)
+  const privateMode = (pageKind ?? kindOf(active)) !== 'normal' || chip !== 'normal'
   useEffect(() => {
     if (privateMode) return
     let alive = true
@@ -287,18 +327,20 @@ export function SearchPalette({
     }
   }, [effective, privateMode])
 
+  // Never for a private or Tor page (or mode): what is typed would go to the search engine from the normal session,
+  // from this computer's own address, outside Tor. Main refuses it too (search:remote).
   useEffect(() => {
-    if (!effective) return
+    if (!effective || privateMode) return
     let alive = true
     const timer = setTimeout(
-      () => void window.api.suggestRemote(effective).then((r) => alive && setRemote(r)),
+      () => void window.api.suggestRemote(effective, 'normal').then((r) => alive && setRemote(r)),
       REMOTE_DEBOUNCE_MS
     )
     return () => {
       alive = false
       clearTimeout(timer)
     }
-  }, [effective])
+  }, [effective, privateMode])
 
   // Pages that match by meaning (AI). They arrive on their own, after the ones that match by letters, and
   // are left out when the answer is slow: until one comes, what was shown stays.
@@ -325,7 +367,7 @@ export function SearchPalette({
         tabs: privateMode ? [] : tabs,
         activeId: active?.id ?? null,
         local: privateMode ? [] : local,
-        remote: effective ? remote : [],
+        remote: effective && !privateMode ? remote : [],
         semantic: effective.length >= 3 && !privateMode ? similar : [],
         engineName,
         now: openedAt,
@@ -396,6 +438,18 @@ export function SearchPalette({
   }, [completion, typed])
 
   const current = Math.min(sel, Math.max(0, results.length - 1))
+  // the pick settling on a page or a search: its site is connected to before Enter (main/prefetch.ts). Not for a
+  // tab (it is open already) or an action, and never from a private or Tor tab.
+  const picked = results[current]
+  const pickTarget =
+    !privateMode && dirty && picked?.url && picked.kind !== 'tab' && picked.kind !== 'action'
+      ? picked.url
+      : null
+  useEffect(() => {
+    if (!pickTarget) return
+    const t = setTimeout(() => window.api.preconnect(pickTarget), SUGGESTION_SETTLE_MS)
+    return () => clearTimeout(t)
+  }, [pickTarget])
   const gliderRef = useRef<HTMLSpanElement>(null)
   useGlider(
     listRef,
@@ -415,8 +469,39 @@ export function SearchPalette({
     else window.api.activateTab(id)
     done()
   }
+  /** Open `text` in a private or Tor tab: the caller's way (the board's preview), else a new tab of that kind. */
+  const openAs = (k: Exclude<TabKind, 'normal'>, text: string): void => {
+    if (!text) return // nothing typed: nothing to open (never a blank tab to type into after)
+    if (onKind) onKind(text, k)
+    else if (k === 'tor') window.api.newTorTab(text)
+    else window.api.newPrivateTab(text)
+    done()
+  }
+  /** Private or Tor mode, in this same popover, the field emptied for the address. */
+  const enterChip = (k: Exclude<TabKind, 'normal'>): void => {
+    setChip(k)
+    if (inputRef.current) inputRef.current.value = ''
+    setShown('')
+    setTyped('')
+    setDirty(true)
+    setForward(false)
+    setSel(0)
+    inputRef.current?.focus()
+  }
   const run = (r: SearchResult | undefined, how: 'current' | 'tab' | 'split'): void => {
     const shownText = shown.trim()
+    if (r?.kind === 'action' && (r.actionId === 'new-private' || r.actionId === 'new-tor'))
+      return enterChip(r.actionId === 'new-tor' ? 'tor' : 'private')
+    // private or Tor mode: the picked row's address (an open tab's too), else what was typed
+    if (chip !== 'normal' && r?.kind !== 'action')
+      return openAs(
+        chip,
+        !r || r.kind === 'go' || r.kind === 'search'
+          ? shownText
+          : r.kind === 'tab'
+            ? (tabs.find((t) => t.id === r.tabId)?.url ?? shownText)
+            : (r.url ?? r.title)
+      )
     // the box shows a completed site name and its row knows the site's home (a learned start page such as
     // gemini.google.com/app): go there, not to the bare name
     const text =
@@ -473,7 +558,7 @@ export function SearchPalette({
   const pick = (i: number): void => {
     setSel(i)
     const r = results[i]
-    const base = dirty ? typed : (initial ?? active?.url ?? '')
+    const base = dirty ? typed : startText
     fill(
       !r || r.kind === 'go' || r.kind === 'search' || r.kind === 'action'
         ? base
@@ -504,6 +589,11 @@ export function SearchPalette({
       pick(current >= last ? 0 : current + 1)
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       pick(current <= 0 ? last : current - 1)
+    } else if (e.key === 'Enter' && chip === 'normal' && enterKind(chip, e) !== 'normal') {
+      // Shift+Enter: what is in the field, in a private tab; Alt+Enter: in a Tor tab
+      openAs(enterKind(chip, e) as Exclude<TabKind, 'normal'>, shown.trim())
+    } else if (e.key === 'Backspace' && chip !== 'normal' && !e.currentTarget.value && !e.repeat) {
+      setChip('normal') // out of private or Tor mode, as a chip in any field
     } else if (e.key === 'Enter' && e.shiftKey) {
       // what was typed, as a search or an address, even with a tab matching it at the top
       run(
@@ -533,10 +623,15 @@ export function SearchPalette({
   const popover = variant === 'dropdown' && anchor
   // a bar low in the window (the preview's toolbar set at the bottom) has the popover rise from it instead
   const up = !!popover && anchor.top + anchor.height / 2 > window.innerHeight * 0.6
+  const popWidth = popover
+    ? Math.min(Math.max(anchor.width, POPOVER_MIN_WIDTH), window.innerWidth - EDGE * 2) // a full-width top bar is matched edge to edge
+    : 0
+  // the pictures are asked for at twice the size they are shown (sizedThumb): a small copy, not the whole page's
+  // (in steps of 32 px, so a window resized a pixel at a time does not ask for a new copy each time)
+  const recentW = Math.ceil((2 * recentPicWidth(popover ? popWidth : centredWidth())) / 32) * 32
   const panelStyle = popover
     ? (() => {
-        const room = window.innerWidth - EDGE * 2
-        const width = Math.min(Math.max(anchor.width, POPOVER_MIN_WIDTH), room) // a full-width top bar is matched edge to edge
+        const width = popWidth
         // a bar wider than the popover is centred under, a narrow one (the sidebar's) is grown out of
         const left = anchor.width > width ? anchor.left + (anchor.width - width) / 2 : anchor.left
         return {
@@ -562,6 +657,8 @@ export function SearchPalette({
       <motion.div
         className={'pal' + (popover ? ' popover' : '') + (up ? ' up' : '')}
         style={panelStyle}
+        // reads --slide-y (slide.ts sets it on the elements that read it, not on the whole page)
+        ref={slideTarget}
         role="dialog"
         aria-label="Search or enter address"
         // grows from the bar it hangs off (or drops in, centred), on a quick spring; leaves faster than it came
@@ -581,7 +678,22 @@ export function SearchPalette({
         }}
       >
         <div className="pal-input" style={popover ? { height: anchor.height } : undefined}>
-          <SearchIcon />
+          {chip !== 'normal' ? (
+            <button
+              type="button"
+              className={`pal-kindchip ${chip}`}
+              title="Back to an ordinary tab (Backspace)"
+              aria-label={`${KIND_NAME[chip]} tab: back to an ordinary tab`}
+              onMouseDown={(e) => e.preventDefault()} // the field keeps the keyboard
+              onClick={() => setChip('normal')}
+            >
+              {chip === 'tor' ? <TorIcon /> : <IncognitoIcon />}
+              <span>{KIND_NAME[chip]}</span>
+              <CloseIcon />
+            </button>
+          ) : (
+            <SearchIcon />
+          )}
           <input
             ref={inputRef}
             autoFocus
@@ -589,8 +701,12 @@ export function SearchPalette({
             aria-expanded="true"
             aria-controls="pal-list"
             aria-activedescendant={results.length ? `pal-opt-${current}` : undefined}
-            defaultValue={initial ?? active?.url ?? ''}
-            placeholder="Search or enter address"
+            defaultValue={startText}
+            placeholder={
+              chip === 'normal'
+                ? 'Search or enter address'
+                : `Search or enter address, in a ${chip === 'tor' ? 'Tor' : 'private'} tab`
+            }
             spellCheck={false}
             onChange={(e) => {
               const v = e.target.value
@@ -602,7 +718,15 @@ export function SearchPalette({
             }}
             onKeyDown={onKeyDown}
           />
+          {/* the other kinds, one key away: said quietly once something is typed */}
+          {chip === 'normal' && effective && !typedInvite && (
+            <span className="pal-kindhint" aria-hidden="true">
+              <kbd>Shift+Enter</kbd> private <kbd>Alt+Enter</kbd> Tor
+            </span>
+          )}
         </div>
+        {/* Tor mode: how far Tor has got, when it is on its way up (or stopped) */}
+        {chip === 'tor' && <TorProgress variant="bar" />}
 
         {recent.length > 0 && (
           <div className="pal-recent" aria-label="Recent tabs">
@@ -617,7 +741,7 @@ export function SearchPalette({
               >
                 <span className="pal-recent-pic">
                   {thumbs?.[t.id] ? (
-                    <img src={thumbs[t.id]} alt="" />
+                    <img src={sizedThumb(thumbs[t.id], recentW)} alt="" decoding="async" />
                   ) : (
                     <SiteIcon className="pal-recent-fav" src={t.favicon} />
                   )}
@@ -680,7 +804,13 @@ export function SearchPalette({
               )}
               {r.kind === 'tab' && thumbs?.[r.tabId as number] && (
                 // the tab as it looks: easier to tell two tabs of one site apart
-                <img className="pal-preview" src={thumbs[r.tabId as number]} alt="" />
+                <img
+                  className="pal-preview"
+                  src={sizedThumb(thumbs[r.tabId as number], 2 * PREVIEW_W)}
+                  alt=""
+                  decoding="async"
+                  loading="lazy"
+                />
               )}
             </div>
           ))}

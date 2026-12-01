@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { cleanTitle, parseJsonObject, sanitizeModelTitle, TITLE_MAX } from './titles'
+import { cleanTitle, parseJsonObject, sanitizeModelTitle, TitleCleaner, TITLE_MAX } from './titles'
 
 describe('cleanTitle', () => {
   test('strips a trailing site name after each separator', () => {
@@ -83,5 +83,44 @@ describe('parseJsonObject', () => {
     expect(parseJsonObject('no json')).toBeNull()
     expect(parseJsonObject('{broken')).toBeNull()
     expect(parseJsonObject('{"a": }')).toBeNull()
+  })
+})
+
+describe('TitleCleaner', () => {
+  const url = 'https://en.wikipedia.org/wiki/Tokyo'
+
+  test('gives what cleanTitle gives', () => {
+    const c = new TitleCleaner()
+    expect(c.clean('Tokyo - Wikipedia', url)).toEqual(cleanTitle('Tokyo - Wikipedia', url))
+    const long = 'A very long page title that goes on and on well past the model limit - Wikipedia'
+    expect(c.clean(long, url)).toEqual(cleanTitle(long, url))
+  })
+
+  test('an unchanged title and address is answered from memory, not cleaned again', () => {
+    const c = new TitleCleaner()
+    const first = c.clean('Tokyo - Wikipedia', url)
+    expect(c.clean('Tokyo - Wikipedia', url)).toBe(first)
+    expect(c.size).toBe(1)
+  })
+
+  test('a changed title or address is cleaned again', () => {
+    const c = new TitleCleaner()
+    expect(c.clean('Tokyo - Wikipedia', url).title).toBe('Tokyo')
+    expect(c.clean('Osaka - Wikipedia', url).title).toBe('Osaka')
+    // the same title on another site keeps its tail
+    expect(c.clean('Tokyo - Wikipedia', 'https://example.com/').title).toBe('Tokyo - Wikipedia')
+    expect(c.size).toBe(3)
+  })
+
+  test('keeps at most max entries, dropping the oldest', () => {
+    const c = new TitleCleaner(2)
+    const a = c.clean('A - Wikipedia', url)
+    c.clean('B - Wikipedia', url)
+    c.clean('C - Wikipedia', url)
+    expect(c.size).toBe(2)
+    // A was dropped, so it comes back as a fresh (equal, not identical) result
+    const again = c.clean('A - Wikipedia', url)
+    expect(again).toEqual(a)
+    expect(again).not.toBe(a)
   })
 })

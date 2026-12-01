@@ -29,7 +29,7 @@ import { objectAt, patchConnector } from '@shared/ai/connectors'
 import { snapBox, type Snap } from '@shared/ai/snap'
 import type { TabInfo, SharePerson } from '@shared/types'
 import { alreadyOpen, type FindItem } from '@shared/ai/quickFind'
-import { anchorAt, askSearch } from './askSearch'
+import { anchorAt, askSearchKind } from './askSearch'
 import { type ConnectorsHandle, type Style } from './Connectors'
 import type { CardModel } from './model'
 import { markBox, marksOf } from '@shared/ai/canvasMarks'
@@ -433,10 +433,23 @@ export function useBoardConnectors({
     if (!newAt) return
     const r = root.current?.getBoundingClientRect()
     let current = true
-    void askSearch(anchorAt((r?.left ?? 0) + newAt.sx, (r?.top ?? 0) + newAt.sy)).then((text) => {
+    void askSearchKind(
+      anchorAt((r?.left ?? 0) + newAt.sx, (r?.top ?? 0) + newAt.sy),
+      '',
+      undefined,
+      newAt.kind
+    ).then((got) => {
       if (!current) return
-      if (text) openNewRef.current(text)
-      else setNewAt(null)
+      if (!got) return setNewAt(null)
+      if (got.kind === 'normal') return openNewRef.current(got.text)
+      // private or Tor (the popover's mode, Shift or Alt+Enter): that kind of tab with the page in it, straight into
+      // the preview. Never a blank tab first, and so never a second popover on it or a blank card in the preview.
+      const from = newAt.from
+      setNewAt(null)
+      void window.api.canvas.openKind(got.text, got.kind, from).then((id) => {
+        if (id !== null)
+          window.dispatchEvent(new CustomEvent('panes:canvas-show', { detail: { id } }))
+      })
     })
     return () => {
       current = false

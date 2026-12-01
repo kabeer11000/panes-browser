@@ -208,3 +208,13 @@ the user's screen; covered or minimised windows report `hidden` and stop process
 - An A/B screenshot diff of exactly 0 meant both shots took the same path, not a perfect match.
 - Chromium re-rasterizes every element's pictures at each smaller scale while zooming out (20 fps with a few dozen
   full-size page pictures); zooming in is free. Measure both directions.
+
+## Agents and stray Electron windows (2026-12-01)
+
+A subagent ran Electron on a scratch script without ELECTRON_RUN_AS_NODE: Electron started as an app and showed
+"A JavaScript error occurred in the main process" on the user's screen. Another ran `electron .`, and a stress run
+the user stopped had already started a dev copy that stayed behind. Every agent brief must say: no Electron with a
+window (`electron .`, `bun run dev`), plain-Node runs only with ELECTRON_RUN_AS_NODE=1. After any interrupted run,
+list electron.exe processes and stop the ones I started (by their port or command line), then delete their
+temp profiles.
+

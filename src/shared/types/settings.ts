@@ -137,6 +137,11 @@ export interface Settings {
   privacySignal: boolean
   /** Ask http: pages over https: first, back to http: when a site has no https (Chrome's HTTPS upgrades). */
   httpsFirst: boolean
+  /**
+   * Get ready for the page you are about to open: connect to a link's site while the pointer rests on it, and to the
+   * address bar's top suggestion while you type (main/prefetch.ts). Never in private or Tor tabs.
+   */
+  preloadPages: boolean
   /** A link that opens a new tab opens it behind the page you are on (Ctrl+click always does): shared/linkOpen.ts. */
   linksInBackground: boolean
   /** Unload background tabs to free memory. They reload when you open them. */

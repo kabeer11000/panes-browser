@@ -9,8 +9,10 @@ import type { WorkerNote } from '@shared/swNotify'
 import { ESC_SCRIPT } from '@shared/previewEsc'
 import { forgetPlaying } from '@shared/nowPlaying'
 import { isOffscreen } from '../offscreenPage'
+import { encodeJpeg } from '../jpegEncoder'
 import { VIDEO_RECT_SCRIPT, videoRegion, type VideoRegion } from '@shared/ai/tabStream'
 import type { Rect } from '@shared/types'
+import type { TabKind } from '@shared/tabkind'
 import { displayHost } from '@shared/url'
 import {
   parkedSize,
@@ -165,6 +167,8 @@ export abstract class TabsLayout extends TabsNavigation {
       this.previewFocus = id
       // the preview shows which pane has the keyboard (its ring, its address) and points its header there
       this.send('canvas:preview-focus', id)
+      // a split of two kinds: the window's colours follow the pane with the keyboard, at once
+      if (this.boardKind() !== this.shownKind) this.refresh()
       return
     }
     if (this.overlay || this.activeId === id || !this.visibleIds().includes(id)) return
@@ -281,6 +285,8 @@ export abstract class TabsLayout extends TabsNavigation {
     if (t) t.usedAt = Date.now()
     // the window's recent rows go by these times: it hears them now, not with whatever changes next
     if (changed) this.pushSoon()
+    // a page of another kind went live in the preview: the window's colours follow it now
+    if (changed && this.boardKind() !== this.shownKind) this.flushState()
     if (id !== null && t) {
       this.ensureLoaded(id, t)
       t.awaiting = false
@@ -394,6 +400,8 @@ export abstract class TabsLayout extends TabsNavigation {
     if (!open || tab !== this.previewTab) this.previewFocus = null
     this.previewOpen = open
     this.previewTab = open ? tab : null
+    // the preview opened on (or left) a private or Tor page: the window's colours change now, not with a later push
+    if (this.boardKind() !== this.shownKind) this.refresh()
   }
 
   /**
@@ -451,20 +459,25 @@ export abstract class TabsLayout extends TabsNavigation {
     ])
   }
 
-  /** Ctrl+T: a new tab, or on the canvas board a new card where the person asks for it. */
-  protected newTabOrCard(): void {
+  /**
+   * Ctrl+T: a new tab, or on the canvas board a new card where the person asks for it. `kind` (Ctrl+Shift+N, the menus'
+   * private and Tor tabs): the search asks what to open, set to that kind of tab, so no blank tab is made first.
+   */
+  protected newTabOrCard(kind: TabKind = 'normal'): void {
     // first of all, so not a key typed straight after Ctrl+T is lost while the field it is for is still on its way:
     // from here every typing key goes to the window, in order, until it says the field has them (handleKey)
     this.typeAhead = keepStart(Date.now())
     this.send('ui:command', 'type-ahead')
     if (this.canvasMode) {
-      // the preview's live page is a native view over the board: the new-card popover would open under it, unseen
-      if (this.previewOpen) this.send('canvas:preview-key', 'close')
       // the keyboard is in a page view when Ctrl+T comes from one: the popover's field can only take typing once the
       // window's own page has it
       if (!this.win.isDestroyed()) this.win.webContents.focus()
-      this.send('canvas:new')
-    } else
+      // the preview stays: its page steps aside for the popover, and the new tab takes its place in it (Expanded)
+      if (this.previewOpen)
+        this.send('canvas:preview-key', kind === 'normal' ? 'new' : `new-${kind}`)
+      else this.send('canvas:new', kind)
+    } else if (kind !== 'normal') this.send('ui:command', `new-${kind}`)
+    else
       this.create(
         '',
         true,
@@ -582,12 +595,12 @@ export abstract class TabsLayout extends TabsNavigation {
         if (rect.width < 40 || rect.height < 40) return
         const img = await wc.capturePage(rect)
         if (img.isEmpty() || wc.isDestroyed()) return
-        const small = img.getSize().width > 640 ? img.resize({ width: 640, quality: 'good' }) : img
-        this.send(
-          'canvas:still',
-          id,
-          `data:image/jpeg;base64,${small.toJPEG(82).toString('base64')}`
+        // encoded off main (main/jpegEncoder.ts)
+        const jpeg = await encodeJpeg(
+          img,
+          img.getSize().width > 640 ? { quality: 82, width: 640 } : { quality: 82 }
         )
+        this.send('canvas:still', id, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
       })
       .catch(() => undefined)
   }
@@ -829,6 +842,16 @@ export abstract class TabsLayout extends TabsNavigation {
             x: rect.x - this.slideX,
             y: rect.y - this.slideY
           })
+      }
+      // its saved copy standing in over an offline error page (offlineCopies.ts) sits where the page does
+      const offline = isOffscreen(tab.view) ? null : this.offlineCopyOf?.(tab.view.webContents)
+      if (offline) {
+        offline.setVisible(show)
+        if (show && rect) {
+          offline.setBounds(rect)
+          offline.setBorderRadius(this.fullscreenId === id ? 0 : VIEW_RADIUS)
+          if (slides) this.slid.set(offline, { ...rect, x: rect.x - this.slideX, y: rect.y - this.slideY })
+        }
       }
       // A full-screen page has no window edge to be rounded against.
       const flat = this.fullscreenId === id

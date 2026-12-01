@@ -16,11 +16,15 @@ import { NO_HOLD } from '@shared/capture'
 import { keepKey } from '@shared/typeAhead'
 import { noteFavicon, noteTitle } from '@shared/attention'
 import { isPreviewEsc } from '@shared/previewEsc'
-import { errorPageUrl, noteQuicFailure, quicLooksBlocked } from '@shared/errors'
+import { errorPageUrl, noteQuicFailure, quicLooksBlocked, HTTPS_UNAVAILABLE } from '@shared/errors'
+import { KIND_THEME, kindOf } from '@shared/tabkind'
+import { opensInNormalTab, otherKindLinkItem, PerKind, type PrivateKind } from '@shared/privacy'
+import { fetchIconData } from '../privateSessions'
 import { isOffscreen } from '../offscreenPage'
 import { applyIdentity, followIdentity } from '../identity'
 import { type Edge } from '@shared/layout'
 import { showContextMenu } from '../contextMenu'
+import { encodeJpeg } from '../jpegEncoder'
 import { hostOf, httpsUpgrade } from '@shared/httpsFirst'
 import { linkOpensBehind } from '@shared/linkOpen'
 import {
@@ -33,7 +37,8 @@ import {
   STACK_STEP,
   OPEN_EXTERNALLY,
   TabView,
-  Tab
+  Tab,
+  liveContents
 } from './common'
 import { TabsLayout } from './layout'
 
@@ -131,8 +136,7 @@ export abstract class TabsEvents extends TabsLayout {
       if (d.reason === 'clean-exit' || this.tabs.get(id) !== tab) return
       const url = tab.failed?.url ?? wc.getURL()
       tab.failed = { url, code: 0, desc: 'PAGE_CRASHED' }
-      const space = this.deps.spaces.get(tab.spaceId)
-      const theme = space ? { color: space.color, tint: space.tint } : undefined
+      const theme = this.pageColours(tab) ?? undefined
       const back = wc.navigationHistory.canGoBack()
       void wc.loadURL(errorPageUrl(url, 0, 'PAGE_CRASHED', back, theme)).catch(() => {})
       refresh()
@@ -160,12 +164,12 @@ export abstract class TabsEvents extends TabsLayout {
     }
     this.pdf.attach(wc)
     const tabSession = this.sessionFor(tab)
-    // Nothing about the real network address may leave through WebRTC in a Tor tab.
-    if (tab.tor) wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    // WebRTC's address handling for private and Tor pages is set wherever their pages are made, pop-ups included
+    // (main/privateSessions.ts), not here per tab.
     wc.on('did-create-window', (child, details) => {
       // A pop-up (Google sign-in, for one) is on its way to an address already: give it the identity that address wants
-      // without loading anything, and keep it matched as it moves on.
-      const ids = { plain: tabSession.getUserAgent(), chrome: this.deps.chromeUa }
+      // without loading anything, and keep it matched as it moves on. A Tor tab's pop-up says the Tor identity.
+      const ids = this.identities(tab)
       void applyIdentity(child.webContents, ids, details.url, false)
       child.webContents.on('did-start-navigation', (d) => {
         if (d.isMainFrame && !d.isSameDocument) followIdentity(child.webContents, ids, d.url)
@@ -217,13 +221,14 @@ export abstract class TabsEvents extends TabsLayout {
       if (up && hostOf(url) === hostOf(up.to)) {
         tab.upgraded = undefined
         tab.fellBack = url
-        this.httpOnly.add(hostOf(up.from))
+        // over Tor, never without asking: the exit relay could read and change a plain http: page
+        if (tab.tor) return this.refuseHttp(tab, wc, up.from)
+        this.httpOnlyOf(tab).add(hostOf(up.from))
         return void wc.loadURL(up.from).catch(() => {})
       }
       tab.failed = { url, code, desc }
       const back = wc.navigationHistory.canGoBack()
-      const space = this.deps.spaces.get(tab.spaceId)
-      const theme = space ? { color: space.color, tint: space.tint } : undefined
+      const theme = this.pageColours(tab) ?? undefined
       // a QUIC error is the network's only when QUIC keeps failing on different sites (see describeError)
       let quicBlocked = false
       if (/QUIC/i.test(desc)) {
@@ -308,12 +313,21 @@ export abstract class TabsEvents extends TabsLayout {
                   : this.create(u, !behind)
             },
             linksInBackground: this.deps.settings.get().linksInBackground,
-            openPrivate: (u) => this.newPrivateTab(u),
+            // a Tor page offers a new Tor tab, never a private one: that would take the link out of Tor
+            otherKind: (() => {
+              const item = otherKindLinkItem(kindOf(tab))
+              return {
+                label: item.label,
+                open: (u: string) =>
+                  item.kind === 'tor' ? this.newTorTab(u) : void this.newPrivateTab(u)
+              }
+            })(),
             onBoard: this.canvasMode,
             openSplit: (u) => {
-              // on the board: beside the page in the preview (it then shows the two side by side), not the tab view's
+              // on the board: beside the page in the preview (it then shows the two side by side), not the tab view's.
+              // The new pane is of the page's own kind: a link from a Tor page never opens outside Tor.
               const base = this.canvasMode ? id : this.activeId
-              const nid = this.create(u, false)
+              const nid = this.createLike(id, u)
               if (base !== null) {
                 this.activate(base)
                 this.splitWith(nid)
@@ -336,7 +350,7 @@ export abstract class TabsEvents extends TabsLayout {
                 : () => this.onAskSelection?.(),
             circle: () => this.onCircle?.(),
             searchUrl: (t) => this.deps.settings.searchUrl() + encodeURIComponent(t),
-            viewSource: () => this.viewSource(wc.getURL())
+            viewSource: () => this.viewSource(wc.getURL(), id)
           })
     )
     wc.on('enter-html-full-screen', () => this.setFullscreen(id))
@@ -371,17 +385,16 @@ export abstract class TabsEvents extends TabsLayout {
       if (this.tryHttps(tab, wc, details.url)) return
       followIdentity(wc, this.identities(tab), details.url)
       tab.favicon = null
+      tab.iconData = null
       // the tab's own mute goes with it; a muted site is silent in any tab, and leaving one is heard again
       if (siteKey(details.url) !== siteKey(wc.getURL())) tab.mute = muteAfterSiteChange(tab.mute)
       this.applyMute(tab, details.url)
       // panes:// pages are separate documents, so the view shows its own background between
       // navigations. Match the page's stage colour so moving between them does not flash white.
-      const space = this.deps.spaces.get(tab.spaceId)
-      const dark =
-        space?.mode === 'system' || !space ? nativeTheme.shouldUseDarkColors : space.mode === 'dark'
+      const c = this.pageColours(tab)
       tab.view.setBackgroundColor(
-        details.url.startsWith('panes://') && space
-          ? stageBackground(space.color, space.tint, dark)
+        details.url.startsWith('panes://') && c
+          ? stageBackground(c.color, c.tint, c.dark)
           : '#ffffff'
       )
     })
@@ -412,7 +425,7 @@ export abstract class TabsEvents extends TabsLayout {
       if (!tab.private && !tab.tor) {
         this.deps.history.updateMeta(wc.getURL(), { favicon: tab.favicon })
         this.deps.favicons?.allow(next)
-      }
+      } else void this.privateIcon(tab, next)
       this.refresh()
     })
     wc.on('before-input-event', (e, input) => {
@@ -477,6 +490,11 @@ export abstract class TabsEvents extends TabsLayout {
     })
     wc.on('will-navigate', (e, url) => {
       if (this.inviteHandler?.(url)) return e.preventDefault()
+      // Panes' own pages (a link on one, a page sending itself there) never open in a private or Tor tab
+      if (opensInNormalTab(url, kindOf(tab))) {
+        e.preventDefault()
+        return void this.create(url)
+      }
       if (this.externalScheme(url)) {
         e.preventDefault()
         this.openLink(url, id)
@@ -493,14 +511,20 @@ export abstract class TabsEvents extends TabsLayout {
     const up = tab.upgraded
     if (up && url.startsWith('https:') && hostOf(url) === hostOf(up.to)) return false // the attempt itself
     tab.upgraded = undefined
-    if (!this.deps.settings.get().httpsFirst) return false
+    // always in a Tor tab: a plain http: page there can be read and changed by the exit relay
+    if (!tab.tor && !this.deps.settings.get().httpsFirst) return false
     const host = hostOf(url)
     // straight back to http: from the https: just tried (within a few seconds): this site has no https
     if (up && host === hostOf(up.from) && url.startsWith('http:') && Date.now() - up.at < 10_000) {
-      this.httpOnly.add(host)
+      // a Tor tab asks first (refuseHttp), unless the person already chose to go on over http: here
+      if (tab.tor && !this.httpOnlyOf(tab).has(host)) {
+        setImmediate(() => this.refuseHttp(tab, wc, url))
+        return true
+      }
+      this.httpOnlyOf(tab).add(host)
       return false
     }
-    if (this.httpOnly.has(host)) return false
+    if (this.httpOnlyOf(tab).has(host)) return false
     const to = httpsUpgrade(url)
     if (!to) return false
     tab.upgraded = { from: url, to, at: Date.now() }
@@ -509,6 +533,87 @@ export abstract class TabsEvents extends TabsLayout {
       if (!wc.isDestroyed() && tab.upgraded?.to === to) void wc.loadURL(to).catch(() => {})
     })
     return true
+  }
+
+  /**
+   * Hosts found to have no https: (HTTPS-first), one list per kind: what a private or Tor tab found out stays its own,
+   * and goes with the kind's last tab. The normal profile's is `httpOnly`.
+   */
+  protected privateHttpOnly = new PerKind(() => new Set<string>())
+
+  protected httpOnlyOf(tab: { private: boolean; tor: boolean }): Set<string> {
+    const kind = kindOf(tab)
+    return kind === 'normal' ? this.httpOnly : this.privateHttpOnly.of(kind)
+  }
+
+  /**
+   * A Tor tab's page has no https: Panes' error page says so instead of loading it over http: without a word, and
+   * offers to go on over http: (int:http-proceed, allowHttp), for this host, for as long as Tor tabs are open.
+   */
+  protected refuseHttp(tab: Tab, wc: WebContents, url: string): void {
+    if (wc.isDestroyed()) return
+    tab.failed = { url, code: 0, desc: HTTPS_UNAVAILABLE }
+    const back = wc.navigationHistory.canGoBack()
+    void wc
+      .loadURL(errorPageUrl(url, 0, HTTPS_UNAVAILABLE, back, this.pageColours(tab) ?? undefined))
+      .catch(() => {})
+    this.refresh()
+  }
+
+  /** "Continue over http" on that error page: its tab's kind lets this host load on http: from now on. */
+  allowHttp(wc: WebContents, url: string): boolean {
+    const host = url.startsWith('http:') ? hostOf(url) : ''
+    if (!host) return false
+    for (const t of this.tabs.values()) {
+      if (liveContents(t) !== wc) continue
+      this.httpOnlyOf(t).add(host)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * The colours a tab's own Panes pages wear (its error page, the background between panes:// pages): a private or
+   * Tor tab's kind colours, always dark, never its space's. Null for a tab whose space is gone.
+   */
+  protected pageColours(tab: Tab): { color: string; tint: number; dark: boolean } | null {
+    if (tab.private) {
+      const k = KIND_THEME[kindOf(tab) as PrivateKind]
+      return { color: k.color, tint: k.tint, dark: true }
+    }
+    const space = this.deps.spaces.get(tab.spaceId)
+    if (!space) return null
+    const dark = space.mode === 'system' ? nativeTheme.shouldUseDarkColors : space.mode === 'dark'
+    return { color: space.color, tint: space.tint, dark }
+  }
+
+  /** Icons private and Tor tabs were given, by address, while the kind lasts (dropped with its last tab). */
+  protected privateIcons = new PerKind(() => new Map<string, string | null>())
+
+  /** The kind's last tab is gone: what these tabs learnt about sites (no https:, their icons) goes with it. */
+  protected override kindDone(kind: PrivateKind): void {
+    this.privateHttpOnly.reset(kind)
+    this.privateIcons.reset(kind)
+    super.kindDone(kind)
+  }
+
+  /**
+   * A private or Tor tab's icon, fetched by main through the tab's own session (Tor's proxy for a Tor tab), kept in
+   * memory as a data: address. The window never loads the address itself: it would on the normal session, from this
+   * computer's own address, into its disk cache.
+   */
+  protected async privateIcon(tab: Tab, url: string | null): Promise<void> {
+    tab.iconData = null
+    if (!url || !tab.private) return
+    const cache = this.privateIcons.of(kindOf(tab) as PrivateKind)
+    let data = cache.get(url)
+    if (data === undefined) {
+      data = await fetchIconData(this.sessionFor(tab), url)
+      cache.set(url, data)
+    }
+    if (tab.favicon !== url || tab.iconData === data) return
+    tab.iconData = data
+    this.refresh()
   }
 
   /**
@@ -686,7 +791,8 @@ export abstract class TabsEvents extends TabsLayout {
       else if (k === 'f12' && this.deps.settings.get().debugPanes)
         this.win.webContents.openDevTools({ mode: 'detach' }) // Panes' own interface (Settings, debugging)
       else if (k === 'r') this.reload(true)
-      else if (k === 'n') this.newPrivateTab()
+      // the search, set to private: no blank tab first
+      else if (k === 'n') this.newTabOrCard('private')
       else if (k === 'delete') this.openInternal('settings', 'clear-data')
       else if (k === 'b') this.openInternal('bookmarks')
       else if (k === 'g')
@@ -770,11 +876,14 @@ export abstract class TabsEvents extends TabsLayout {
       if (img.isEmpty()) tab.dirty = true // nothing taken: the page still differs from its picture
       // a newer picture landed while this one was taken (the preview's, a load's): it is kept
       if (img.isEmpty() || !this.tabs.has(id) || tab.thumbAt > startedAt) return
-      const width = sharp ? img.getSize().width : THUMB_WIDTH
-      const picture = sharp ? img : img.resize({ width, quality: 'good' })
-      const jpeg = picture.toJPEG(sharp ? 82 : 72)
+      const at = this.shownRect(id) // the shape it was taken at, not the one it has once encoded
+      // encoded off main (main/jpegEncoder.ts); a newer picture may land meanwhile, and is kept
+      const jpeg = await encodeJpeg(
+        img,
+        sharp ? { quality: 82 } : { quality: 72, width: THUMB_WIDTH }
+      )
+      if (!this.tabs.has(id) || tab.thumbAt > startedAt) return
       tab.thumbSharp = sharp
-      const at = this.shownRect(id)
       tab.thumbSize = at ? { w: at.width, h: at.height } : { w: 0, h: 0 }
       tab.thumbAt = Date.now()
       this.setThumb(id, tab, jpeg)

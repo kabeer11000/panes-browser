@@ -19,7 +19,11 @@ import {
   StopIcon
 } from '@renderer/components/icons'
 import { FindBar } from '@renderer/components/FindBar'
-import { anchorOver, askSearch } from './askSearch'
+import { anchorOver, askSearchKind } from './askSearch'
+import { kindOf, type TabKind } from '@shared/tabkind'
+import { setPreviewKind } from '@renderer/kindEase'
+import { TorProgress } from '@renderer/components/TorProgress'
+import { useTorReady } from '@renderer/torNow'
 import { NowPlaying, StripInbox, StripTab } from './TabStrip'
 import { useShareMenu } from './shareMenu'
 import { isShareAct } from '@shared/ai/canvasMenu'
@@ -107,7 +111,8 @@ export function Expanded({
   peeks,
   waiting = [],
   onOpenTab,
-  swipe = 'edge'
+  swipe = 'edge',
+  onNewTab
 }: Props): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -184,8 +189,22 @@ export function Expanded({
       stage: '.cv-expand .cv-live-split'
     })
   )
+  // A new tab asked for over this page (Ctrl+T): the page stays stepped aside, under its picture, from Enter until the
+  // new tab takes this preview's place, so the old page never comes back up in between. Let go after a while if the
+  // new tab never comes.
+  const [newHold, setNewHold] = useState(false)
+  useEffect(() => {
+    if (!newHold) return
+    const t = window.setTimeout(() => setNewHold(false), 4000)
+    return () => window.clearTimeout(t)
+  }, [newHold])
+  // A Tor page waiting for Tor: its view has nothing to show yet, so it steps aside and the preview says how far Tor
+  // has got there instead (TorProgress), as the top bar's chip does away from the board
+  const torReady = useTorReady()
+  const torWaiting = !!page?.tor && !torReady
   // something is over the page: it stays stepped aside
-  const aside = addressOpen || inboxOpen || islandOpen || splitHold || drag !== null
+  const aside =
+    addressOpen || inboxOpen || islandOpen || splitHold || drag !== null || newHold || torWaiting
   const asideRef = useRef(false)
   const tabRef = useRef<number | null>(tab ?? null)
   /** In a split: where each pane's page goes, as Panes reports it (null when this is no split). */
@@ -251,6 +270,11 @@ export function Expanded({
   const focusTab = inSplit && paneFocus !== null && splitIds.includes(paneFocus) ? paneFocus : tab
   const onPartner = focusTab !== undefined && focusTab !== tab
   const focusPage = onPartner ? allTabs.find((t) => t.id === focusTab) : page
+  // the window's look follows the page in front here (in a split, the pane with the keyboard) the moment it changes,
+  // not on main's next push (kindEase.ts); with the preview gone the board is never private
+  const frontKind = kindOf(focusPage)
+  useEffect(() => setPreviewKind(frontKind), [frontKind])
+  useEffect(() => () => setPreviewKind(null), [])
   // the address the page is at now (it moves on as the person browses in it), else the card's. A tab waking up
   // passes through about:blank for a moment on its way back: the card's address stands in, so the header holds still.
   const href =
@@ -263,6 +287,8 @@ export function Expanded({
   // assistant's answer has none
   const canEditUrl = m.kind !== 'answer' && (tab !== undefined || !!url)
   const editRef = useRef<() => void>(() => undefined)
+  /** Ctrl+T over the preview (newHere). */
+  const newRef = useRef<(asked: TabKind | null) => void>(() => undefined)
   const liveReq = useRef(0)
   const toReader = (): void => {
     autoLive.current = true
@@ -665,6 +691,8 @@ export function Expanded({
       window.api.canvas.onPreviewKey?.((k) => {
         if (asking.current) return
         if (k === 'address') editRef.current()
+        else if (k === 'new' || k === 'new-private' || k === 'new-tor')
+          newRef.current(k === 'new' ? null : k === 'new-tor' ? 'tor' : 'private')
         else if (k === 'find') openFindRef.current()
         else if (k === 'zoom') readZoom()
         else if (k === 'back') {
@@ -786,7 +814,8 @@ export function Expanded({
     if (asideRef.current)
       hideLive() // a popover opened while it loaded: it stays stepped aside
     else if (rNow) window.api.canvas.liveMove(id, rNow)
-    if (url) onLive?.(url, true)
+    // "last looked at live" is kept by address in the board's file: never a private or Tor card's address
+    if (url && m.kind !== 'private' && !page?.private) onLive?.(url, true)
   }
   const editAddress = async (): Promise<void> => {
     if (asking.current || !titleEl.current) return
@@ -795,11 +824,51 @@ export function Expanded({
     // (kept fresh, so there is no wait) while the popover is up, and comes back where it was
     grabShot()
     flushSync(() => setAddressOpen(true))
-    const text = await askSearch(anchorOver(titleEl.current), href ?? '', focusTab)
+    const got = await askSearchKind(anchorOver(titleEl.current), href ?? '', focusTab)
     asking.current = false
+    // Shift or Alt+Enter: a private or Tor tab beside this page, in this preview (this page is left as it is)
+    if (got && got.kind !== 'normal' && onNewTab) {
+      setNewHold(true)
+      onNewTab(got.text, got.kind, focusTab)
+    }
     setAddressOpen(false)
-    if (text) void submitUrl(text)
+    if (got && got.kind === 'normal') void submitUrl(got.text)
   }
+  /**
+   * Ctrl+T over the preview: the address popover, over this page, for a new tab. Enter opens it beside this page and
+   * puts it here in place; Esc leaves this page as it was. From a private or Tor page the new tab is the same kind, as
+   * Ctrl+T in an incognito window; `asked` (Ctrl+Shift+N) sets the kind itself.
+   */
+  const newHere = async (asked: TabKind | null): Promise<void> => {
+    if (asking.current) return
+    const from = focusTab
+    if (!onNewTab || !titleEl.current || from === undefined) {
+      // nothing in front to open beside (a note, an answer): the preview goes and the board asks where, as before
+      closeRef.current()
+      window.dispatchEvent(
+        new CustomEvent('panes:canvas-new', { detail: { kind: asked ?? 'normal' } })
+      )
+      return
+    }
+    asking.current = true
+    grabShot()
+    flushSync(() => setAddressOpen(true))
+    const got = await askSearchKind(
+      anchorOver(titleEl.current),
+      '',
+      from,
+      asked ?? kindOf(focusPage)
+    )
+    asking.current = false
+    if (got) {
+      setNewHold(true)
+      onNewTab(got.text, got.kind, from)
+    }
+    setAddressOpen(false)
+  }
+  useLayoutEffect(() => {
+    newRef.current = (asked) => void newHere(asked)
+  })
   const submitUrl = async (input: string): Promise<void> => {
     const text = input.trim()
     if (!text || text === href) return
@@ -1368,9 +1437,11 @@ export function Expanded({
                       />
                     )}
                     {/* under a popover the page goes on live, streamed over its picture (it would freeze otherwise) */}
-                    {aside && live === 'on' && tab !== undefined && tab !== null && (
+                    {aside && !torWaiting && live === 'on' && tab !== undefined && tab !== null && (
                       <TabStream tab={tab} className="cv-live-stream" />
                     )}
+                    {/* a Tor page waiting for Tor: how far it has got, where the page will be */}
+                    {torWaiting && <TorProgress variant="page" />}
                     {/* a page drawn off screen (Settings, Draw pages inside the window) is drawn here itself, over its
                       picture, from the first frame of the flight: it moves with the panel instead of standing in
                       as a picture until the panel is at rest (preload/osr.ts finds it by its tab) */}

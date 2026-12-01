@@ -2,6 +2,7 @@ import type { Grouped } from '@shared/attention'
 import type { PlayingTab, PreviewSwipe, Space, TabInfo } from '@shared/types'
 import type { LayoutNode } from '@shared/layout'
 import type { CardModel } from './model'
+import type { TabKind } from '@shared/tabkind'
 
 export interface ExpandSource {
   m: CardModel
@@ -70,4 +71,9 @@ export interface ExpandedProps extends ExpandSource {
   onOpenTab?: (tab: number) => void
   /** The touchpad swipe that closes it (Settings): off, from the very edge, or easier. */
   swipe?: PreviewSwipe
+  /**
+   * Open `text` in a new tab of `kind` from the page in front (`from`), and put it in this preview in place, its card
+   * beside that page's on the board (Ctrl+T over the preview, Shift or Alt+Enter in its address popover).
+   */
+  onNewTab?: (text: string, kind: TabKind, from?: number) => void
 }

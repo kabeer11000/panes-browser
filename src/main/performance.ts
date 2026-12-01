@@ -5,6 +5,7 @@ import { join } from 'path'
 import {
   flagsFor,
   isPerformanceMode,
+  lowEndMode,
   resolveMode,
   type PerformanceMode,
   type RunningMode
@@ -36,7 +37,7 @@ export function applyPerformance(): void {
     // first run, or an unreadable file: Auto
   }
   running = resolveMode(chosen, totalmem())
-  const { switches, disableFeatures } = flagsFor(running)
+  const { switches, disableFeatures } = flagsFor(running, lowEndMode(chosen, totalmem()))
   for (const [name, value] of switches) {
     if (value === undefined) app.commandLine.appendSwitch(name)
     else app.commandLine.appendSwitch(name, value)

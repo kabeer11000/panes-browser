@@ -8,6 +8,20 @@ import { prunePlan, SAVED_FRESH_MS, SAVED_MAX_BYTES, type SavedPage } from '@sha
 import { JsonStore } from './store'
 
 /**
+ * A quiet banner at the top of a saved copy, above the page's own content: pointer events pass through it, so the
+ * copy can still be scrolled and read under it. Built from outside (the copy runs no script of its own).
+ */
+const bannerScript = (note: string): string => `(() => {
+  const b = document.createElement('div')
+  b.textContent = ${JSON.stringify(note)}
+  b.setAttribute('role', 'status')
+  b.style.cssText = 'all:initial;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+    'padding:6px 12px;border-radius:999px;background:rgba(32,33,36,.86);color:#fff;pointer-events:none;' +
+    'font:500 12px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);white-space:nowrap'
+  document.documentElement.appendChild(b)
+})()`
+
+/**
  * Pages saved to disk as they leave the screen (one MHTML file each: the page as drawn, its pictures and styles in
  * it), so a tab opened again after being unloaded, or after a restart, shows its page at once, from disk, readable
  * and scrollable where it was left, while the live page loads behind it (TabManager swaps it in once it has drawn).
@@ -21,6 +35,9 @@ export class SavedPages {
   private offline: Session | null = null
 
   has = (url: string): boolean => !!this.store.value[url]
+
+  /** When `url`'s copy was saved (ms since epoch), or null when there is none. */
+  savedAt = (url: string): number | null => this.store.value[url]?.at ?? null
 
   /** Saved recently enough that leaving the screen again need not save it whole (unless the page changed). */
   fresh = (url: string): boolean => Date.now() - (this.store.value[url]?.at ?? 0) < SAVED_FRESH_MS
@@ -60,11 +77,13 @@ export class SavedPages {
 
   /**
    * A view showing `url`'s saved copy, or null. Not in any window yet; `onReady` once it has drawn and is scrolled
-   * where the page was left. `scrolled()` says where it is now (the person may have scrolled it meanwhile).
+   * where the page was left. `scrolled()` says where it is now (the person may have scrolled it meanwhile). `note`, if
+   * given, is shown in a small banner over it (main/offlineCopies.ts: "Offline, saved at ...").
    */
   open(
     url: string,
-    onReady: () => void
+    onReady: () => void,
+    note?: string
   ): { view: WebContentsView; scrolled: () => Promise<number | null> } | null {
     const p = this.store.value[url]
     if (!p) return null
@@ -90,6 +109,7 @@ export class SavedPages {
       evaluate(
         `document.scrollingElement && (document.scrollingElement.style.scrollBehavior = 'auto', window.scrollTo(0, ${p.y}))`
       )
+        .then(() => (note ? evaluate(bannerScript(note)) : undefined))
         .catch(() => undefined)
         .finally(() => !wc.isDestroyed() && onReady())
     })

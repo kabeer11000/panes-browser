@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useState, type ReactElement } from 'react'
+import { cloneElement, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { dropLeft, startPresence, stepPresence, type PresenceState } from '@shared/presence'
 
 /** What an item of the list accepts: it animates in when `appear`, out when `exiting` (then it is removed). */
@@ -33,15 +33,17 @@ interface Seen {
  * items skip a render of the list; only an item leaving (cloned with `exiting`) or just added (`appear`) is touched.
  * Items present on the first render do not animate in, as AnimatePresence with initial={false}. A leaving item is
  * removed `exitMs` after it started leaving. A new `list` (another space's tabs) starts over: nothing leaves or
- * enters, as a list remounted under AnimatePresence did.
+ * enters, as a list remounted under AnimatePresence did. An item stops being new `exitMs` after it came: a windowed
+ * list (the sidebar) that unmounts it and mounts it again, scrolled back to, does not play its entrance twice. Pass
+ * the same `items` array while nothing changed (memoised): the keys are worked out per array, not per render.
  */
 export function useKeyedPresence(
   items: Item[],
   exitMs: number,
   list: string | number = ''
 ): ReactElement[] {
-  const keys = items.map((i) => i.key)
-  const sig = keys.join('\n')
+  const keys = useMemo(() => items.map((i) => i.key), [items])
+  const sig = useMemo(() => keys.join('\n'), [keys])
   // worked out again only when the keys change (React's "previous render" pattern)
   const [seen, setSeen] = useState<Seen>(() => ({
     sig,
@@ -90,19 +92,37 @@ export function useKeyedPresence(
     return () => window.clearTimeout(timer)
   }, [leavingSig, exitMs])
 
-  const byKey = new Map(items.map((i) => [i.key, i.node]))
-  const leaving = new Set(cur.presence.leaving)
-  const entering = new Set(cur.presence.entering)
-  const out: ReactElement[] = []
-  for (const k of cur.presence.order) {
-    if (leaving.has(k)) {
-      const last = cur.gone.get(k)
-      if (last) out.push(cloneElement(last, { key: k, exiting: true }))
-      continue
+  // done entering: no longer marked to animate in (see above)
+  const enteringSig = cur.presence.entering.join('\n')
+  useEffect(() => {
+    if (!enteringSig) return
+    const timer = window.setTimeout(
+      () =>
+        setSeen((s) =>
+          s.presence.entering.join('\n') !== enteringSig
+            ? s
+            : { ...s, presence: { ...s.presence, entering: [] } }
+        ),
+      exitMs
+    )
+    return () => window.clearTimeout(timer)
+  }, [enteringSig, exitMs])
+
+  return useMemo(() => {
+    const byKey = new Map(items.map((i) => [i.key, i.node]))
+    const leaving = new Set(cur.presence.leaving)
+    const entering = new Set(cur.presence.entering)
+    const out: ReactElement[] = []
+    for (const k of cur.presence.order) {
+      if (leaving.has(k)) {
+        const last = cur.gone.get(k)
+        if (last) out.push(cloneElement(last, { key: k, exiting: true }))
+        continue
+      }
+      const node = byKey.get(k)
+      if (!node) continue
+      out.push(entering.has(k) ? cloneElement(node, { appear: true }) : node)
     }
-    const node = byKey.get(k)
-    if (!node) continue
-    out.push(entering.has(k) ? cloneElement(node, { appear: true }) : node)
-  }
-  return out
+    return out
+  }, [items, cur])
 }

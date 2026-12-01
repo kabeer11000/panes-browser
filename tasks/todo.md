@@ -1,5 +1,91 @@
 # Panes todo
 
+## Board UX: Ctrl+T over the preview, private/Tor tabs, mixed splits; adblock (decided 2026-12-01)
+
+Starts once the main-thread and SQLite agents land (same files: lifecycle, navigation, index, adblock).
+
+- [ ] Ctrl+T with the preview open stays in the preview: the live page steps aside (its picture shown, as for its
+      own address popover), the search popover opens over it; Enter opens the new page in that preview, its card
+      beside the old one; Esc returns to the old page untouched. No close animation, no board pan.
+      (layout.ts:455-466 sends 'close' today; Expanded.tsx liveAside/grabShot; useBoardConnectors openNew.)
+- [ ] Private and Tor tabs from one popover: picking "New private/Tor tab" turns the popover into a private/Tor
+      address field (a mode chip), Enter opens the page there; plus Shift+Enter = private, Alt+Enter = Tor from the
+      normal popover. Ctrl+Shift+N opens it in private mode. Ctrl+T from a private or Tor page keeps that kind. No
+      blank tab, no second popover, no blank private card opened in the preview (lifecycle.ts:709-728,
+      tabs.ts:430-436 focus-address, useBoardOpen showNow without the m.blank check).
+- [ ] Mixed splits allowed, smooth: each pane gets an edge tinted by its kind; the window theme follows the
+      focused pane, changed at once (push in setPreview, layout.ts:392-398; one kind source for popover views,
+      index.ts:473), never late mid-animation; the colour change itself eased. Card menu gains the private/Tor
+      items it lacks; "open to the side" keeps working across kinds.
+- [ ] Tor progress on the board: Tor's start-up progress is a chip in the top bar (StatusChips, App.tsx), which
+      is not on screen in canvas view, so a Tor tab waits with no sign. Show it where the Tor page is: in the
+      preview (over its picture or blank page: "Connecting to Tor, 45%", then the page) and on the Tor card on
+      the board (its loading line and a small label), and in the popover's Tor mode while it connects; errors
+      (Tor failed to start) shown there too with a retry.
+- [ ] Bug: a Tor tab (and possibly a private one) opened after closing the preview shows in a reader-style card
+      (and other odd states) instead of its page. Reproduce first for both kinds (offscreen copy, open preview,
+      close it, open a Tor tab; same for a private tab), find why the card
+      model picks the reader layout (readerOf/contents for a tab with no picture yet while Tor connects?), fix the
+      cause, and add a test.
+- [ ] Bug: the Tor theme leaks. Going from a Tor tab to Settings (panes://settings) leaves the chrome and the
+      Settings page in Tor's purple and dark (screenshot 2026-12-01): the kind theme is not reset on every switch.
+      Find every place the kind theme is set (nativeTheme.themeSource in spaces.ts/base.ts pushNow, screenKind /
+      KIND_THEME / data-scheme in App.tsx, internal pages' theme-sync, popover views via activeKind/boardKind) and
+      make one source of truth that is recomputed on every switch (tab, preview, split focus, internal page, tab
+      closed), so a regular or internal page always gets the space's own theme. Test the switch matrix: Tor ->
+      Settings, private -> regular, Tor tab closed, split focus change, preview open/close.
+- [ ] Bug: on a normal board, the search popover gives Tor-mode suggestions (kind left over from a Tor tab).
+      Same root as the theme leak: whatever kind the popover reads must be the kind of the page it acts for (the
+      board: normal unless the new mode chip says otherwise), reset on every switch. Check suggestions, history and
+      bookmark results, and the search engine used, for each kind.
+- [ ] Adblock: still detectable, YouTube especially. Find what the page can observe (injected scripts, timing,
+      blocked request patterns, element hiding, prototype changes) and harden it; check with YouTube and common
+      detection scripts.
+
+
+## Pages feel faster: connect early, preload, instant back/forward, offline copies (planned 2026-12-01)
+
+Goal (user): opening a page should feel instant. Panes already shows a tab's page saved to disk while the live one
+loads (SavedPages) and reloads the 5 most recent tabs after a restart (preloadTabs). Everything below uses
+Chromium's own machinery, not custom loading code. Starts once the SQLite and main-thread agents are merged (it
+touches the tab and navigation code).
+
+Rules for all of it: never in private or Tor tabs; prefetch and prerender follow a new "Preload pages" setting (on
+by default, as in Chrome); at most one page prerendered at a time; prerender paused in Efficient mode and on battery
+saver; unused prefetches dropped after a few minutes.
+
+- [ ] 1. Connect early (S): `session.preconnect` when intent shows, the pointer resting on a link (page preload)
+      or the address bar's top suggestion settling. Saves DNS + TCP + TLS (100-300 ms). No side effects.
+- [ ] 2. Prefetch and prerender on hover (M): inject Speculation Rules into pages: same-site links prefetched on
+      hover (moderate eagerness), prerendered on pointer down (conservative). Chromium handles safety (no cross-site
+      cookies, the page's own opt-out, cancelling unused ones). First check what Electron 45 has switched on
+      (Prerender2, speculation rules); if disabled, find the switch or fall back to prefetch only.
+- [ ] 3. Instant back/forward (S if the flag works): check whether the back/forward cache is on in Electron 45; if
+      not, enable it and make sure the tab code handles a restored page (title, favicon, audio, history state).
+- [ ] 4. Address bar prerender (M-L): when the top suggestion is a strong match (a site visited often, typed as a
+      clear prefix), load it in one hidden view, swap it in on Enter, discard it when the typing changes.
+- [ ] 5. Offline copies (S-M): a page that fails with no network shows its saved copy with a quiet "Offline, saved
+      at <time>" banner instead of the error page, and reloads by itself when the connection is back.
+- [ ] Measure: time from click (or Enter) to first paint, with and without each, in an offscreen copy, on a few
+      real sites; memory and data cost of prefetch and prerender.
+
+## Performance round 2: pending merges and checks (2026-12-01)
+
+- [ ] Merge the agents' work (main pictures, tab-state patches, browser UI windowing, board render costs, video,
+      main-thread offloading, SQLite session); typecheck, lint, tests on the merged tree
+- [ ] Boards to SQLite (after the main-thread agent's per-space board files land: one migration, not two)
+- [x] Session to SQLite (session.db). Decided 2026-12-01: no JSON backup kept after migration (the user accepts
+      that an automatic rollback to an older app layer restores from a stale .bak)
+- [ ] Wire the leftovers: `flagsFor(running, lowEndMode(chosen, totalmem()))` in src/main/performance.ts; the
+      off-main JPEG encoder in tabs/base.ts and tabs.ts; delete the unused `thumbBytes`; `aiTitle` cache;
+      `useSpaceAudio` off the full state; `pruneGroups` per refresh
+- [ ] Before/after measurements: stress script at 300 and 1000 tabs (board), stack/sidebar/slide frame times,
+      UI-thread time per tab update, main-thread blocking during captures and saves
+- [ ] Check by hand in the app: long drag-and-drop with auto-scroll (sidebar, top row), glider in menus and
+      palette, section drag with off-screen notes, a curved arrow near the view's edge, hover/selection/drag/quick
+      find/double-click on the board, YouTube quality stepping down on a slow network, live card video at 60 fps
+- [ ] Commit per area, then release
+
 ## Board at 5000 tabs: locked 60 fps, no aliasing, no LOD pop (2026-12-01)
 
 Goal (user): a locked 60 fps in the dev build while tabs keep arriving (10 every 5-10 s up to 5000) and the board is

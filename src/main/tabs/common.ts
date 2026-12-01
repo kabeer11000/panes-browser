@@ -201,6 +201,9 @@ export interface Tab {
    * a page brought back after unloading; the page's audioMuted is worked out from it and the site (applyMute). */
   mute?: TabMute
   favicon: string | null
+  /** A private or Tor tab's icon as a data: address, fetched through the tab's own session (events.ts privateIcon):
+   * the window is only ever given this, never `favicon`, which it would load on the normal session. */
+  iconData?: string | null
   /** Whether the tab has a picture (its bytes are in `pics`). */
   thumb: boolean
   /** When `thumb` was captured (ms since epoch); 0 before the first capture. */

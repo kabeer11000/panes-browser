@@ -8,8 +8,11 @@ import {
   isYouTubeAdRequest,
   isYouTubeHost,
   isYouTubeUrl,
+  nextHwDecode,
   pickQuality,
   pruneAds,
+  qualityRange,
+  sameHwDecode,
   sanitizeYouTube,
   youtubeConfig,
   youtubeCss,
@@ -164,6 +167,77 @@ describe('pickQuality', () => {
 
   test('an unknown preference is treated as max', () => {
     expect(pickQuality(levels, 'hd9999')).toBe('hd1080')
+  })
+})
+
+describe('qualityRange', () => {
+  const levels = ['hd1080', 'hd720', 'large', 'medium', 'small', 'tiny', 'auto']
+
+  test('auto, or no levels yet, asks for nothing', () => {
+    expect(qualityRange(levels, 'auto')).toBeNull()
+    expect(qualityRange([], 'hd1080')).toBeNull()
+  })
+
+  test('the target is the top, and a slow network may step two levels under it', () => {
+    expect(qualityRange(levels, 'hd1080')).toEqual(['large', 'hd1080'])
+    expect(qualityRange(levels, 'hd720')).toEqual(['medium', 'hd720'])
+    expect(qualityRange(['hd2160', 'hd1440', 'hd1080', 'hd720'], 'max')).toEqual([
+      'hd1080',
+      'hd2160'
+    ])
+  })
+
+  test('never pinned below what the video has: the floor stops at its lowest level', () => {
+    expect(qualityRange(['hd720', 'large'], 'hd720')).toEqual(['large', 'hd720'])
+    expect(qualityRange(['medium'], 'hd1080')).toEqual(['medium', 'medium'])
+    expect(qualityRange(['hd2160', 'hd1440'], 'hd1080')).toEqual(['hd1440', 'hd1440'])
+  })
+})
+
+describe('nextHwDecode', () => {
+  const yes = { av1: true, vp9: true }
+  const no = { av1: false, vp9: false }
+
+  test('a first no is doubted, not believed: the codecs stay offered', () => {
+    expect(nextHwDecode(yes, no)).toEqual({ av1: true, vp9: true, doubt: ['av1', 'vp9'] })
+  })
+
+  test('a second no, on a later start, is believed', () => {
+    const once = nextHwDecode(yes, { av1: false, vp9: true })
+    expect(once).toEqual({ av1: true, vp9: true, doubt: ['av1'] })
+    expect(nextHwDecode(once, { av1: false, vp9: true })).toEqual({ av1: false, vp9: true })
+  })
+
+  test('a yes always wins, and clears any doubt', () => {
+    expect(nextHwDecode({ av1: true, vp9: true, doubt: ['av1', 'vp9'] }, yes)).toEqual(yes)
+    expect(nextHwDecode(no, yes)).toEqual(yes)
+    expect(nextHwDecode({ av1: false, vp9: false }, { av1: false, vp9: true })).toEqual({
+      av1: false,
+      vp9: true
+    })
+  })
+
+  test('a no already saved (older versions saved one at once) stays until a yes', () => {
+    expect(nextHwDecode({ av1: false, vp9: true }, no)).toEqual({
+      av1: false,
+      vp9: true,
+      doubt: ['vp9']
+    })
+  })
+
+  test('a malformed saved doubt is ignored', () => {
+    const bad = { av1: true, vp9: true, doubt: 'av1' as unknown as Array<'av1'> }
+    expect(nextHwDecode(bad, { av1: false, vp9: true })).toEqual({
+      av1: true,
+      vp9: true,
+      doubt: ['av1']
+    })
+  })
+
+  test('sameHwDecode compares the doubt too', () => {
+    expect(sameHwDecode(yes, { ...yes })).toBe(true)
+    expect(sameHwDecode(yes, { ...yes, doubt: ['av1'] })).toBe(false)
+    expect(sameHwDecode({ ...yes, doubt: ['av1'] }, { ...yes, doubt: ['av1'] })).toBe(true)
   })
 })
 
@@ -349,7 +423,7 @@ describe('page script', () => {
   test('is valid JavaScript that embeds the tested helpers verbatim', () => {
     const script = youtubeScript(cfgOf(), 'chan')
     expect(() => new Function(script)).not.toThrow()
-    for (const fn of [pruneAds, pickQuality, codecAllowed]) expect(script).toContain(String(fn))
+    for (const fn of [pruneAds, qualityRange, codecAllowed]) expect(script).toContain(String(fn))
     expect(script).toContain('"chan"')
   })
 

@@ -4,6 +4,7 @@ import { splitBox } from '@shared/ai/split'
 import { type End } from '@shared/ai/connectors'
 import { type Snap } from '@shared/ai/snap'
 import type { CardModel } from './model'
+import type { TabKind } from '@shared/tabkind'
 import { READER } from './model'
 import { markBox, marksOf, type CanvasMark, type ShapeKind } from '@shared/ai/canvasMarks'
 import { type Ref } from '@shared/ai/canvasTools'
@@ -135,6 +136,8 @@ export interface NewAt {
   wy: number
   fill?: number
   from?: number
+  /** Private or Tor (Ctrl+Shift+N, the menus): the popover opens in that mode. */
+  kind?: TabKind
 }
 
 export interface Item {
@@ -445,7 +448,7 @@ export const px = (r: { left: number; top: number; width: number; height: number
  */
 export interface BoardLate {
   openWaiting: (id: number) => void
-  switchPreview: (next: number, live?: boolean) => void
+  switchPreview: (next: number, live?: boolean, still?: boolean) => void
   snapMarks: (s0: CanvasState, ids: string[], dx: number, dy: number, k: number) => Snap | null
   drawGuides: (sn: Snap | null) => void
   snapMove: (

@@ -3,8 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardStep, browseWith, type BrowseSeen } from '@shared/browse'
 import { leaves } from '@shared/layout'
 import { NONE, click, type Selection } from '@shared/selection'
-import { stackEntries } from '@shared/stack'
-import { KIND_THEME, WELCOME_THEME, isWelcome } from '@shared/tabkind'
+import { stackEntries, type StackEntry } from '@shared/stack'
+import { KIND_THEME, WELCOME_THEME, isWelcome, type TabKind } from '@shared/tabkind'
+import { paletteKind } from '@shared/privacy'
+import { useKindEase, usePreviewKind } from './kindEase'
 import type { UpdateState } from '@shared/update'
 import { ChatPanel, type ChatDraft } from './components/chat/ChatPanel'
 import { loadChatWidth } from './components/chat/width'
@@ -32,12 +34,13 @@ import { SpaceSwitcher } from './components/SpaceSwitcher'
 import { WindowControls } from './components/WindowControls'
 import { useSpaceDir } from './hooks/useSpaceDir'
 import { holdOverlay, releaseOverlay, releaseOverlayLater } from './overlay'
-import { getSlide, getSlideY, slideTo, slideYTo } from './slide'
+import { getSlide, getSlideY, slideTarget, slideTo, slideYTo } from './slide'
 import { useScheme } from './useScheme'
 import { useSwipe } from './hooks/useSwipe'
 import { useTabDragStore, type ClickMods } from './hooks/useTabDrag'
 import { useStableCallback } from './hooks/useStableCallback'
 import { useListTab, useListTabs } from './hooks/useListTabs'
+import { useStackEntries } from './hooks/useStackEntries'
 import { useTabHover } from './hooks/useTabHover'
 import { useTabs } from './hooks/useTabs'
 import { useSidebarClip } from '@renderer/tabClip'
@@ -291,10 +294,15 @@ function App(): React.JSX.Element {
     window.addEventListener('panes:canvas-search', ask)
     return () => window.removeEventListener('panes:canvas-search', ask)
   }, [])
-  const answerCvSearch = useCallback((req: number, text: string | null): void => {
+  const answerCvSearch = useCallback((req: number, text: string | null, kind?: TabKind): void => {
     setCvSearch((cur) => (cur?.req === req ? null : cur))
-    window.dispatchEvent(new CustomEvent('panes:canvas-search-result', { detail: { req, text } }))
+    window.dispatchEvent(
+      new CustomEvent('panes:canvas-search-result', { detail: { req, text, kind } })
+    )
   }, [])
+  // the tab view's search, opened in private or Tor mode (Ctrl+Shift+N, the menus): what is typed opens in that kind
+  // of tab, with no blank tab made first. Back to ordinary whenever the search closes.
+  const [searchKind, setSearchKind] = useState<TabKind | undefined>(undefined)
   // the board itself is about to switch tabs (two cards joined in split view): stay on the board for that one
   useEffect(() => {
     const expect = (e: Event): void => {
@@ -328,6 +336,7 @@ function App(): React.JSX.Element {
 
   const closeOverlay = useCallback(() => {
     stackSticky.current = false
+    setSearchKind(undefined)
     setMode(null)
   }, [setMode])
   // the board leaving, `pick` the tab to show; one function for its whole life, so the window's own renders (a
@@ -496,7 +505,13 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const offCmd = window.api.onCommand((cmd) => {
       if (cmd === 'type-ahead') return startTypeAhead()
+      if (cmd === 'new-private' || cmd === 'new-tor') {
+        setSearchKind(cmd === 'new-tor' ? 'tor' : 'private')
+        if (modeRef.current !== 'search') void openOverlay('search') // (open already: it takes the mode)
+        return
+      }
       if (cmd === 'focus-address') {
+        setSearchKind(undefined)
         // on the canvas board a new tab asks what to open there, instead of swapping the board for search
         if (modeRef.current === 'canvas') window.dispatchEvent(new Event('panes:canvas-new'))
         else if (modeRef.current === 'search') {
@@ -762,7 +777,12 @@ function App(): React.JSX.Element {
   const { accent, uiScale, density, addressSize, pageMargin, sidebarWidth } = effective
   // a private or Tor page on screen makes the whole window dark, Tor's in its own purple; on the board that is the page
   // open in its preview, not the tab left active behind it (main's screenKind), so closing the preview puts it back
-  const kind = screenKind
+  // On the board the preview says its kind itself (kindEase.ts) as the page or the split's pane in front changes, so
+  // the look follows at once instead of on main's next push; with no preview the board is never private.
+  const previewKind = usePreviewKind()
+  const kind = mode === 'canvas' ? (previewKind ?? 'normal') : screenKind
+  // and the colours ease into it (about 180 ms) rather than flip
+  useKindEase(kind)
   // the welcome tour follows the space's light or dark as it is picked there (it is the space being set up)
   const scheme = useScheme(kind !== 'normal' ? 'dark' : activeSpace?.mode)
   const theme = immersive
@@ -955,6 +975,13 @@ function App(): React.JSX.Element {
   )
 
   const onSidebarWheel = useStableCallback(swipe)
+  // the panes view's cards and handlers, stable so its memoised cards and rail names skip App's renders
+  const stackList = useStackEntries(listTabs, layout, activeId, mode === 'stack')
+  const onStackStep = useStableCallback((d: number) => nudgeStack(d, true))
+  const onStackJump = useStableCallback((i: number) => stackPos.set(i))
+  const onStackClose = useStableCallback((entry: StackEntry) =>
+    entry.tabs.forEach((t) => window.api.closeTab(t.id))
+  )
 
   return (
     <div
@@ -982,7 +1009,7 @@ function App(): React.JSX.Element {
       {mode !== 'canvas' && activeSpaceInfo && (
         <LiveWatchPanel spaceId={activeSpaceInfo.id} shared={activeSpaceInfo.shared} />
       )}
-      <aside className="sidebar" inert={!showSidebar}>
+      <aside className="sidebar" inert={!showSidebar} ref={slideTarget}>
         {!board && (
           <Sidebar
             tor={tor}
@@ -1018,7 +1045,7 @@ function App(): React.JSX.Element {
         )}
       </aside>
 
-      <main className="main">
+      <main className="main" ref={slideTarget}>
         {board && <div className="board-drag" aria-hidden="true" />}
         {!board && (
           <div className="topbars">
@@ -1044,6 +1071,7 @@ function App(): React.JSX.Element {
                 (horizontal && effective.fullWidthAddress ? ' full' : '')
               }
               inert={stripHidden}
+              ref={slideTarget}
             >
               {/* controls on the left, buttons on the right, and the address bar in the true middle of the window */}
               <div className="strip-side start">
@@ -1158,6 +1186,7 @@ function App(): React.JSX.Element {
             (!pushed && hoverShown && !horizontal ? ' plane-hover' : '') +
             ((stripHidden || barOver || board) && !pushed ? ' no-bar' : '')
           }
+          ref={slideTarget}
         >
           {/* With the top bar tucked away, its loading bar is gone too: show progress on the window's top edge. */}
           <AnimatePresence>
@@ -1253,6 +1282,7 @@ function App(): React.JSX.Element {
                   variant={settings.searchStyle}
                   ai={settings.ai.enabled}
                   anchor={anchor}
+                  kind={searchKind}
                   onClose={closeOverlay}
                   onAction={(id) => {
                     closeOverlay()
@@ -1264,15 +1294,15 @@ function App(): React.JSX.Element {
                 <TabStack
                   key="stack"
                   side={effective.paneView === 'side'}
-                  entries={stackEntries(tabs, layout, activeId)}
+                  entries={stackList}
                   activeId={activeId}
                   thumbs={thumbs}
                   target={stackPos}
-                  onStep={(d) => nudgeStack(d, true)}
-                  onJump={(i) => stackPos.set(i)}
+                  onStep={onStackStep}
+                  onJump={onStackJump}
                   onCommit={commitStack}
                   onCancel={closeOverlay}
-                  onCloseEntry={(entry) => entry.tabs.forEach((t) => window.api.closeTab(t.id))}
+                  onCloseEntry={onStackClose}
                 />
               )}
             </AnimatePresence>
@@ -1288,6 +1318,15 @@ function App(): React.JSX.Element {
                       ? (tabs.find((t) => t.id === cvSearch.tab) ?? active)
                       : active
                   }
+                  // what it types for: the card's tab, or a new card (normal); never the tab left active behind the
+                  // board, which put a normal board's search in Tor mode (no suggestions, no history)
+                  pageKind={paletteKind({
+                    onBoard: true,
+                    target:
+                      cvSearch.tab !== undefined
+                        ? tabs.find((t) => t.id === cvSearch.tab)
+                        : undefined
+                  })}
                   engineName={SEARCH_ENGINES[settings.searchEngine].name}
                   variant="dropdown"
                   ai={settings.ai.enabled}
@@ -1295,7 +1334,10 @@ function App(): React.JSX.Element {
                   anchor={cvSearch.anchor}
                   initial={cvSearch.initial}
                   thumbs={thumbs}
+                  kind={cvSearch.kind}
                   onPick={(text) => answerCvSearch(cvSearch.req, text)}
+                  // private or Tor: the board opens it in its preview (never a blank tab, never a second popover)
+                  onKind={(text, k) => answerCvSearch(cvSearch.req, text, k)}
                   // an open tab: its card opens in the preview (the board's own way to a tab), nothing new is made
                   onPickTab={(id) =>
                     window.dispatchEvent(new CustomEvent('panes:canvas-show', { detail: { id } }))

@@ -61,6 +61,9 @@ import {
   inFrames
 } from './common'
 import { TabsLifecycle } from './lifecycle'
+import { kindOf, type TabKind } from '@shared/tabkind'
+import { opensInNormalTab } from '@shared/privacy'
+import { siteListsFor, writeSiteLists } from '../privateSessions'
 
 /** Part of TabManager (src/main/tabs.ts): Spaces, navigation and the split view. */
 export abstract class TabsNavigation extends TabsLifecycle {
@@ -123,7 +126,10 @@ export abstract class TabsNavigation extends TabsLifecycle {
       if (t.thumbTimer) clearTimeout(t.thumbTimer)
       this.tabs.delete(tid)
       this.destroyView(t)
+      // as a closed tab's: the last private or Tor tab going takes its session's traces with it
+      this.tabGone(t)
     }
+    this.groupsDirty = true
     this.layouts.delete(id)
     this.lastActive.delete(id)
     this.deps.spaces.remove(id)
@@ -138,6 +144,7 @@ export abstract class TabsNavigation extends TabsLifecycle {
     if (this.layout) this.setLayout(removeTab(this.layout, tabId))
     tab.spaceId = spaceId
     tab.groupId = null // groups belong to one space
+    this.groupsDirty = true
     if (wasActive) {
       this.activeId = null
       const next = this.own()[0]
@@ -269,6 +276,8 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const url = hash ? `${base}#${hash}` : base
     for (const [id, t] of this.tabs) {
       const wc = liveContents(t)
+      // only a normal tab: one of these pages in a private or Tor tab (from before) is not brought back to use
+      if (t.private) continue
       if (t.spaceId === this.activeSpaceId && wc?.getURL().startsWith(base)) {
         if (hash)
           void wc
@@ -329,13 +338,15 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const level = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
     wc.setZoomLevel(level)
     if (this.canvasMode && this.previewOpen) this.send('canvas:preview-key', 'zoom') // its bar shows the level
-    // the zoom belongs to the site: it comes back whenever the site is opened (none kept when it is the default)
+    // the zoom belongs to the site: it comes back whenever the site is opened (none kept when it is the default).
+    // A private or Tor tab's stays with its kind, in memory, never in the settings file.
     const key = siteKey(wc.getURL())
     if (!key) return
-    const rest = { ...this.deps.settings.get().siteZoom }
+    const kind = kindOf(tab)
+    const rest = { ...siteListsFor(kind, this.deps.settings.get()).siteZoom }
     if (level === base) delete rest[key]
     else rest[key] = level
-    this.deps.settings.update({ siteZoom: rest })
+    writeSiteLists(kind, this.deps.settings, { siteZoom: rest })
   }
 
   /** How large pages start out in a space: its own setting, else the general one. */
@@ -346,10 +357,12 @@ export abstract class TabsNavigation extends TabsLifecycle {
 
   /** Put each page at the zoom saved for its site (100% where none is saved). */
   applyZoom(): void {
-    const saved = this.deps.settings.get().siteZoom
+    const settings = this.deps.settings.get()
     for (const tab of this.tabs.values()) {
       const wc = liveContents(tab)
       if (!wc || tab.unloaded) continue
+      // a private or Tor tab goes by its kind's own zooms, never the normal profile's
+      const saved = siteListsFor(kindOf(tab), settings).siteZoom
       const key = siteKey(wc.getURL())
       const level = key ? (saved[key] ?? this.defaultZoom(tab.spaceId)) : 0
       if (key && wc.getZoomLevel() !== level) wc.setZoomLevel(level)
@@ -408,6 +421,11 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const tab = this.tabs.get(id)
     const url = resolveInput(input, this.deps.settings.searchUrl(), homedir())
     if (!tab || !url) return false
+    // Panes' own pages typed in a private or Tor card open in a normal tab, as a new card
+    if (opensInNormalTab(url, kindOf(tab))) {
+      this.send('canvas:show-tab', this.create(url, false))
+      return true
+    }
     tab.hasUrl = true
     this.leave(tab, () => this.go(tab, url))
     this.refresh()
@@ -427,7 +445,8 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const url = resolveInput(input, this.deps.settings.searchUrl(), homedir())
     if (!url || this.inviteHandler?.(url)) return
     const tab = this.current()
-    if (!tab) {
+    // Panes' own pages read and change the normal profile: typed in a private or Tor tab, they open in a normal one
+    if (!tab || opensInNormalTab(url, kindOf(tab))) {
       this.create(url)
       return
     }
@@ -487,10 +506,15 @@ export abstract class TabsNavigation extends TabsLifecycle {
     this.moveTab(this.activeId, delta > 0 ? to + 1 : to)
   }
 
-  protected viewSource(url = this.pageTab()?.view.webContents.getURL()): void {
+  protected viewSource(
+    url = this.pageTab()?.view.webContents.getURL(),
+    from = this.pageTabId()
+  ): void {
     if (!url || !/^https?:/i.test(url)) return
-    // on the board the source opens as a card, shown in the preview (the board stays up)
-    const id = this.canvasMode ? this.create('', false) : this.create('')
+    // in a tab of the page's own kind: the source of a Tor page is fetched again, through Tor, never on the normal
+    // session. On the board it opens as a card, shown in the preview (the board stays up).
+    const id = this.createLike(from, '')
+    if (!this.canvasMode) this.activate(id)
     void this.tabs.get(id)?.view.webContents.loadURL(`view-source:${url}`)
     if (this.canvasMode) this.send('canvas:show-tab', id)
   }
@@ -707,13 +731,16 @@ export abstract class TabsNavigation extends TabsLifecycle {
     else this.refresh()
   }
 
-  /** Mute or unmute a whole site: its open tabs now, and any tab that goes there later. */
-  setSiteMuted(key: string, muted: boolean): void {
-    const rest = this.deps.settings.get().mutedSites.filter((s) => s !== key)
-    this.deps.settings.update({ mutedSites: muted ? [...rest, key] : rest })
+  /**
+   * Mute or unmute a whole site: its open tabs now, and any tab that goes there later. Per kind: a site muted from a
+   * private or Tor tab is muted in that kind's tabs only, for as long as they last, and never saved.
+   */
+  setSiteMuted(key: string, muted: boolean, kind: TabKind = 'normal'): void {
+    const rest = siteListsFor(kind, this.deps.settings.get()).mutedSites.filter((s) => s !== key)
+    writeSiteLists(kind, this.deps.settings, { mutedSites: muted ? [...rest, key] : rest })
     for (const t of this.tabs.values()) {
       const wc = liveContents(t)
-      if (!wc || siteKey(wc.getURL()) !== key) continue
+      if (!wc || kindOf(t) !== kind || siteKey(wc.getURL()) !== key) continue
       // muting the site silences its tabs, even one heard as an exception; a tab muted on its own stays muted
       if (muted && t.mute === 'off') t.mute = undefined
       this.applyMute(t)
@@ -721,17 +748,19 @@ export abstract class TabsNavigation extends TabsLifecycle {
     this.refresh()
   }
 
-  /** Whether this site is muted (Mute site). */
-  protected siteMuted(url: string): boolean {
+  /** Whether this site is muted (Mute site) for tabs of this one's kind. */
+  protected siteMuted(url: string, tab: { private: boolean; tor: boolean }): boolean {
     const site = siteKey(url)
-    return !!site && siteListed(site, this.deps.settings.get().mutedSites)
+    return (
+      !!site && siteListed(site, siteListsFor(kindOf(tab), this.deps.settings.get()).mutedSites)
+    )
   }
 
   /** Put the tab's sound as its own choice and its site say (shared/mute.ts), on the page it has now or is going to. */
   protected applyMute(tab: Tab, url?: string): void {
     const wc = liveContents(tab)
     if (!wc) return
-    const muted = isMuted(tab.mute, this.siteMuted(url ?? wc.getURL()))
+    const muted = isMuted(tab.mute, this.siteMuted(url ?? wc.getURL(), tab))
     if (wc.audioMuted !== muted) wc.audioMuted = muted
   }
 
@@ -851,7 +880,7 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const wc = tab && liveContents(tab)
     if (!wc) return
     const flip = (): void => {
-      tab.mute = toggledTabMute(tab.mute, this.siteMuted(wc.getURL()))
+      tab.mute = toggledTabMute(tab.mute, this.siteMuted(wc.getURL(), tab))
       this.applyMute(tab)
       this.refresh()
     }
@@ -922,6 +951,16 @@ export abstract class TabsNavigation extends TabsLifecycle {
     const x = this.tabs.get(a)
     const y = this.tabs.get(b)
     return !!x && !!y && x.private === y.private && x.tor === y.tor
+  }
+
+  /**
+   * Open an address or a search in a new tab of the given kind, shown (circle to search's result from the page it was
+   * started on: a Tor page's search goes through Tor, never into a normal tab).
+   */
+  openAs(input: string, kind: TabKind): void {
+    if (kind === 'tor') return this.newTorTab(input)
+    if (kind === 'private') return void this.newPrivateTab(input)
+    this.create(input)
   }
 
   /** A new tab, not shown, of the same kind as another: a private tab opens a private one, a Tor tab a Tor one. */
@@ -1023,6 +1062,7 @@ export abstract class TabsNavigation extends TabsLifecycle {
             : null
       tab.groupId = tab.pinned || !TAB_GROUPS ? null : wanted
     }
+    this.groupsDirty = true // a group may have lost its last tab to the drop
     this.setLayout(this.layout) // a loose tab dropped inside a split group gets pushed out of it
     this.refresh()
   }

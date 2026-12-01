@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { flagsFor, isPerformanceMode, resolveMode } from './performance'
+import { flagsFor, isPerformanceMode, lowEndMode, resolveMode } from './performance'
 
 const GB = 1024 ** 3
 
@@ -35,5 +35,27 @@ describe('flagsFor', () => {
     const size = (m: 'balanced' | 'efficient'): number =>
       Number(flagsFor(m).switches.find(([k]) => k === 'disk-cache-size')?.[1])
     expect(size('efficient')).toBeLessThan(size('balanced'))
+  })
+})
+
+describe('lowEndMode', () => {
+  test('Auto runs low-end only on small machines: an 8 GB laptop keeps full video buffers and caches', () => {
+    expect(lowEndMode('auto', 4 * GB)).toBe(true)
+    expect(lowEndMode('auto', 6 * GB)).toBe(true)
+    expect(lowEndMode('auto', 7.8 * GB)).toBe(false)
+    expect(lowEndMode('auto', 16 * GB)).toBe(false)
+  })
+
+  test('Efficient chosen by hand always does, Balanced never', () => {
+    expect(lowEndMode('efficient', 64 * GB)).toBe(true)
+    expect(lowEndMode('balanced', 2 * GB)).toBe(false)
+  })
+
+  test('flagsFor follows it when given, and Efficient alone otherwise', () => {
+    const lowEnd = (m: 'balanced' | 'efficient', l?: boolean): boolean =>
+      flagsFor(m, l).switches.some(([k]) => k === 'enable-low-end-device-mode')
+    expect(lowEnd('efficient', false)).toBe(false)
+    expect(lowEnd('efficient')).toBe(true)
+    expect(lowEnd('balanced')).toBe(false)
   })
 })

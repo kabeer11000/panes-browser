@@ -1,6 +1,20 @@
 /** The families of failed page loads Panes has a custom page for. */
 export type ErrorKind =
-  'offline' | 'dns' | 'refused' | 'timeout' | 'cert' | 'blocked' | 'crashed' | 'generic'
+  | 'offline'
+  | 'dns'
+  | 'refused'
+  | 'timeout'
+  | 'cert'
+  | 'blocked'
+  | 'crashed'
+  | 'insecure'
+  | 'generic'
+
+/**
+ * Panes' own description for a Tor tab's page that has no https: (main/tabs/events.ts refuseHttp). Over Tor it is not
+ * loaded on http: without asking: the exit relay could read and change it.
+ */
+export const HTTPS_UNAVAILABLE = 'HTTPS_UNAVAILABLE'
 
 export interface ErrorInfo {
   kind: ErrorKind
@@ -19,7 +33,8 @@ const KIND_OF: Array<[RegExp, ErrorKind]> = [
   [/TIMED_OUT/, 'timeout'],
   [/^ERR_CERT_|SSL_|BAD_SSL|INSECURE_RESPONSE/, 'cert'],
   [/BLOCKED_BY_/, 'blocked'],
-  [/PAGE_CRASHED/, 'crashed'] // not Chromium's: Panes' own, for a page whose renderer died (main/tabs.ts)
+  [/PAGE_CRASHED/, 'crashed'], // not Chromium's: Panes' own, for a page whose renderer died (main/tabs.ts)
+  [/^HTTPS_UNAVAILABLE$/, 'insecure'] // Panes' own too (HTTPS_UNAVAILABLE)
 ]
 
 /** Electron's error description, like "ERR_NAME_NOT_RESOLVED", to a family. */
@@ -73,6 +88,15 @@ const INFO: Record<ErrorKind, Omit<ErrorInfo, 'kind'>> = {
     title: 'This page crashed',
     message: 'Something made the page stop working. The rest of Panes is fine.',
     tips: ['Reload the page', 'If it keeps happening, the page may be using too much memory']
+  },
+  insecure: {
+    title: "This site doesn't offer a secure connection",
+    message:
+      'Over Tor, a page sent without https: can be read and changed by the relay it leaves Tor through, so Panes stopped.',
+    tips: [
+      'Look for an https: address or an onion address of the site',
+      'Go on over http: only if you send nothing private there'
+    ]
   },
   generic: {
     title: "Can't open this page",

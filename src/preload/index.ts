@@ -18,6 +18,8 @@ import type {
   UiCommand
 } from '@shared/types'
 import type { CanvasState } from '@shared/ai/canvas'
+import type { TabKind } from '@shared/tabkind'
+import { TabsMirror, type TabsPatch } from '@shared/tabPatch'
 
 function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
   const listener = (_e: unknown, ...args: unknown[]): void => cb(...(args as A))
@@ -25,9 +27,44 @@ function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => voi
   return () => ipcRenderer.removeListener(channel, listener)
 }
 
+/**
+ * The tabs' state comes as patches (shared/tabPatch.ts). onTabsPatch hands them on as they are; onState is for
+ * listeners that want the whole state, put together here from them (fetched whole when one was missed).
+ */
+const patchListeners = new Set<(p: TabsPatch) => void>()
+const stateListeners = new Set<(s: TabsState) => void>()
+const mirror = new TabsMirror()
+let catchingUp = false
+function catchUp(): void {
+  if (catchingUp) return
+  catchingUp = true
+  void (ipcRenderer.invoke('tabs:get') as Promise<InitialData>)
+    .then((d) => {
+      if (mirror.take(d.state, d.v)) for (const cb of stateListeners) cb(mirror.state!)
+    })
+    .catch(() => undefined)
+    .finally(() => (catchingUp = false))
+}
+ipcRenderer.on('tabs:patch', (_e, p: TabsPatch) => {
+  for (const cb of patchListeners) cb(p)
+  if (stateListeners.size === 0) {
+    // no one wants the whole state: none is kept, and it is fetched again when someone does
+    mirror.state = null
+    return
+  }
+  const r = mirror.apply(p)
+  if (r === 'gap') return catchUp()
+  if (r === 'applied') for (const cb of stateListeners) cb(mirror.state!)
+})
+function listen<T>(set: Set<(x: T) => void>, cb: (x: T) => void): () => void {
+  set.add(cb)
+  return () => void set.delete(cb)
+}
+
 const api: PanesApi = {
   getState: () => ipcRenderer.invoke('tabs:get') as Promise<InitialData>,
-  onState: (cb) => subscribe<[TabsState]>('tabs:state', cb),
+  onState: (cb) => listen(stateListeners, cb),
+  onTabsPatch: (cb) => listen(patchListeners, cb),
   getEdges: () => ipcRenderer.invoke('tabs:edge-get'),
   onEdges: (cb) => subscribe<[PageEdges]>('tabs:edge', cb),
   onThumb: (cb) => subscribe<[number, string]>('tabs:thumb', cb),
@@ -67,8 +104,8 @@ const api: PanesApi = {
   siteUpdate: (patch) => ipcRenderer.invoke('site:update', patch),
   groupMenu: (id) => ipcRenderer.send('tabs:group-menu', id),
   muteSpace: (id) => ipcRenderer.send('tabs:mute-space', id),
-  newPrivateTab: () => ipcRenderer.send('tabs:new-private'),
-  newTorTab: () => ipcRenderer.send('tabs:new-tor'),
+  newPrivateTab: (input) => ipcRenderer.send('tabs:new-private', input),
+  newTorTab: (input) => ipcRenderer.send('tabs:new-tor', input),
   torReconnect: () => ipcRenderer.send('tor:reconnect'),
   appMenu: (x, y) => ipcRenderer.send('tabs:app-menu', x, y),
   updateGroup: (id, patch) => ipcRenderer.send('tabs:group-update', id, patch),
@@ -92,10 +129,11 @@ const api: PanesApi = {
   onSideHover: (cb) => subscribe<['open' | 'close']>('ui:side-hover', cb),
   suggestLocal: (q) => ipcRenderer.invoke('search:local', q),
   forgetSuggestion: (url) => ipcRenderer.invoke('search:forget', url),
+  preconnect: (input) => ipcRenderer.send('preconnect:typed', input),
   setFormatFocus: (on) => ipcRenderer.send('ui:format-focus', on),
   newTabSmart: () => ipcRenderer.invoke('newtab:smart'),
   openBoard: (spaceId) => ipcRenderer.send('newtab:open-board', spaceId),
-  suggestRemote: (q) => ipcRenderer.invoke('search:remote', q),
+  suggestRemote: (q, kind) => ipcRenderer.invoke('search:remote', q, kind),
   suggestSemantic: (q, exclude) => ipcRenderer.invoke('search:semantic', q, exclude),
   aiWarm: () => ipcRenderer.send('ai:warm'),
   searchField: (open) => ipcRenderer.send('ui:search-field', !!open),
@@ -217,9 +255,10 @@ const api: PanesApi = {
     onPreviewFocus: (cb) => subscribe<[number]>('canvas:preview-focus', cb),
     onLivePic: (cb) => subscribe<[number, string]>('canvas:live-pic', cb),
     navigate: (tab, input) => ipcRenderer.invoke('canvas:navigate', tab, input),
+    openKind: (input, kind, opener) => ipcRenderer.invoke('canvas:open-kind', input, kind, opener),
     onTool: (cb) => subscribe<[string, string, unknown]>('canvas:tool', cb),
     toolResult: (id, text) => ipcRenderer.send('canvas:tool-result', id, text),
-    onNew: (cb) => subscribe<[]>('canvas:new', cb),
+    onNew: (cb) => subscribe<[TabKind?]>('canvas:new', cb),
     onReopenAt: (cb) => subscribe<[number]>('canvas:reopen-at', cb),
     onShowTab: (cb) => subscribe<[number]>('canvas:show-tab', cb),
     onRemote: (cb) => subscribe<[number, CanvasState, number]>('canvas:remote', cb),

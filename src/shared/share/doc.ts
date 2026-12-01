@@ -249,7 +249,8 @@ export function sharedOf(
   }
   const ids = new Set([...cards.values()].map((x) => x.card.id))
   return {
-    frames: new Map(s.frames.map((f) => [f.id, f])),
+    // the Private frame is this computer's alone: its name and place say private tabs are open here
+    frames: new Map(s.frames.filter((f) => f.kind !== 'private').map((f) => [f.id, f])),
     notes: new Map(s.notes.map((n) => [n.id, n])),
     marks: new Map((s.marks ?? []).map((m) => [m.id, m])),
     connectors: new Map(
@@ -499,7 +500,11 @@ export function readInto(
   )
   return {
     ...local,
-    frames: listOf(doc, 'frames'),
+    // this person's own Private frame stays theirs (it never goes to the room); one from another board is not shown
+    frames: [
+      ...listOf(doc, 'frames').filter((f) => f.kind !== 'private'),
+      ...local.frames.filter((f) => f.kind === 'private')
+    ],
     notes: listOf(doc, 'notes'),
     marks: listOf(doc, 'marks'),
     connectors: [...listOf(doc, 'connectors'), ...ownArrows],

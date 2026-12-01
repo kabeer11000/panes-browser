@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { isVirtual, type CanvasCard, type CanvasState } from '@shared/ai/canvas'
 import { type ShareAct, type ShareFacts } from '@shared/ai/canvasMenu'
 import {
@@ -17,7 +17,11 @@ import { type FindItem } from '@shared/ai/quickFind'
 import { type ShareMenu } from './shareMenu'
 import type { CardModel } from './model'
 import { canShareFile, isMirror, samePage } from '@shared/share/doc'
+import { DepsCache } from '@shared/depsCache'
 import { type Pos, benchThumbs, readerOf } from './boardShared'
+
+/** The inputs of the model being asked for, filled anew for each card (copied only when a card's model is kept). */
+const SCRATCH: unknown[] = []
 
 /** What each card shows. */
 export function useBoardCardView({
@@ -70,25 +74,15 @@ export function useBoardCardView({
   runShareAct: (id: number, act: ShareAct) => void
   shareMenu: ShareMenu
 } {
-  const modelFor = (card: {
-    id: number
-    url?: string
-    shared?: boolean
-    sharedSite?: string
-  }): CardModel | null => {
-    if (!st) return null
-    const virtual = isVirtual(card.id)
-    const item: CanvasItem | undefined = virtual ? st.items[String(card.id)] : undefined
-    const tab = virtual
-      ? item?.tab !== undefined
-        ? byId.get(item.tab)
-        : undefined
-      : byId.get(card.id)
-    if (!virtual && !tab) return null
-    // someone else's tab they are showing live now
-    const liveHost = isMirror(card.id)
-      ? liveHosts.get(samePage(card.url ?? item?.url ?? ''))
-      : undefined
+  /** A card's model, made anew from its card, item, tab and live host and the board's state now. */
+  function makeModel(
+    st: CanvasState,
+    card: { id: number; url?: string; shared?: boolean; sharedSite?: string },
+    virtual: boolean,
+    item: CanvasItem | undefined,
+    tab: TabInfo | undefined,
+    liveHost: { readonly name: string; readonly rtc: number } | undefined
+  ): CardModel {
     const base = {
       id: card.id,
       tor: false,
@@ -179,6 +173,90 @@ export function useBoardCardView({
       )
     }
   }
+  /**
+   * Each card's model, kept until something it is made from changes (what modelFor lists for it): a render of the
+   * board, a hover or a tab push asks for thousands of them, and only the few whose tab, item or picture changed are
+   * made again. Cards asked for by id alone (menus, the preview) are kept apart from the board's, whose cards carry
+   * more of what a model is made from.
+   */
+  const cacheRef = useRef<{
+    board: DepsCache<number, CardModel | null>
+    bare: DepsCache<number, CardModel | null>
+  } | null>(null)
+  const modelFor = useCallback(
+    (card: {
+      id: number
+      url?: string
+      shared?: boolean
+      sharedSite?: string
+    }): CardModel | null => {
+      if (!st) return null
+      const virtual = isVirtual(card.id)
+      const item: CanvasItem | undefined = virtual ? st.items[String(card.id)] : undefined
+      const tab = virtual
+        ? item?.tab !== undefined
+          ? byId.get(item.tab)
+          : undefined
+        : byId.get(card.id)
+      if (!virtual && !tab) return null
+      // someone else's tab they are showing live now
+      const liveHost = isMirror(card.id)
+        ? liveHosts.get(samePage(card.url ?? item?.url ?? ''))
+        : undefined
+      const cache = (cacheRef.current ??= { board: new DepsCache(), bare: new DepsCache() })
+      // everything makeModel reads, beyond the card's id, item, tab and live host
+      const url = item?.url ?? tab?.url ?? ''
+      const d = SCRATCH
+      d.length = 0
+      d.push(
+        card.url,
+        card.shared,
+        card.sharedSite,
+        item,
+        tab,
+        liveHost,
+        liveHost ? onScreen.has(card.id) : false,
+        liveHost ? spaceId : 0,
+        !!thisSpace?.shared,
+        !!tab && tab.id === activeId,
+        tab ? contents[tab.id] : undefined,
+        item?.file ? locals[item.file] : undefined,
+        tab ? stills[tab.id] : undefined,
+        tab ? thumbs[tab.id] : undefined,
+        tab ? benchThumbs[tab.id] : undefined,
+        chips.has(card.id),
+        st.views?.[url]
+      )
+      return (card.url === undefined ? cache.bare : cache.board).get(card.id, d, () =>
+        makeModel(st, card, virtual, item, tab, liveHost)
+      )
+    },
+    // what makeModel reads of the board's state (benchThumbs, a module's, is checked card by card above)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      st,
+      byId,
+      liveHosts,
+      thisSpace,
+      onScreen,
+      spaceId,
+      activeId,
+      contents,
+      locals,
+      stills,
+      thumbs,
+      chips
+    ]
+  )
+  // cards gone from the board: their models go too (checked only once there are clearly more than cards)
+  useEffect(() => {
+    const cache = cacheRef.current
+    const n = st?.cards.length ?? 0
+    if (!cache || cache.board.size + cache.bare.size <= n * 2 + 64) return
+    const ids = new Set(st?.cards.map((c) => c.id))
+    cache.board.prune((id) => ids.has(id))
+    cache.bare.prune((id) => ids.has(id))
+  }, [st])
   const modelForRef = useRef<(card: { id: number }) => CardModel | null>(() => null)
   /** A card's sharing in this space (its tab presented live, it shared with everyone), for every menu that offers it. */
   const shareOf = (

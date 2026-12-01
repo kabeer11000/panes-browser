@@ -114,10 +114,13 @@ export function useBoardBasics({
     // measureRoot only reads refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const size = (): { w: number; h: number } => {
+  // one function for the board's life (it reads refs only), so what takes it as a prop does not render again for it
+  const size = useCallback((): { w: number; h: number } => {
     if (rootRect.current.w === 0) measureRoot()
     return rootRect.current
-  }
+    // measureRoot only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // A movement heading for a card that will fill the window: its page gets ready now (a paused one runs again, an
   // unloaded one loads), so it is there when the board stops. Told once per card, per movement's heading.

@@ -1,3 +1,4 @@
+import { kindOf } from '@shared/tabkind'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import {
@@ -415,6 +416,8 @@ function Pane({
         (headLeaving ? ' head-leaving' : '')
       }
       data-tab-id={tab.id}
+      // private or Tor: the board's preview tints the pane's edge by it, so a mixed split reads at a glance
+      data-kind={kindOf(tab)}
       // placed by a transform, so a pane moving to a new frame is composited, not laid out (only a size change is)
       style={{
         transform: `translate(${frame.x}px, ${frame.y}px)`,
@@ -459,6 +462,7 @@ function Pane({
             photoId={newTabPhotoId}
             smart={smartNewTab && !tab.private && !tab.tor}
             dither={dither}
+            kind={kindOf(tab)}
           />
         )}
         {thumb && tab.url && <img className="pane-frozen" src={thumb} alt="" draggable={false} />}

@@ -91,6 +91,25 @@ describe('shared board document', () => {
     expect([...s.connectors.keys()]).toEqual(['k5'])
   })
 
+  test('the Private frame never goes to the room, and stays on its own board', () => {
+    const priv = {
+      id: 'private',
+      name: 'Private',
+      kind: 'private' as const,
+      pinned: false,
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100
+    }
+    const mine: CanvasState = { ...board(), frames: [...board().frames, priv] }
+    expect([...sharedOf(mine).frames.values()].map((f) => f.kind)).not.toContain('private')
+    const [a, b] = pair()
+    writeDiff(a, null, mine)
+    expect(readInto(b, emptyState('other')).frames.map((f) => f.kind)).not.toContain('private')
+    expect(readInto(a, mine).frames.map((f) => f.id)).toContain('private')
+  })
+
   test('round trip: another person gets the shared board, and keeps their own tabs', () => {
     const [a, b] = pair()
     writeDiff(a, null, board())

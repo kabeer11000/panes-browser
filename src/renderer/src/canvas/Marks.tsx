@@ -134,7 +134,7 @@ function MarkGrips({ m, only }: { m: CanvasMark; only: boolean }): React.JSX.Ele
 }
 
 interface Props {
-  marks: CanvasMark[]
+  marks: readonly CanvasMark[]
   selected: ReadonlySet<string>
   /** The drawing that is the whole selection, if one is: only it shows grips. */
   only: string | null

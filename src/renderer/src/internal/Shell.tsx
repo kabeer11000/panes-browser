@@ -88,6 +88,9 @@ export function Shell(): React.JSX.Element {
     document.title = page.title
   }, [page.title])
 
+  // the window's colours changed (another kind of page came to the front): this page follows at once
+  useEffect(() => window.panesInternal.onTheme((t) => setMode(t.mode)), [])
+
   useEffect(() => {
     if (theme) return
     void window.panesInternal.getSettings().then((s) => {

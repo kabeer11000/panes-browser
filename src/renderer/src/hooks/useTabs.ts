@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useState } from 'react'
 import type { Space, TabInfo, TabsState } from '@shared/types'
-import { reuse } from '@shared/reuse'
-import { loadOnly } from '@shared/tabPush'
+import { TabsMirror } from '@shared/tabPatch'
+import { publishTor } from '@renderer/torNow'
 
 export interface TabsView extends TabsState {
   thumbs: Record<number, string>
@@ -28,41 +28,64 @@ export function useTabs(): TabsView {
 
   useEffect(() => {
     let alive = true
-    // The state as last taken, merged here once per push. Not in a setState updater: React runs those again for every
-    // render that rebases them (each interrupted transition, and twice in StrictMode), and with 100 tabs reuse() was
-    // most of the board's time while pages loaded (4.5 s of 13 s of long tasks in a hover sweep).
-    let cur: TabsState | null = null
-    window.api.getState().then((d) => {
-      if (!alive) return
-      if (!cur) {
-        cur = d.state
-        setState(d.state)
-      }
-      setThumbs((t) => ({ ...d.thumbs, ...t }))
-    })
-    // unchanged tabs keep their objects, and a push that changed nothing renders nothing (see shared/reuse.ts)
-    let last: TabsState | null = null
-    const offState = window.api.onState((s) => {
-      const next = cur ? reuse(cur, s) : s
-      if (next === cur) {
-        last = s
-        return
-      }
-      cur = next
+    // The state as patched so far (shared/tabPatch.ts): main sends only what changed, and unchanged tabs keep their
+    // objects, so memoised rows skip them and a push that changed nothing renders nothing. Kept here, not in a
+    // setState updater: React runs those again for every render that rebases them.
+    const mirror = new TabsMirror()
+    let fetching = false
+    let firstThumbs = true
+    // the whole state: at the start, and again after a missed patch
+    const fetchWhole = (): void => {
+      if (fetching) return
+      fetching = true
+      window.api
+        .getState()
+        .then((d) => {
+          if (!alive) return
+          if (mirror.take(d.state, d.v)) setState(mirror.state!)
+          if (firstThumbs) setThumbs((t) => ({ ...d.thumbs, ...t }))
+          firstThumbs = false
+        })
+        .catch(() => undefined)
+        .finally(() => (fetching = false))
+    }
+    fetchWhole()
+    const offPatch = window.api.onTabsPatch((p) => {
+      const before = mirror.state
+      const r = mirror.apply(p)
+      if (r === 'gap') return fetchWhole()
+      if (r !== 'applied' || mirror.state === before) return
+      const next = mirror.state!
       const take = (): void => setState(next)
       // a page loading (its address, title, icon, spinner...) is drawn when the window has a moment, in slices: the
       // board re-rendered whole for each of those pushes and stalled the preview opening on the new page
-      if (loadOnly(last, s)) startTransition(take)
+      if (mirror.loadOnly) startTransition(take)
       else take()
-      last = s
     })
-    const offThumb = window.api.onThumb((id, url) => setThumbs((t) => ({ ...t, [id]: url })))
+    // Pictures arrive one message each, often many at once (the board catching up): one state change a frame for
+    // all of them, not a render of the whole interface for every picture.
+    let pending: Record<number, string> | null = null
+    let frame = 0
+    const flushThumbs = (): void => {
+      frame = 0
+      const add = pending
+      pending = null
+      if (add) setThumbs((t) => ({ ...t, ...add }))
+    }
+    const offThumb = window.api.onThumb((id, url) => {
+      ;(pending ??= {})[id] = url
+      if (!frame) frame = requestAnimationFrame(flushThumbs)
+    })
     return () => {
       alive = false
-      offState()
+      offPatch()
       offThumb()
+      if (frame) cancelAnimationFrame(frame)
     }
   }, [])
+
+  // Tor's progress, for the board and the popover (renderer/torNow.ts)
+  useEffect(() => publishTor(state.tor), [state.tor])
 
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const activeSpace = state.spaces.find((sp) => sp.id === state.activeSpaceId) ?? null

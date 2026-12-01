@@ -69,6 +69,18 @@ describe('card menu', () => {
     expect(get(m, 'note')!.disabled).toBe(true)
     expect(get(m, 'copy')!.disabled).toBe(true)
   })
+  test('a web page opens in a private or Tor tab, right after the ways to open it', () => {
+    const ids = acts(cardMenu(tab)).map((x) => x.id)
+    expect(ids.slice(0, 5)).toEqual(['open', 'live', 'pop', 'open-private', 'open-tor'])
+    expect(get(cardMenu(tab), 'open-private')!.label).toBe('Open in private tab')
+    expect(get(cardMenu(tab), 'open-tor')!.label).toBe('Open in Tor tab')
+  })
+  test('no private or Tor copy of a private tab, nor of a card with no web address', () => {
+    expect(get(cardMenu({ ...tab, private: true }), 'open-private')).toBeUndefined()
+    expect(get(cardMenu({ ...tab, private: true }), 'open-tor')).toBeUndefined()
+    expect(get(cardMenu({ ...tab, link: false }), 'open-private')).toBeUndefined()
+    expect(get(cardMenu({ ...tab, link: false }), 'open-tor')).toBeUndefined()
+  })
   test('a board-only card is removed, not closed; a note is not made twice', () => {
     const m = cardMenu({ ...tab, isTab: false, answer: true, note: true, link: false })
     expect(get(m, 'close')!.label).toBe('Remove from the board')

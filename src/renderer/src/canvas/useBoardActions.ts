@@ -333,29 +333,32 @@ export function useBoardActions({
   )
 
   // ---- drawings: what the selection bar and the keys do to the selected marks ----
-  const selMarkIds = (): string[] => {
+  const selMarkIds = useCallback((): string[] => {
     const s0 = stRef.current
     const ids = [...selRef.current].filter((k) => k[0] === 'm').map((k) => k.slice(2))
     return s0 ? withGroups(s0, ids) : ids
-  }
+  }, [stRef, selRef])
   const groupSel = useCallback(
     (on: boolean): void => {
       const ids = selMarkIds()
       if (on) edit((s0) => groupMarks(s0, ids)?.state ?? s0, { undo: 'Grouped' })
       else edit((s0) => ungroupMarks(s0, ids), { undo: 'Ungrouped' })
     },
-    [edit]
+    [edit, selMarkIds]
   )
   const duplicateSel = useCallback((): void => {
     const s0 = stRef.current
     if (!s0) return
     const dup = duplicateMarks(s0, selMarkIds())
     if (edit(() => dup.state, { undo: 'Duplicated' })) setSel(new Set(dup.ids.map((i) => `m:${i}`)))
-  }, [edit, setSel, stRef])
-  const patchSel = (p: MarkPatch, label = 'Restyled'): void => {
-    const ids = selMarkIds()
-    edit((s0) => ids.reduce((n, id) => patchMark(n, id, p), s0), { undo: label })
-  }
+  }, [edit, setSel, stRef, selMarkIds])
+  const patchSel = useCallback(
+    (p: MarkPatch, label = 'Restyled'): void => {
+      const ids = selMarkIds()
+      edit((s0) => ids.reduce((n, id) => patchMark(n, id, p), s0), { undo: label })
+    },
+    [edit, selMarkIds]
+  )
   /** A block, a heading or a body text in the middle of what is on screen, selected and (for text) being typed. */
   const addBlockAt = (
     kind: BlockKind | 'heading' | 'body',

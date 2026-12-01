@@ -24,22 +24,40 @@ import { NoteBar } from './NoteBar'
 import {
   alignMarks,
   distributeMarks,
-  marksOf,
   reorderMarks,
   type CanvasMark,
   type MarkPatch
 } from '@shared/ai/canvasMarks'
 import { selectionBox } from '@shared/ai/canvasSelection'
 import { type Tool } from './Toolbar'
-import { useCallback, type RefObject, type Dispatch, type SetStateAction } from 'react'
+import {
+  memo,
+  useCallback,
+  useMemo,
+  type RefObject,
+  type Dispatch,
+  type SetStateAction
+} from 'react'
 import type { SharePerson } from '@shared/types'
 import type { BoardLabel } from '@shared/ai/canvasLabels'
 import { type Phase, type Pos, BAR_ROOM } from './boardShared'
+import { grow, type Rect } from '@shared/boardCull'
+import { useCulled } from './useCull'
+
+/** A board with fewer of a kind than these mounts them all, as it always did (see useCulled). */
+const CULL_FRAMES = 40
+const CULL_NOTES = 40
+const CULL_MARKS = 60
+/** How far a drawing may reach past its box (a rotated shape, a pen line's width), board units. */
+const MARK_REACH = 40
+const NO_MARKS: CanvasMark[] = []
+const NO_FRAMES: CanvasFrame[] = []
+const NO_NOTES: CanvasState['notes'] = []
 
 /** The board's world layer: frames, notes, cards, drawings, connectors and the map's labels, moved and scaled by the viewport. */
-export function BoardLayer({
+export const BoardLayer = memo(function BoardLayer({
   layer,
-  presence,
+  people,
   s,
   counts,
   sel,
@@ -99,15 +117,12 @@ export function BoardLayer({
   deleteSelected,
   barFrame,
   onFrameColor,
-  onFrameDelete
+  onFrameDelete,
+  cull
 }: {
   layer: RefObject<HTMLDivElement | null>
-  presence: {
-    people: SharePerson[]
-    me: { name: string; color: string } | null
-    liveTab: number | null
-    point: (at: { x: number; y: number } | null) => void
-  }
+  /** Who else is on this shared board (their pointers). */
+  people: SharePerson[]
   s: CanvasState | null
   counts: Map<string, number>
   sel: Set<string>
@@ -192,6 +207,8 @@ export function BoardLayer({
   barFrame: CanvasFrame | null
   onFrameColor: (id: string, c: number | null) => void
   onFrameDelete: (id: string) => void
+  /** The area around the screen sections, notes and drawings are mounted in on a large board (null: everywhere). */
+  cull: Rect | null
 }): React.JSX.Element {
   // several things selected: one box round them (a group of drawings is outlined only as a whole)
   const many = s ? selectionBox(s, sel) : null
@@ -207,10 +224,56 @@ export function BoardLayer({
   const view = vp.get()
   const boardW = size().w
   const where = useCallback(() => ({ view: vp.get(), boardW: size().w }), [vp, size])
+  // The mounted cards, from the mounted set (a few dozen) in the board's order (which card is over which), not a
+  // pass over every card of the board for each render.
+  const order = useMemo(() => {
+    const m = new Map<number, { c: CanvasState['cards'][number]; i: number }>()
+    shownCards(s ?? emptyState()).forEach((c, i) => m.set(c.id, { c, i }))
+    return m
+  }, [s])
+  const mounted = useMemo(
+    () =>
+      [...vis]
+        .flatMap((id) => order.get(id) ?? [])
+        .sort((a, b) => a.i - b.i)
+        .map((x) => x.c),
+    [vis, order]
+  )
+  // sections (and their names), notes and drawings around the screen; what is selected or being edited stays, and
+  // what sits in a selected section (a drag of it carries them)
+  const frames = useCulled(
+    s?.frames ?? NO_FRAMES,
+    (f) => f.id,
+    // its name sits above its top edge
+    (f) => ({ x: f.x, y: f.y - 80, w: f.w, h: f.h + 80 }),
+    cull,
+    (f) => sel.has(`f:${f.id}`) || editing === f.id,
+    CULL_FRAMES,
+    [sel, editing]
+  )
+  const notes = useCulled(
+    s?.notes ?? NO_NOTES,
+    (n) => n.id,
+    (n) => n,
+    cull,
+    (n) => sel.has(`n:${n.id}`) || editing === n.id || (!!n.frame && sel.has(`f:${n.frame}`)),
+    CULL_NOTES,
+    [sel, editing]
+  )
+  const allMarks = s?.marks ?? NO_MARKS
+  const marks = useCulled(
+    allMarks,
+    (m) => m.id,
+    (m) => grow(m, Math.max(m.w, m.h) / 2 + MARK_REACH),
+    cull,
+    (m) => sel.has(`m:${m.id}`) || markEdit === m.id || (!!m.frame && sel.has(`f:${m.frame}`)),
+    CULL_MARKS,
+    [sel, markEdit]
+  )
   return (
     <div ref={layer} className={'cv-board' + (many ? ' many' : '')}>
-      <RemoteCursors people={presence.people} />
-      {s?.frames.map((f) => (
+      <RemoteCursors people={people} />
+      {frames.map((f) => (
         <FrameView
           key={f.id}
           frame={f}
@@ -220,7 +283,7 @@ export function BoardLayer({
           onFan={fanOut}
         />
       ))}
-      {s?.notes.map((n) =>
+      {notes.map((n) =>
         n.widget ? (
           <WidgetView
             key={n.id}
@@ -279,8 +342,7 @@ export function BoardLayer({
           </div>
         ) : null
       })()}
-      {shownCards(s ?? emptyState()).map((c) => {
-        if (!vis.has(c.id)) return null
+      {mounted.map((c) => {
         const m = modelFor(c)
         if (!m) return null
         const cw = c.w ?? CARD_W
@@ -309,7 +371,7 @@ export function BoardLayer({
           />
         )
       })}
-      {s?.frames.map((f) => (
+      {frames.map((f) => (
         <FrameHead
           key={f.id}
           frame={f}
@@ -319,9 +381,9 @@ export function BoardLayer({
           onEdit={startRename}
         />
       ))}
-      {s && marksOf(s).length > 0 && (
+      {s && allMarks.length > 0 && (
         <Marks
-          marks={marksOf(s)}
+          marks={marks}
           selected={sel}
           only={sel.size === 1 && [...sel][0].startsWith('m:') ? [...sel][0].slice(2) : null}
           bare={!!many?.oneGroup}
@@ -361,6 +423,7 @@ export function BoardLayer({
           onEditLabel={setEditing}
           onDelete={deleteLinks}
           where={where}
+          area={cull}
         />
       )}
       <svg ref={guides} className="cv-guides" width="1" height="1" overflow="visible" />
@@ -446,4 +509,4 @@ export function BoardLayer({
       )}
     </div>
   )
-}
+})

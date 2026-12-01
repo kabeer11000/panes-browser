@@ -16,6 +16,11 @@ import {
 
 /** The board as saved: nothing of a private tab is written (not its card, address or the Private frame's cards). */
 export function forDisk(s: CanvasState): CanvasState {
+  // an open private or Tor tab's address is never written, not even as a key of the per-address preferences (how its
+  // preview was last opened, reader or live): those name the pages they are about
+  const secret = new Set(s.cards.filter((c) => c.private && c.url).map((c) => c.url))
+  const open = <V>(m: Record<string, V> | undefined): Record<string, V> | undefined =>
+    m && Object.fromEntries(Object.entries(m).filter(([url]) => !secret.has(url)))
   // connectors to what is not written (a private card, the Private frame) are not written either
   return pruneConnectors({
     ...s,
@@ -24,8 +29,8 @@ export function forDisk(s: CanvasState): CanvasState {
     items: Object.fromEntries(Object.entries(s.items ?? {}).map(([k, v]) => [k, keepItem(v)])),
     connectors: sanitizeConnectors(s.connectors),
     marks: sanitizeMarks(s.marks),
-    views: cleanViews(s.views),
-    previews: cleanPreviews(s.previews),
+    views: cleanViews(open(s.views)),
+    previews: cleanPreviews(open(s.previews)),
     ...(s.hiddenMirrors?.length ? { hiddenMirrors: cleanHidden(s.hiddenMirrors) } : {}),
     notes: notesIn(
       s.notes,

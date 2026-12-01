@@ -16,7 +16,8 @@ import {
   safeStorage,
   type BrowserWindow
 } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { rename, writeFile } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { userInfo } from 'os'
 import { extname, join } from 'path'
@@ -47,6 +48,7 @@ import {
 import { sharingPaused } from '@shared/ai/canvasItems'
 import type { PermissionPromptState, SharePerson, ShareState } from '@shared/types'
 import { ICE_SERVERS, parseRemoteInput, type RemoteInput } from '@shared/share/live'
+import { encodeJpeg } from './jpegEncoder'
 import { JsonStore } from './store'
 import type { SpaceStore } from './spaces'
 import type { CanvasService } from './ai/canvas'
@@ -112,6 +114,8 @@ interface Room {
   people: SharePerson[]
   applyTimer?: NodeJS.Timeout
   persistTimer?: NodeJS.Timeout
+  /** The document's last write to disk, which the next one waits for (see persistSoon). */
+  persisting?: Promise<void>
 }
 
 export interface ShareDeps {
@@ -279,7 +283,8 @@ export class ShareService {
         const img = nativeImage.createFromBuffer(data)
         if (img.isEmpty()) continue
         budget--
-        const jpeg = img.resize({ width: PIC_WIDTH, quality: 'good' }).toJPEG(PIC_QUALITY)
+        // resized and encoded off main (main/jpegEncoder.ts)
+        const jpeg = await encodeJpeg(img, { quality: PIC_QUALITY, width: PIC_WIDTH })
         const id = await room.client.putBlob(new Uint8Array(jpeg))
         if (!id || !this.rooms.has(room.spaceId)) continue
         this.sentPics.set(key, { id, at, sent: Date.now() })
@@ -534,7 +539,17 @@ export class ShareService {
   private persistSoon(room: Room): void {
     clearTimeout(room.persistTimer)
     room.persistTimer = setTimeout(() => {
-      writeFileSync(this.docFile(room.saved.room), Y.encodeStateAsUpdate(room.doc))
+      // Written without the main thread waiting on the disk (a board's document is hundreds of kilobytes, and it was
+      // written synchronously as often as every PERSIST_MS while people worked on it), one write after the other, to
+      // a temporary file renamed over the old one, so a crash mid-write leaves the last copy whole.
+      const file = this.docFile(room.saved.room)
+      const bytes = Y.encodeStateAsUpdate(room.doc)
+      room.persisting = (room.persisting ?? Promise.resolve())
+        .then(async () => {
+          await writeFile(file + '.tmp', bytes)
+          await rename(file + '.tmp', file)
+        })
+        .catch((err: unknown) => console.error('[share] could not save the document:', err))
       this.store.save()
     }, PERSIST_MS)
   }

@@ -1,3 +1,4 @@
+import { useNewBeside } from './useNewBeside'
 import { useReducedMotion } from 'motion/react'
 import { Presence } from '@renderer/components/Presence'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -13,6 +14,7 @@ import {
 import { type LayoutNode } from '@shared/layout'
 import { type CanvasPageContent } from '@shared/ai/canvasItems'
 import { openerOf } from '@shared/ai/connectors'
+import type { Rect } from '@shared/boardCull'
 import type { PlayingTab, Space, TabInfo, TabsState } from '@shared/types'
 import { WindowControls } from '@renderer/components/WindowControls'
 import { AiGlow } from './AiGlow'
@@ -190,6 +192,8 @@ export const Canvas = memo(function Canvas({
   const inViewTimer = useRef<number | undefined>(undefined)
   /** The tab cards on screen now (no margin), as last told to main: only these may play live (tab streams). */
   const [onScreen, setOnScreen] = useState<Set<number>>(new Set())
+  /** The area around the screen a large board's sections, notes and drawings are mounted in (see boardCull). */
+  const [cull, setCull] = useState<Rect | null>(null)
   const spaceIdRef = useRef(spaceId)
   useLayoutEffect(() => {
     spaceIdRef.current = spaceId
@@ -375,7 +379,8 @@ export const Canvas = memo(function Canvas({
     setLod,
     setWordsOff,
     moveRef,
-    prepareRef
+    prepareRef,
+    setCull
   })
 
   // ---- state edits ----
@@ -923,9 +928,12 @@ export const Canvas = memo(function Canvas({
     byId,
     byIdRef,
     modelForRef,
-    layout
+    layout,
+    viewNow: vp.get
   })
   late.switchPreview = switchPreview
+  // a new tab from the preview (Ctrl+T over it): beside its page, put in the preview in place
+  const newBeside = useNewBeside({ cards: st?.cards, expandedNow, switchPreview })
 
   // ---- split view: the tabs side by side are one joined card on the board ----
   const { canTab, joinOnBoard, splitFrame, splitIds, selLinks } = useBoardSplit({
@@ -1159,7 +1167,7 @@ export const Canvas = memo(function Canvas({
         <canvas ref={far.canvas} className="cv-gl" aria-hidden="true" />
         <BoardLayer
           layer={layer}
-          presence={presence}
+          people={presence.people}
           s={s}
           counts={counts}
           sel={sel}
@@ -1224,6 +1232,7 @@ export const Canvas = memo(function Canvas({
           }
           onFrameColor={onFrameColor}
           onFrameDelete={onFrameDelete}
+          cull={cull}
         />
         {phase !== 'loading' && (
           <div
@@ -1433,6 +1442,7 @@ export const Canvas = memo(function Canvas({
             waiting={waiting}
             onOpenTab={openWaiting}
             swipe={previewSwipe}
+            onNewTab={newBeside}
             bar={previewBar}
           />
         )}

@@ -9,39 +9,12 @@
  * drawn small.
  */
 import type { Rgba, Shadow } from '@shared/farView'
+import { packInstance, spansOf, STRIDE, type FarInstance } from '@shared/farPack'
+
+export type { FarInstance }
 
 /** Up to this many outer shadows on a card (the stylesheet's lift has three). */
 export const MAX_SHADOWS = 4
-/**
- * Floats per instance: rect 4, radius 1, fill 4, ring 4, ring width 1, texture unit 1, layer 1, shadow 1, flags 1,
- * the share of the slot the picture fills 2.
- */
-const STRIDE = 21
-
-export interface FarInstance {
-  x: number
-  y: number
-  w: number
-  h: number
-  radius: number
-  fill: Rgba
-  ring?: Rgba
-  ringW?: number
-  /** Which texture array (0..units-1), or -1 for a plain fill. */
-  unit: number
-  layer: number
-  /** The share of its slot the picture fills (a large slot holds it at its size on screen, from the top left). */
-  uvW?: number
-  uvH?: number
-  shadow: boolean
-  asleep: boolean
-  /** In a selection of several: the selection's outline round it, a screen pixel wide at any zoom. */
-  selected?: boolean
-  /** Not found by quick find: faded to the layer's `dim`. */
-  dim?: boolean
-  /** The title row under the box (board px), its words in the slot below the picture; 0: none. */
-  under?: number
-}
 
 export interface FarLook {
   shadows: Shadow[]
@@ -86,6 +59,11 @@ flat out vec2 vUv;
 flat out float vId;
 flat out float vUnder;
 void main() {
+  // hidden (its element shows it): nothing to draw, the quad outside the clip space
+  if (aFlags.y > 7.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vId = float(gl_InstanceID);
   float s = uView.z * uDpr;
   vec2 c = ((aRect.xy + aRect.zw * 0.5) * uView.z + uView.xy) * uDpr;
@@ -197,7 +175,7 @@ void main() {
   float hot = abs(vId - uHot.x) < 0.5 ? uHot.y : abs(vId - uHot.z) < 0.5 ? uHot.w : 0.0;
   bool asleep = mod(vFlags.y, 2.0) > 0.5;
   bool selected = mod(vFlags.y, 4.0) > 1.5;
-  bool dimmed = vFlags.y > 3.5;
+  bool dimmed = mod(vFlags.y, 8.0) > 3.5;
   if (asleep) {
     float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
     c.rgb = mix(vec3(l), c.rgb, mix(uAsleep.x, 1.0, hot));
@@ -423,41 +401,42 @@ export class FarGl {
     this.look = look
   }
 
-  /** The boxes to draw, bottom first. Only when they change: a pan or zoom does not call this. */
+  /** The boxes to draw, bottom first. Only when the list itself changes: a pan or zoom does not call this. */
   setInstances(list: readonly FarInstance[]): void {
     const n = list.length
     if (this.data.length < n * STRIDE) this.data = new Float32Array(Math.ceil(n * 1.25) * STRIDE)
     const d = this.data
-    for (let i = 0; i < n; i++) {
-      const it = list[i]
-      const o = i * STRIDE
-      d[o] = it.x
-      d[o + 1] = it.y
-      d[o + 2] = it.w
-      d[o + 3] = it.h
-      d[o + 4] = it.radius
-      d[o + 5] = it.fill[0]
-      d[o + 6] = it.fill[1]
-      d[o + 7] = it.fill[2]
-      d[o + 8] = it.fill[3]
-      const r = it.ring ?? [0, 0, 0, 0]
-      d[o + 9] = r[0]
-      d[o + 10] = r[1]
-      d[o + 11] = r[2]
-      d[o + 12] = r[3]
-      d[o + 13] = it.ringW ?? 0
-      d[o + 14] = it.unit
-      d[o + 15] = it.layer
-      d[o + 16] = it.shadow ? 1 : 0
-      d[o + 17] = (it.asleep ? 1 : 0) + (it.selected ? 2 : 0) + (it.dim ? 4 : 0)
-      d[o + 18] = it.uvW ?? 1
-      d[o + 19] = it.uvH ?? 1
-      d[o + 20] = it.under ?? 0
-    }
+    for (let i = 0; i < n; i++) packInstance(d, i, list[i])
     const gl = this.gl
     gl.bindBuffer(gl.ARRAY_BUFFER, this.inst)
     gl.bufferData(gl.ARRAY_BUFFER, d.subarray(0, n * STRIDE), gl.DYNAMIC_DRAW)
     this.count = n
+    this.patched = []
+  }
+
+  /** Instances changed by patch since the last flush. */
+  private patched: number[] = []
+  /**
+   * Instance `i` as `it` now, the list otherwise the same (hover, selection, a picture landing): kept to be sent with
+   * the next flush, and only if anything in it changed.
+   */
+  patch(i: number, it: FarInstance): void {
+    if (i < this.count && packInstance(this.data, i, it)) this.patched.push(i)
+  }
+  /** Send the patched instances, a span of the buffer each run of them; how many changed. */
+  flush(): number {
+    const n = this.patched.length
+    if (!n) return 0
+    const gl = this.gl
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.inst)
+    for (const [lo, hi] of spansOf(this.patched, 8))
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        lo * STRIDE * 4,
+        this.data.subarray(lo * STRIDE, (hi + 1) * STRIDE)
+      )
+    this.patched = []
+    return n
   }
 
   /**

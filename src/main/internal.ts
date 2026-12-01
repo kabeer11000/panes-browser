@@ -49,7 +49,7 @@ import { serverOrigin } from '@shared/share/servers'
 export function registerInternalScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: 'panes', privileges: { standard: true, secure: true, supportFetchAPI: true } },
-    // tabs' pictures for the window (TabManager.thumbBytes): CORS so the board can read them back into its small copies
+    // tabs' pictures for the window (TabManager.thumbFor): CORS so the board can read them back into its small copies
     {
       scheme: 'panes-thumb',
       privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
@@ -123,6 +123,30 @@ interface Deps {
   feedback: () => void
   defaultBrowser: { status: () => boolean; request: () => void }
   clearBrowsingData: (kinds: ClearKind[], sinceMs: number | null) => Promise<void>
+}
+
+/** Panes' settings-shell pages (settings, history...), the ones that wear the window's colours. */
+function isShellPage(url: string): boolean {
+  if (!url.startsWith('panes://')) return false
+  try {
+    return (INTERNAL_PAGES as readonly string[]).includes(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/** The colours panes:// pages wear now (set once registerInternalIpc has the spaces). */
+let pageThemeNow: (() => PageTheme) | null = null
+
+/**
+ * The window's colours changed (the kind of page in front, mainly): every open settings-shell page wears the new ones
+ * at once. Each read them only as it loaded, so a page opened while a Tor tab was in front stayed purple.
+ */
+export function pushPageThemes(): void {
+  const t = pageThemeNow?.()
+  if (!t) return
+  for (const wc of webContents.getAllWebContents())
+    if (!wc.isDestroyed() && isShellPage(wc.getURL())) wc.send('int:theme', t)
 }
 
 /** Tell every open panes:// page that something it shows changed, so it reads it again instead of polling. */
@@ -222,6 +246,7 @@ export function registerInternalIpc(d: Deps): void {
     // the same colours the window and its popovers wear (accent, readable tint), worked out once in chromeVars
     vars: currentChromeTheme()?.vars ?? {}
   })
+  pageThemeNow = pageTheme
   handle('int:settings-get', () => {
     const t = pageTheme()
     return { ...d.settings.get(), scheme: t.mode, chromeVars: t.vars }
@@ -229,11 +254,7 @@ export function registerInternalIpc(d: Deps): void {
   // the same, synchronously, for the preload to put on <html> before the page first paints (shared/pageTheme.ts).
   // Only the settings-shell pages: reader, error and welcome keep their own colours.
   ipcMain.on('int:theme-sync', (e) => {
-    const url = e.senderFrame?.url ?? ''
-    const shell =
-      url.startsWith('panes://') &&
-      (INTERNAL_PAGES as readonly string[]).includes(new URL(url).hostname)
-    e.returnValue = shell ? pageTheme() : null
+    e.returnValue = isShellPage(e.senderFrame?.url ?? '') ? pageTheme() : null
   })
   handle('int:perms-list', () => d.permissions.list())
   handle('int:perm-set', (origin: unknown, kind: unknown, decision: unknown) => {

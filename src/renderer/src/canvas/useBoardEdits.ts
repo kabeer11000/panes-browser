@@ -370,9 +370,10 @@ export function useBoardEdits({
       })
     // the cards the GPU layer draws have no element: they glide there alone, in the same order and time
     if (farBridge.glide) {
+      const moving = new Set(moves.map((m) => m.key))
       for (const c of st.cards) {
         const key = `c${c.id}`
-        if (shownCards.has(key) || moves.some((m) => m.key === key)) continue
+        if (shownCards.has(key) || moving.has(key)) continue
         const from = p.before.get(key)
         const to = after.get(key)
         if (!from || !to) continue
@@ -383,6 +384,23 @@ export function useBoardEdits({
         const h = c.h ?? CARD_H
         if (!seen(to.x, to.y, w, h) && !seen(from.x, from.y, w, h)) continue
         const t = c.frame ? (turn.get(c.frame) ?? 0) : 0
+        moves.push({ el: null, key, dx, dy, order: t * 1e7 + to.y * 1e3 + to.x / 1e3, gl: true })
+      }
+      // so do sections far off screen, which have no element on a large board (BoardLayer mounts those near it)
+      const framed = new Set<string>()
+      for (const el of root.current.querySelectorAll<HTMLElement>('.cv-frame[data-fid]'))
+        framed.add(el.dataset.fid ?? '')
+      for (const f of st.frames) {
+        const key = `f${f.id}`
+        if (framed.has(f.id) || moving.has(key)) continue
+        const from = p.before.get(key)
+        const to = after.get(key)
+        if (!from || !to) continue
+        const dx = from.x - to.x
+        const dy = from.y - to.y
+        if (dx === 0 && dy === 0) continue
+        if (!seen(to.x, to.y, f.w, f.h) && !seen(from.x, from.y, f.w, f.h)) continue
+        const t = turn.get(f.id) ?? 0
         moves.push({ el: null, key, dx, dy, order: t * 1e7 + to.y * 1e3 + to.x / 1e3, gl: true })
       }
     }

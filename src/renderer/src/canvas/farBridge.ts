@@ -3,6 +3,8 @@
  * the card drawn under a point (it has no element there), and mounting cards as elements at once, before a drag picks
  * up the elements it moves. Set by the board on screen; empty when there is no GPU layer.
  */
+import type { CanvasCard, CanvasState } from '@shared/ai/canvas'
+
 export const farBridge: {
   /** The card the GPU layer draws at a point in the window (clientX/Y), if any. */
   cardAt: ((x: number, y: number) => number | null) | null
@@ -28,6 +30,12 @@ export const farBridge: {
   dragStart: ((keys: string[]) => void) | null
   dragMove: ((dx: number, dy: number) => void) | null
   dragEnd: (() => void) | null
+  /**
+   * The cards of this board that may want to be elements (useFarView's wantDom can say yes only to these): the ones
+   * the layer cannot draw and the ones in use. Null when any card may (no layer, every card an element for a test,
+   * or the layer not yet caught up with this board): the visibility then asks about every card in view.
+   */
+  domCandidates: ((s: CanvasState) => readonly CanvasCard[] | null) | null
   /** Testing: the layer's mip bias. */
   setBias: ((b: number) => void) | null
 } = {
@@ -37,6 +45,7 @@ export const farBridge: {
   refresh: null,
   stats: null,
   setBias: null,
+  domCandidates: null,
   glide: null,
   dragStart: null,
   dragMove: null,

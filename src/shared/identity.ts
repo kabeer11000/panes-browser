@@ -81,6 +81,94 @@ const CHROME_ONLY_SUFFIXES = [
 ]
 
 /**
+ * What every Panes Tor tab says it is, the same for every person on the same Chromium version: Chrome on 64-bit
+ * Windows, in US English, on UTC. No Panes or Electron token, no real platform, OS version or architecture, so the
+ * few things a page can read for free do not set one Tor user apart from the next (Tor Browser's approach, as far as
+ * a Chromium can go without a larger project: screen size, canvas and fonts still differ, see docs in the report).
+ */
+export interface FixedIdentity {
+  userAgent: string
+  /** navigator.languages and the Accept-Language header, matching each other. */
+  acceptLanguage: string
+  /** navigator.platform */
+  platform: string
+  metadata: UaMetadata
+  /** An IANA time zone for Date and Intl. */
+  timezone: string
+}
+
+export function torIdentity(chromeFullVersion: string): FixedIdentity {
+  const major = chromeFullVersion.split('.')[0] || '0'
+  const full = `${major}.0.0.0`
+  return {
+    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${full} Safari/537.36`,
+    acceptLanguage: 'en-US,en',
+    platform: 'Win32',
+    metadata: {
+      brands: [
+        { brand: 'Chromium', version: major },
+        { brand: 'Google Chrome', version: major },
+        { brand: 'Not?A_Brand', version: '24' }
+      ],
+      fullVersionList: [
+        { brand: 'Chromium', version: full },
+        { brand: 'Google Chrome', version: full },
+        { brand: 'Not?A_Brand', version: '24.0.0.0' }
+      ],
+      platform: 'Windows',
+      platformVersion: '10.0.0',
+      architecture: 'x86',
+      bitness: '64',
+      model: '',
+      mobile: false,
+      wow64: false
+    },
+    timezone: 'UTC'
+  }
+}
+
+const brandList = (list: Brand[]): string =>
+  list.map((b) => `"${b.brand}";v="${b.version}"`).join(', ')
+
+/**
+ * A request's headers as a fixed identity sends them: its user agent and languages, and client hints that say only
+ * what the identity says (a hint Chromium filled in from the real machine is replaced, never left beside it).
+ */
+export function fixedIdentityHeaders(
+  headers: Record<string, string>,
+  id: FixedIdentity
+): Record<string, string> {
+  const m = id.metadata
+  const hints: Record<string, string> = {
+    'user-agent': id.userAgent,
+    'accept-language': 'en-US,en;q=0.9',
+    'sec-ch-ua': brandList(m.brands),
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': `"${m.platform}"`,
+    'sec-ch-ua-platform-version': `"${m.platformVersion}"`,
+    'sec-ch-ua-full-version-list': brandList(m.fullVersionList),
+    'sec-ch-ua-full-version': `"${m.fullVersionList[0]?.version ?? ''}"`,
+    'sec-ch-ua-arch': `"${m.architecture}"`,
+    'sec-ch-ua-bitness': `"${m.bitness}"`,
+    'sec-ch-ua-model': '""',
+    'sec-ch-ua-wow64': '?0'
+  }
+  // each hint only where Chromium was sending it (a site gets the high-entropy ones only when it asked), in its place
+  const out: Record<string, string> = {}
+  let ua = false
+  let lang = false
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.toLowerCase()
+    out[name] = Object.hasOwn(hints, key) ? hints[key] : value
+    if (key === 'user-agent') ua = true
+    if (key === 'accept-language') lang = true
+  }
+  if (!ua) out['User-Agent'] = hints['user-agent']
+  if (!lang) out['Accept-Language'] = hints['accept-language']
+  return out
+}
+
+/**
  * Whether a page is on a site that refuses anything but Chrome (Google's sign-in is the one that matters).
  * Everything else sees Panes as what it is: Cloudflare's checks pass that, and fail a pretend Chrome.
  */

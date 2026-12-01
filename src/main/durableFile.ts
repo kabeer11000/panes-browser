@@ -8,6 +8,7 @@ import {
   writeSync
 } from 'fs'
 import { open, rename } from 'fs/promises'
+import { chunked } from '@shared/sessionText'
 
 /**
  * Files that survive a crash or a power loss mid-write, without Electron (worker threads use this too).
@@ -91,12 +92,19 @@ function swapInSync(file: string, tmp: string): void {
   renameSync(tmp, file)
 }
 
-/** Write `text` durably, synchronously (quitting, or a worker thread). Throws when it could not. */
-export function writeDurableSync(file: string, text: string, tmpSuffix = '.sync.tmp'): void {
+/**
+ * Write `text` durably, synchronously (quitting, or a worker thread). Throws when it could not. `text` may come in
+ * parts, written one after the other (see writeDurable).
+ */
+export function writeDurableSync(
+  file: string,
+  text: string | readonly string[],
+  tmpSuffix = '.sync.tmp'
+): void {
   const tmp = file + tmpSuffix
   const fd = openSync(tmp, 'w')
   try {
-    writeSync(fd, text)
+    for (const piece of chunked(text)) writeSync(fd, piece)
     fdatasyncSync(fd)
   } finally {
     closeSync(fd)
@@ -107,16 +115,20 @@ export function writeDurableSync(file: string, text: string, tmpSuffix = '.sync.
 /**
  * Write `text` durably without blocking the thread on the disk. `stillWanted` is asked before each rename: when it
  * says no (a newer copy landed meanwhile), the written copy is left as a temporary file. Throws when it could not.
+ *
+ * `text` may come in parts: they go to the disk a piece of about a megabyte at a time, each in a turn of its own, so a
+ * file of tens of megabytes is never joined into one string, nor encoded in one go, on the thread that writes it.
  */
 export async function writeDurable(
   file: string,
-  text: string,
+  text: string | readonly string[],
   stillWanted: () => boolean = () => true
 ): Promise<void> {
   const tmp = file + '.tmp'
   const fh = await open(tmp, 'w')
   try {
-    await fh.writeFile(text)
+    // each writeFile on an open handle carries on from where the last one ended
+    for (const piece of chunked(text)) await fh.writeFile(piece)
     await fh.datasync() // on disk before the rename, or a power loss can leave the renamed file empty
   } finally {
     await fh.close()

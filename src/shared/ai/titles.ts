@@ -60,6 +60,31 @@ export function cleanTitle(title: string, url: string): CleanedTitle {
 }
 
 /**
+ * cleanTitle with a memory: the tab state push asks for every tab's title on every push, and most pushes change
+ * no title, so the regexes run once per (title, address) instead. Bounded: past `max` entries the oldest goes.
+ */
+export class TitleCleaner {
+  private memo = new Map<string, CleanedTitle>()
+
+  constructor(private max = 512) {}
+
+  clean(title: string, url: string): CleanedTitle {
+    // an address never holds a raw line break, so the two cannot run into each other
+    const key = `${url}\n${title}`
+    const hit = this.memo.get(key)
+    if (hit) return hit
+    const out = cleanTitle(title, url)
+    this.memo.set(key, out)
+    if (this.memo.size > this.max) this.memo.delete(this.memo.keys().next().value as string)
+    return out
+  }
+
+  get size(): number {
+    return this.memo.size
+  }
+}
+
+/**
  * A title from a model, made safe to show: first line only, quotes and a trailing full stop dropped, white
  * space collapsed, at most TITLE_MAX characters. Null when nothing usable is left.
  */

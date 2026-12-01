@@ -827,6 +827,18 @@ export function Settings(): React.JSX.Element {
         </div>
         <div className="set-cat" data-cat="performance" hidden={!q && cat !== 'performance'}>
           <MemorySection s={s} update={update} />
+          <Group title="Loading">
+            <Row
+              label="Preload pages"
+              hint="Connects to a link's site while your pointer rests on it, and to the address bar's top suggestion as you type, so the page starts sooner. Never in private or Tor tabs."
+            >
+              <Toggle
+                label="Preload pages"
+                on={s.preloadPages}
+                onChange={(v) => void update({ preloadPages: v })}
+              />
+            </Row>
+          </Group>
           <YouTubeSection s={s} update={update} />
         </div>
         <div className="set-cat" data-cat="ai" hidden={!q && cat !== 'ai'}>

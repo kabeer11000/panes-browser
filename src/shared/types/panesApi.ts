@@ -11,6 +11,8 @@ import type { ChatFile, Conversation } from '../ai/chatConv'
 import type { CanvasState, Group } from '../ai/canvas'
 import type { CanvasFoundEvent } from '../ai/canvasFind'
 import type { VideoRegion } from '../ai/tabStream'
+import type { TabsPatch } from '../tabPatch'
+import type { TabKind } from '../tabkind'
 import type { CanvasPageContent, CanvasReaderDoc } from '../ai/canvasItems'
 import type {
   PageMenuPick,
@@ -37,7 +39,10 @@ export interface PanesApi {
   /** Whether a tab's page is drawn off screen into this window (Settings, Draw pages inside the window). */
   isOffscreenTab?(tabId: number): boolean
   getState(): Promise<InitialData>
+  /** The whole state on every push, put together in the preload from the patches. Prefer onTabsPatch for anything that runs often. */
   onState(cb: (state: TabsState) => void): () => void
+  /** Each push as it comes: only what changed (shared/tabPatch.ts TabsMirror applies them). */
+  onTabsPatch(cb: (patch: TabsPatch) => void): () => void
   /** The colours down the left edge of the pages beside the sidebar and along the top of the pages under the top tabs
    * (shared/edgeColor.ts): last sent, and pushes. */
   getEdges(): Promise<PageEdges>
@@ -116,10 +121,12 @@ export interface PanesApi {
   groupMenu(id: number): void
   /** Mute what is playing in a space, or (when nothing is) unmute what was muted. */
   muteSpace(id: number): void
-  newPrivateTab(): void
+  /** A private tab, loading `input` (an address or search) when given. */
+  newPrivateTab(input?: string): void
   /** Start Tor again (it dropped, or could not connect). */
   torReconnect(): void
-  newTorTab(): void
+  /** A Tor tab, loading `input` once Tor is up when given. */
+  newTorTab(input?: string): void
   /** The browser menu (pages, sessions, settings) at a point, for when there is no sidebar to hold those buttons. */
   appMenu(x: number, y: number): void
   updateGroup(id: number, patch: Partial<Pick<TabGroup, 'name' | 'color' | 'collapsed'>>): void
@@ -154,13 +161,16 @@ export interface PanesApi {
   suggestLocal(query: string): Promise<LocalSuggestion[]>
   /** Remove a history suggestion: every visit to that address leaves the history. */
   forgetSuggestion(url: string): Promise<void>
+  /** The address bar's pick settled on this (an address or a search): main connects to its site ahead of Enter. */
+  preconnect(input: string): void
   /** A chat box that takes formatting keys has the keyboard (or lost it): main lets Ctrl+B, Ctrl+U... through. */
   setFormatFocus(on: boolean): void
   /** Boards, articles to go back to and a usual site for a blank tab; null while AI is off (shared/newtab.ts). */
   newTabSmart(): Promise<SmartNewTab | null>
   /** Switch to the space and open its canvas board. */
   openBoard(spaceId: number): void
-  suggestRemote(query: string): Promise<string[]>
+  /** The search engine's suggestions. `kind`: the kind of page typed for; main answers only for a normal one. */
+  suggestRemote(query: string, kind: 'normal'): Promise<string[]>
   /** Pages from history that match by meaning (AI). Empty when AI is off or it takes too long. */
   suggestSemantic(query: string, exclude: string[]): Promise<LocalSuggestion[]>
   /** The command bar opened: get the embedding model ready. */
@@ -368,11 +378,16 @@ export interface PanesApi {
     onLivePic(cb: (tabId: number, pic: string) => void): () => void
     /** Load an address or search in a card's tab (null: a new background tab); the tab's id, or null. */
     navigate(tab: number | null, input: string): Promise<number | null>
+    /**
+     * Open `input` in a new tab of that kind behind the board, opened from `opener` (its card goes beside that one);
+     * the tab's id, or null. The board shows it (the preview, or a card's menu).
+     */
+    openKind(input: string, kind: TabKind, opener?: number): Promise<number | null>
     /** The assistant asks the board to do something; answer with `toolResult`. */
     onTool(cb: (id: string, name: string, args: unknown) => void): () => void
     toolResult(id: string, text: string): void
     /** New tab (Ctrl+T, the menu) while the board is open: the board asks where and what instead. */
-    onNew(cb: () => void): () => void
+    onNew(cb: (kind?: TabKind) => void): () => void
     /** A closed tab is coming back (Ctrl+Shift+T): its card goes where the card of tab `id` was. */
     onReopenAt(cb: (id: number) => void): () => void
     /** The assistant opened a tab for the person while the board is up: show its card in the preview, live. */
@@ -454,6 +469,8 @@ export interface OpenItem {
 
 export interface InitialData {
   state: TabsState
+  /** The number of the patch `state` is at (shared/tabPatch.ts): the window carries on from the next one. */
+  v: number
   thumbs: Record<number, string>
   /** Panes was closed on the canvas board: the interface opens it again at once (asked once, at start). */
   canvas?: boolean

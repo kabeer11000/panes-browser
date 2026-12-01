@@ -1,4 +1,5 @@
 import type { Anchor } from '@renderer/components/SearchPalette'
+import type { TabKind } from '@shared/tabkind'
 
 /**
  * The canvas asks the app for its search popover (the same one the address bar opens: history, open tabs,
@@ -12,26 +13,51 @@ export interface CanvasSearchRequest {
   initial: string
   /** The tab whose address this is (the preview's page): it is the one in front, never a tab to switch to. */
   tab?: number
+  /** Opened in private or Tor mode (Ctrl+Shift+N): what is typed opens in a tab of that kind. */
+  kind?: TabKind
+}
+
+/** What was picked, and the kind of tab it is for: 'normal', or private or Tor (the mode's chip, Shift or Alt+Enter). */
+export interface CanvasSearchPick {
+  text: string
+  kind: TabKind
 }
 
 let seq = 0
 
-export function askSearch(anchor: Anchor, initial = '', tab?: number): Promise<string | null> {
+/** As askSearch, with the kind of tab the pick is for. */
+export function askSearchKind(
+  anchor: Anchor,
+  initial = '',
+  tab?: number,
+  kind?: TabKind
+): Promise<CanvasSearchPick | null> {
   const req = ++seq
   return new Promise((resolve) => {
     const done = (e: Event): void => {
-      const d = (e as CustomEvent<{ req: number; text: string | null }>).detail
+      const d = (e as CustomEvent<{ req: number; text: string | null; kind?: TabKind }>).detail
       if (d?.req !== req) return
       window.removeEventListener('panes:canvas-search-result', done)
-      resolve(d.text)
+      resolve(d.text ? { text: d.text, kind: d.kind ?? 'normal' } : null)
     }
     window.addEventListener('panes:canvas-search-result', done)
     window.dispatchEvent(
       new CustomEvent<CanvasSearchRequest>('panes:canvas-search', {
-        detail: { req, anchor, initial, tab }
+        detail: { req, anchor, initial, tab, kind }
       })
     )
   })
+}
+
+/** The text picked for an ordinary tab, or null (closed, or picked for a private or Tor tab, which callers of this
+ * one do not open). */
+export async function askSearch(
+  anchor: Anchor,
+  initial = '',
+  tab?: number
+): Promise<string | null> {
+  const got = await askSearchKind(anchor, initial, tab)
+  return got && got.kind === 'normal' ? got.text : null
 }
 
 /** A bar-shaped anchor centred on a point of the window, kept inside it. */

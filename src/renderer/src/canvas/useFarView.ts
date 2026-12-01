@@ -21,8 +21,10 @@ import {
 } from '@shared/ai/canvas'
 import { SPRINGS, springCurve } from '@shared/spring'
 import { GL_K, parseColor, parseShadows, SlotPool, SpatialIndex, type Rgba } from '@shared/farView'
+import { Nearest } from '@shared/boardCull'
 import { boardMoving, onBoardMotion } from './boardMotion'
 import { FarGl, type FarInstance, type FarLook } from './farGl'
+import { frameClass } from './frameClass'
 import { bakeCell, type CellLook } from './farCells'
 import { farBridge } from './farBridge'
 import { full, picLook, prepare, small } from './pics'
@@ -56,11 +58,22 @@ const BAKING = 16
 const UPLOAD_MS = 3
 /** A batch of new pictures shows together, waiting at most this long for its last ones. */
 const COMMIT_MS = 600
+/** Added to the distance of a card off screen: every card on screen gets its picture first. */
+const OFF_SCREEN = 1e15
 /** How far a card not found in quick find fades (canvas.css `.cv.quick [data-cid]:not(.hit)`), and how fast. */
 const QUICK_DIM = 0.22
 const QUICK_MS = 150
 
 type CardLike = CanvasState['cards'][number]
+/** What the layer knows of a card: the card and its model, whether it draws it, its content key and picture box. */
+interface Fact {
+  card: CardLike
+  m: CardModel
+  able: boolean
+  key: string
+  w: number
+  h: number
+}
 
 /** The glides' spring (lift.ts glides cards on SPRINGS.smooth), sampled at 60 Hz from 0 to 1. */
 const CURVE = springCurve(SPRINGS.smooth).points
@@ -198,12 +211,20 @@ export function useFarView({
   const look = useRef<Look | null>(null)
   const probe = useRef<HTMLDivElement | null>(null)
   const frameLooks = useRef(new Map<string, FrameLook>())
-  /** Card facts as of the last build: model, GL-able, picture box. */
-  const facts = useRef(
-    new Map<number, { m: CardModel; able: boolean; key: string; w: number; h: number }>()
-  )
-  /** What the facts were worked out from (the board, and the cards' models): unchanged, they are reused. */
+  /** Card facts as of the last build: the card, its model, GL-able, picture box. */
+  const facts = useRef(new Map<number, Fact>())
+  /**
+   * What the facts were last checked against (the board, and the cards' models). Either changed, each card's facts are
+   * made again only if its card or its model did (models are kept per card until their inputs change, see
+   * useBoardCardView): a hover or a tab push checks thousands of cards by identity and remakes a few.
+   */
   const factsFor = useRef<{ st: CanvasState | null; model: unknown }>({ st: null, model: null })
+  /** The cards the layer draws, in the board's order (bottom first), as of the last check. */
+  const drawn = useRef<Fact[]>([])
+  /** The cards the layer cannot draw (or that have no model), whatever the zoom: always elements when in view. */
+  const domOnly = useRef<CardLike[]>([])
+  /** Bumped when the cards the layer draws, or their order, changed: the instance list is made again then. */
+  const shape = useRef(0)
   const index = useRef<SpatialIndex<{
     id: number
     x: number
@@ -211,6 +232,16 @@ export function useFarView({
     w: number
     h: number
   }> | null>(null)
+  /** Cards without their small picture of what they show now: the picture scan's work, instead of every card. */
+  const missingSmall = useRef(new Set<number>())
+  /** Cards whose picture may be another now (a slot landed or was let go): their pick is worked out again. */
+  const picDirty = useRef(new Set<number>())
+  /** Every card's pick again (a new instance list, a new look, another screen). */
+  const picAll = useRef(true)
+  /** The zoom the picks were made at (a card's exact-size picture is the one for its size now). */
+  const pickK = useRef(0)
+  /** The instance list's shape and frames as last sent whole (see build). */
+  const builtFor = useRef<{ shape: number; frames: unknown }>({ shape: -1, frames: null })
   /**
    * Slots are keyed by card and content (`id|key`): a new picture goes into a slot nothing draws yet, and replaces the
    * old one only when the batch it belongs to is committed (see paint), every card at once.
@@ -233,6 +264,8 @@ export function useFarView({
   const smallHas = useRef(new Map<number, string>())
   /** Pictures in their slots, waiting for the rest of their batch. */
   const pending = useRef<Array<{ tier: number; id: number; tagKey: string }>>([])
+  /** The same, as slot keys (`id|tagKey`), for the slot pools' eviction check. */
+  const pendingKeys = useRef(new Set<string>())
   const pendingSince = useRef(0)
 
   const baking = useRef(new Set<string>())
@@ -312,6 +345,9 @@ export function useFarView({
     probe.current = p
     look.current = readLook(p)
     gl.current.setLook(look.current.far)
+    // a new context holds no instances: the next build sends them whole
+    builtFor.current = { shape: -1, frames: null }
+    dirty.current = true
     setReady(true)
     return () => {
       p.remove()
@@ -334,7 +370,11 @@ export function useFarView({
         // the ground under every picture changed: every slot again
         smallHas.current.clear()
         for (const t of tiers.current) t.has.clear()
+        missingSmall.current = new Set(drawn.current.map((f) => f.card.id))
       }
+      // the frames' looks, and the cards' fill and radius, may differ
+      picAll.current = true
+      builtFor.current = { shape: -1, frames: null }
       dirty.current = true
       schedule()
     }
@@ -349,8 +389,8 @@ export function useFarView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, root])
 
-  const frameLook = (el: Element): FrameLook => {
-    const key = el.className
+  /** A section's look by its classes (its element's, or what its element's would be when it has none). */
+  const frameLook = (key: string): FrameLook => {
     let f = frameLooks.current.get(key)
     if (f) return f
     // a copy outside the board: the board's own sections are transparent while the layer draws them
@@ -371,140 +411,205 @@ export function useFarView({
   }
 
   // ---- what to draw ----
-  /** The cards and sections as instances, bottom first. */
+  /**
+   * The cards' facts again, for a changed board or changed models: each card's remade only when its card or model
+   * object is another; the index of where they are only when one moved, came, went or changed order.
+   */
+  const checkFacts = (s: CanvasState): void => {
+    const model = modelForRef.current
+    const prev = facts.current
+    const next = new Map<number, Fact>()
+    const list: Fact[] = []
+    let moved = false
+    for (const c of shownCards(s)) {
+      const m = model(c)
+      if (!m) continue
+      let f = prev.get(c.id)
+      if (!f || f.m !== m || f.card !== c) {
+        const was = f
+        const w = c.w ?? CARD_W
+        const h = (c.h ?? CARD_H) - CARD_UNDER
+        const key = was && was.m === m && was.w === w && was.h === h ? was.key : contentKey(m, w, h)
+        f = { card: c, m, able: glAble(m), key, w, h }
+        if (
+          !was ||
+          was.able !== f.able ||
+          was.card.x !== c.x ||
+          was.card.y !== c.y ||
+          was.w !== w ||
+          was.h !== h
+        )
+          moved = true
+        if (!was || was.key !== key || was.able !== f.able) {
+          picDirty.current.add(c.id)
+          if (f.able && smallHas.current.get(c.id) !== key) missingSmall.current.add(c.id)
+          else missingSmall.current.delete(c.id)
+        }
+      }
+      next.set(c.id, f)
+      if (f.able) list.push(f)
+    }
+    // gone from the board (or no longer shown)
+    for (const id of missingSmall.current) if (!next.has(id)) missingSmall.current.delete(id)
+    const before = drawn.current
+    const reordered =
+      list.length !== before.length || list.some((f, i) => before[i].card.id !== f.card.id)
+    if (reordered) shape.current++
+    if (reordered || moved || next.size !== prev.size)
+      index.current = new SpatialIndex(
+        list.map((f) => ({ id: f.card.id, x: f.card.x, y: f.card.y, w: f.w, h: f.h }))
+      )
+    // the cards that are elements whatever the zoom: when another card joins them, the visibility asks again
+    const only: CardLike[] = []
+    for (const c of s.cards) if (!next.get(c.id)?.able) only.push(c)
+    const was = domOnly.current
+    const changed = only.length !== was.length || only.some((c, i) => was[i].id !== c.id)
+    domOnly.current = only
+    facts.current = next
+    drawn.current = list
+    factsFor.current = { st: s, model }
+    if (changed) refreshSoon()
+  }
+
+  /** The picture a card shows now, onto its instance: its slot (texture unit and layer) and the share it fills. */
+  const pickFor = (f: Fact, kNow: number, it: FarInstance): void => {
+    const id = f.card.id
+    const key = f.key
+    let rank = -1
+    it.unit = -1
+    it.layer = 0
+    it.uvW = 1
+    it.uvH = 1
+    it.under = 0
+    // the picture at its size on screen now; else this content at another size; else the small one; else whatever
+    // it showed before (a page's new picture replaces its old one, never a blank box)
+    let want: string | null = null
+    for (const t of tiers.current) {
+      const h = t.has.get(id)
+      if (h === undefined) continue
+      const sk = `${id}|${h}`
+      const slot = t.pool.get(sk)
+      const a = t.area.get(sk)
+      if (slot === undefined || !a) continue
+      want ??= exact(f, kNow)
+      const r = h === want ? 5 : h.startsWith(`${key}@`) ? 3 + t.size / 1000 : 1 + t.size / 1000
+      if (r <= rank) continue
+      rank = r
+      it.unit = t.unit
+      it.layer = slot
+      it.uvW = a.w / t.size
+      it.uvH = a.h / t.size
+      it.under = a.under ? CARD_UNDER : 0
+    }
+    const sh = smallHas.current.get(id)
+    const sm = sh === undefined ? undefined : smallPool.current.get(`${id}|${sh}`)
+    if (sm !== undefined && (sh === key ? 2 : 0.5) > rank) {
+      it.unit = Math.floor(sm / SMALL_CHUNK)
+      it.layer = sm % SMALL_CHUNK
+      it.uvW = 1
+      it.uvH = 1
+      it.under = 0
+    }
+  }
+
+  /**
+   * The sections and cards as instances, bottom first: every section, and every card the layer can draw, the ones
+   * shown by their elements hidden. So the list itself changes only when the board's cards or sections do; a hover,
+   * a selection, a card mounted or a picture landing patches the few instances it changed (see FarGl.patch).
+   */
   const build = (): void => {
     const g = gl.current
     const s = stRef.current
     if (!g || !s || !look.current) return
     const L = look.current
-    const out: FarInstance[] = []
-    /** Each instance's key (as positionsOf), for glides. */
-    const keys: string[] = []
-    // sections, from their elements (their classes say how they look; a dragged one draws itself)
-    const els = layer.current?.querySelectorAll<HTMLElement>(':scope > .cv-frame') ?? []
-    const byId = new Map<string, HTMLElement>()
-    for (const el of els) if (el.dataset.fid) byId.set(el.dataset.fid, el)
-    for (const f of s.frames) {
-      const el = byId.get(f.id)
-      if (!el || f.stack || el.hasAttribute('data-lift')) continue
-      const fl = frameLook(el)
-      if (fl.fill[3] === 0 && fl.ringW === 0) continue
-      keys.push(`f${f.id}`)
-      out.push({
-        x: f.x,
-        y: f.y,
-        w: f.w,
-        h: f.h,
-        radius: fl.radius,
-        fill: fl.fill,
-        ring: fl.ring,
-        ringW: fl.ringW,
-        unit: -1,
-        layer: 0,
-        shadow: false,
-        asleep: false
-      })
+    const stChanged = factsFor.current.st !== s
+    if (stChanged || factsFor.current.model !== modelForRef.current) checkFacts(s)
+    // the sections' elements (their classes say how they look; a dragged one draws itself), and the cards' elements
+    // that are mounted but hidden (handed over, or waiting to be shown together): the layer draws those
+    const frameEls = new Map<string, HTMLElement>()
+    const held = new Set<number>()
+    for (const el of layer.current?.querySelectorAll<HTMLElement>(
+      ':scope > .cv-frame, .cv-card[data-cid]'
+    ) ?? []) {
+      if (el.dataset.fid) frameEls.set(el.dataset.fid, el)
+      else if (el.hasAttribute('data-pic')) held.add(Number(el.dataset.cid))
     }
     const v = visRef.current
     const kNow = vp.get().k
-    // elements that are mounted but hidden (handed over, or waiting to be shown together): the layer draws them
-    const held = new Set<number>()
-    for (const el of layer.current?.querySelectorAll<HTMLElement>('.cv-card[data-cid]') ?? [])
-      if (el.hasAttribute('data-pic')) held.add(Number(el.dataset.cid))
     const q = quickRef.current
+    const sel = selRef.current
     // one thing selected is an element (its grips); in a selection of several each is only outlined, drawn here
-    const many = selRef.current.size > 1
-    const cards = shownCards(s)
-    const fresh = factsFor.current.st !== s || factsFor.current.model !== modelForRef.current
-    const next = fresh
-      ? new Map<number, { m: CardModel; able: boolean; key: string; w: number; h: number }>()
-      : facts.current
-    const boxes: Array<{ id: number; x: number; y: number; w: number; h: number }> = []
-    for (const c of cards) {
-      let fc = next.get(c.id)
-      if (fresh) {
-        const m = modelForRef.current(c)
-        if (!m) continue
-        const w = c.w ?? CARD_W
-        const h = (c.h ?? CARD_H) - CARD_UNDER
-        fc = { m, able: glAble(m), key: contentKey(m, w, h), w, h }
-        next.set(c.id, fc)
-      }
-      if (!fc?.able) continue
-      const { m, w, h } = fc
-      if (fresh) boxes.push({ id: c.id, x: c.x, y: c.y, w, h })
-      if (v.has(c.id) && !held.has(c.id)) continue
-      const key = fc.key
-      // the picture at its size on screen now; else this content at another size; else the small one; else whatever
-      // it showed before (a page's new picture replaces its old one, never a blank box)
-      const want = exact(fc, kNow)
-      type Pick = {
-        unit: number
-        layer: number
-        uvW: number
-        uvH: number
-        under: boolean
-        rank: number
-      }
-      let pick: Pick | null = null
-      const offer = (
-        rank: number,
-        unit: number,
-        layer: number,
-        uvW = 1,
-        uvH = 1,
-        under = false
-      ): void => {
-        if (!pick || rank > pick.rank) pick = { unit, layer, uvW, uvH, under, rank }
-      }
-      for (const t of tiers.current) {
-        const h = t.has.get(c.id)
-        if (h === undefined) continue
-        const sk = `${c.id}|${h}`
-        const slot = t.pool.get(sk)
-        const a = t.area.get(sk)
-        if (slot === undefined || !a) continue
-        const rank =
-          h === want ? 5 : h.startsWith(`${key}@`) ? 3 + t.size / 1000 : 1 + t.size / 1000
-        offer(rank, t.unit, slot, a.w / t.size, a.h / t.size, a.under)
-      }
-      const sh = smallHas.current.get(c.id)
-      const sm = sh === undefined ? undefined : smallPool.current.get(`${c.id}|${sh}`)
-      if (sm !== undefined)
-        offer(sh === key ? 2 : 0.5, Math.floor(sm / SMALL_CHUNK), sm % SMALL_CHUNK)
-      const pk = pick as Pick | null
-      keys.push(`c${c.id}`)
-      out.push({
-        x: c.x,
-        y: c.y,
-        w,
-        h,
-        radius: L.radius,
-        fill: L.cell.cardBg,
-        unit: pk ? pk.unit : -1,
-        layer: pk ? pk.layer : 0,
-        uvW: pk ? pk.uvW : 1,
-        uvH: pk ? pk.uvH : 1,
-        under: pk?.under ? CARD_UNDER : 0,
-        shadow: true,
-        asleep: !!m.asleep,
-        selected: many && selRef.current.has(`c:${c.id}`),
-        dim: q.on && !q.hits.has(c.id)
-      })
+    const many = sel.size > 1
+    const whole = builtFor.current.shape !== shape.current || builtFor.current.frames !== s.frames
+    const all = whole || picAll.current
+    picAll.current = false
+    if (all) pickK.current = kNow
+    else if (pickK.current !== kNow) {
+      // which exact-size picture is the right one depends on the zoom: the cards that have any are picked again
+      pickK.current = kNow
+      for (const t of tiers.current) for (const id of t.has.keys()) picDirty.current.add(id)
     }
+    const out: FarInstance[] = whole ? [] : base.current
+    let i = 0
+    for (const f of s.frames) {
+      const el = frameEls.get(f.id)
+      const fl = frameLook(el ? el.className : frameClass(f, sel.has(`f:${f.id}`)))
+      const it: FarInstance = whole ? ({} as FarInstance) : out[i]
+      it.x = f.x
+      it.y = f.y
+      it.w = f.w
+      it.h = f.h
+      it.radius = fl.radius
+      it.fill = fl.fill
+      it.ring = fl.ring
+      it.ringW = fl.ringW
+      it.unit = -1
+      it.layer = 0
+      it.shadow = false
+      it.asleep = false
+      it.hidden =
+        !!f.stack || !!el?.hasAttribute('data-lift') || (fl.fill[3] === 0 && fl.ringW === 0)
+      if (whole) out.push(it)
+      else g.patch(i, it)
+      i++
+    }
+    const dirtyPics = picDirty.current
+    for (const f of drawn.current) {
+      const id = f.card.id
+      const it: FarInstance = whole ? ({} as FarInstance) : out[i]
+      it.x = f.card.x
+      it.y = f.card.y
+      it.w = f.w
+      it.h = f.h
+      it.radius = L.radius
+      it.fill = L.cell.cardBg
+      it.shadow = true
+      it.asleep = !!f.m.asleep
+      it.selected = many && sel.has(`c:${id}`)
+      it.dim = q.on && !q.hits.has(id)
+      it.hidden = v.has(id) && !held.has(id)
+      if (all || dirtyPics.has(id)) pickFor(f, kNow, it)
+      if (whole) out.push(it)
+      else g.patch(i, it)
+      i++
+    }
+    dirtyPics.clear()
     builds.current++
-    if (fresh) {
-      facts.current = next
-      factsFor.current = { st: s, model: modelForRef.current }
-      index.current = new SpatialIndex(boxes)
-    }
-    base.current = out
-    slotOf.current = new Map(keys.map((k, i) => [k, i]))
-    if (fresh && landing.current && drag.current === landing.current) {
+    if (whole) {
+      base.current = out
+      const n = s.frames.length
+      slotOf.current = new Map(
+        out.map((_, j) =>
+          j < n ? [`f${s.frames[j].id}`, j] : [`c${drawn.current[j - n].card.id}`, j]
+        )
+      )
+      builtFor.current = { shape: shape.current, frames: s.frames }
+      g.setInstances(out)
+    } else g.flush()
+    if (stChanged && landing.current && drag.current === landing.current) {
       drag.current = null
       landing.current = null
     }
-    g.setInstances(out)
     applyGlides(performance.now(), true)
   }
 
@@ -535,36 +640,56 @@ export function useFarView({
     if (scan === scanned.current && baking.current.size === 0) return
     const W = r.clientWidth
     const H = r.clientHeight
-    const cx = (W / 2 - view.x) / view.k
-    const cy = (H / 2 - view.y) / view.k
-    const onScreen = (b: { x: number; y: number; w: number; h: number }): boolean =>
-      b.x * view.k + view.x < W &&
-      (b.x + b.w) * view.k + view.x > 0 &&
-      b.y * view.k + view.y < H &&
-      (b.y + b.h) * view.k + view.y > 0
-    const todo: Array<{ id: number; d: number; large: boolean }> = []
+    const k = view.k
+    const cx = (W / 2 - view.x) / k
+    const cy = (H / 2 - view.y) / k
+    const moving = boardMoving()
+    const ratio = dpr()
+    const running = baking.current.size - uploads.current.length
+    const room = uploads.current.length > 32 ? 0 : BAKING - running
+    // the nearest pictures still to make (squared distance from the screen's centre; off screen after all on it)
+    const todo = new Nearest<{ id: number; large: boolean }>(Math.max(0, room))
+    let any = false
+    const dist = (f: Fact): number => {
+      const dx = f.card.x + f.w / 2 - cx
+      const dy = f.card.y + f.h / 2 - cy
+      return dx * dx + dy * dy
+    }
+    // on screen: exact-size pictures (at rest) and small ones, from the index, not every card
     const shown = new Set<number>()
-    for (const b of index.current?.items ?? []) {
+    for (const b of index.current?.within({ x: -view.x / k, y: -view.y / k, w: W / k, h: H / k }) ??
+      []) {
       const f = facts.current.get(b.id)
       if (!f) continue
-      const on = onScreen(b)
-      if (on) shown.add(b.id)
-      const d = Math.hypot(b.x + b.w / 2 - cx, b.y + b.h / 2 - cy) + (on ? 0 : 1e6)
-      if (smallHas.current.get(b.id) !== f.key) todo.push({ id: b.id, d, large: false })
-      if (on && !boardMoving() && b.w * view.k * dpr() > EXACT_FROM && !hasExact(b.id, f, view.k))
-        todo.push({ id: b.id, d: d - 1, large: true })
+      shown.add(b.id)
+      const d = dist(f)
+      // (offered before its small one: of the two, a card's large picture goes first)
+      if (!moving && b.w * k * ratio > EXACT_FROM && !hasExact(b.id, f, k)) {
+        any = true
+        if (!baking.current.has(`L${b.id}`)) todo.offer({ id: b.id, large: true }, d)
+      }
+      if (smallHas.current.get(b.id) !== f.key) {
+        any = true
+        if (!baking.current.has(`S${b.id}`)) todo.offer({ id: b.id, large: false }, d)
+      }
+    }
+    // off screen: the cards still without a small picture
+    for (const id of missingSmall.current) {
+      if (shown.has(id)) continue
+      const f = facts.current.get(id)
+      if (!f?.able || smallHas.current.get(id) === f.key) {
+        missingSmall.current.delete(id)
+        continue
+      }
+      any = true
+      if (!baking.current.has(`S${id}`)) todo.offer({ id, large: false }, OFF_SCREEN + dist(f))
     }
     // nothing to do here: not looked at again until something changes
-    scanned.current = todo.length ? '' : scan
-    todo.sort((a, b) => a.d - b.d)
-    let running = baking.current.size - uploads.current.length
-    for (const t of todo) {
-      if (running >= BAKING || uploads.current.length > 32) break
+    scanned.current = any ? '' : scan
+    for (const t of todo.list) {
       const f = facts.current.get(t.id)!
       const tag = `${t.large ? 'L' : 'S'}${t.id}`
-      if (baking.current.has(tag)) continue
       baking.current.add(tag)
-      running++
       const area = t.large ? areaOf(f, view.k) : undefined
       const tier = area ? tierFor(area) : null
       const size = tier ? tier.size : SMALL
@@ -596,11 +721,9 @@ export function useFarView({
             }
             // never the slot a card on screen draws from, nor one waiting to be committed
             const keep = (k: string): boolean => {
+              if (pendingKeys.current.has(k)) return true
               const [id, rest] = split(k)
-              return (
-                (shown.has(id) && has.get(id) === rest) ||
-                pending.current.some((q) => q.id === id && q.tagKey === rest)
-              )
+              return shown.has(id) && has.get(id) === rest
             }
             const got = pool.take(sk, keep)
             if (!got) return drop()
@@ -608,6 +731,8 @@ export function useFarView({
               const [id, rest] = split(got.evicted)
               if (has.get(id) === rest) {
                 has.delete(id)
+                picDirty.current.add(id)
+                if (!tier && facts.current.get(id)?.able) missingSmall.current.add(id)
                 dirty.current = true
               }
               tier?.area.delete(got.evicted)
@@ -623,6 +748,7 @@ export function useFarView({
               id: t.id,
               tagKey
             })
+            pendingKeys.current.add(sk)
           })
           schedule()
         })
@@ -670,6 +796,9 @@ export function useFarView({
   const sizeTo = (): void => {
     const r = root.current
     if (!node || !r || !gl.current) return
+    // another screen (its pixel ratio): every card's exact-size picture is another
+    picAll.current = true
+    dirty.current = true
     gl.current.resize(r.clientWidth, r.clientHeight, dpr())
   }
   /**
@@ -742,9 +871,14 @@ export function useFarView({
       ((baking.current.size === 0 && uploads.current.length === 0) ||
         performance.now() - pendingSince.current > COMMIT_MS)
     ) {
-      for (const q of pending.current)
-        (q.tier < 0 ? smallHas.current : tiers.current[q.tier].has).set(q.id, q.tagKey)
+      for (const q of pending.current) {
+        ;(q.tier < 0 ? smallHas.current : tiers.current[q.tier].has).set(q.id, q.tagKey)
+        picDirty.current.add(q.id)
+        if (q.tier < 0 && facts.current.get(q.id)?.key === q.tagKey)
+          missingSmall.current.delete(q.id)
+      }
       pending.current = []
+      pendingKeys.current.clear()
       dirty.current = true
       landed.current = true
       needPics.current = true
@@ -864,6 +998,13 @@ export function useFarView({
     // paint only reads refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, st, vis, sel, hover, fresh])
+
+  // the cards' models changed (a tab push, a picture, the tab in front): their facts are checked on the next frame
+  useLayoutEffect(() => {
+    if (!ready || factsFor.current.model === modelForRef.current) return
+    dirty.current = true
+    schedule()
+  })
 
   // quick find: the misses fade (as the elements' opacity transitions), the hits stay
   useLayoutEffect(() => {
@@ -998,6 +1139,17 @@ export function useFarView({
     r.addEventListener('pointermove', move, { passive: true })
     r.addEventListener('pointerleave', leaveBoard)
     farBridge.cardAt = (x, y) => at(x, y)
+    farBridge.domCandidates = (st0) => {
+      if (!gl.current || farBridge.forceDom || factsFor.current.st !== st0) return null
+      const out = [...domOnly.current]
+      const sel0 = selRef.current
+      const one = sel0.size === 1 ? [...sel0][0] : ''
+      for (const id of [hoverRef.current, one.startsWith('c:') ? Number(one.slice(2)) : null]) {
+        const f = id === null ? undefined : facts.current.get(id)
+        if (f?.able) out.push(f.card)
+      }
+      return out
+    }
     farBridge.refresh = () => {
       needPics.current = true
       dirty.current = true
@@ -1054,6 +1206,7 @@ export function useFarView({
       r.removeEventListener('pointerleave', leaveBoard)
       window.clearTimeout(leave)
       farBridge.cardAt = null
+      farBridge.domCandidates = null
       farBridge.mountNow = null
       farBridge.glide = null
       farBridge.dragStart = null

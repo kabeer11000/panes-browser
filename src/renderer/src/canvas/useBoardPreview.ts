@@ -46,7 +46,8 @@ export function useBoardPreview({
   byId,
   byIdRef,
   modelForRef,
-  layout
+  layout,
+  viewNow
 }: {
   tabs: TabInfo[]
   st: CanvasState | null
@@ -70,8 +71,10 @@ export function useBoardPreview({
   byIdRef: RefObject<Map<number, TabInfo>>
   modelForRef: RefObject<(card: { id: number }) => CardModel | null>
   layout: LayoutNode | null
+  /** The board's view as it is (for a switch that leaves the board where it is). */
+  viewNow: () => Viewport
 }): {
-  switchPreview: (next: number, live?: boolean) => void
+  switchPreview: (next: number, live?: boolean, still?: boolean) => void
   closeTarget: (id: number) => number | null
   stepExpanded: (dir: -1 | 1) => void
   previewRow: number[]
@@ -145,11 +148,12 @@ export function useBoardPreview({
   const previewRow = withWaiting(strip, true)
   // on the board, no page is open: the tabs used last, then what waits
   const boardRow = withWaiting(boardWant)
-  const switchPreview = (next: number, live?: boolean): void => {
+  // `still`: the board stays where it is behind (a new tab from the preview, its card put beside the page's)
+  const switchPreview = (next: number, live?: boolean, still?: boolean): void => {
     const cur = expandedRef.current ? expandedNow.current : null
     const card = stRef.current?.cards.find((x) => x.id === next)
     if (!card || next === cur) return
-    const v = reveal(cardBox(card))
+    const v = still ? viewNow() : reveal(cardBox(card))
     setSel(new Set([`c:${next}`]))
     setExpanded({
       id: next,

@@ -270,6 +270,10 @@ export interface InternalApi {
   importBookmarksFile(): Promise<number | null>
   /** On the error page for an untrusted certificate: let this site through for the rest of the run. */
   certProceed(url: string): Promise<boolean>
+  /** On a Tor tab's error page for a site with no https: load this host over http: from now on (its kind's tabs). */
+  httpProceed(url: string): Promise<boolean>
+  /** The window's colours changed while the page is open (the preload has already put them on <html>). */
+  onTheme(cb: (theme: import('../pageTheme').PageTheme) => void): () => void
 }
 
 export type ImportItem = 'bookmarks' | 'history' | 'search' | 'tabs'

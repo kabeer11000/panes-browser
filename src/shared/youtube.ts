@@ -1,3 +1,4 @@
+import { stealthKit, type StealthKit } from './stealth'
 import type { Settings } from './types'
 
 /**
@@ -290,14 +291,16 @@ export function pruneAds(root: unknown): number {
   const MAX_DEPTH = 2
   const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
   let removed = 0
+  // Index loops, not for...of: the page could replace the array iterator and see it called on every parse.
   const walk = (node: unknown, depth: number): void => {
     if (node === null || typeof node !== 'object') return
     if (Array.isArray(node)) {
-      if (depth < MAX_DEPTH) for (const item of node) walk(item, depth + 1)
+      if (depth < MAX_DEPTH) for (let i = 0; i < node.length; i++) walk(node[i], depth + 1)
       return
     }
     const obj = node as Record<string, unknown>
-    for (const k of KEYS) {
+    for (let i = 0; i < KEYS.length; i++) {
+      const k = KEYS[i]
       if (own(obj, k)) {
         delete obj[k]
         removed++
@@ -313,7 +316,9 @@ export function pruneAds(root: unknown): number {
       delete renderers.enforcementMessageViewModel
       removed++
     }
-    for (const k of Object.keys(obj)) {
+    const keys = Object.keys(obj)
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]
       if (k === 'playerResponse') walk(obj[k], 0)
       else if (depth < MAX_DEPTH) walk(obj[k], depth + 1)
     }
@@ -323,10 +328,16 @@ export function pruneAds(root: unknown): number {
 }
 
 /**
- * The quality to ask the player for: the preferred one if the video has it, else the best below it, else the
- * lowest it has. Null for `auto`, or while the player has not yet said what it has.
+ * The qualities the player may choose between, as YouTube's [min, max] range. The top is the target: the preferred
+ * one if the video has it, else the best below it, else the lowest it has. The bottom is a couple of levels under
+ * it, so the player's adaptive bitrate can still step down on a slow network instead of stalling: a range pinned to
+ * one level (min equal to max, what YouTube's own quality menu does) rebuffers rather than drop. Null for `auto`, or
+ * while the player has not yet said what it has. Self-contained: it runs in the page (see youtubeScript).
  */
-export function pickQuality(available: readonly string[], preferred: string): string | null {
+export function qualityRange(
+  available: readonly string[],
+  preferred: string
+): [string, string] | null {
   // YouTube's names, best first (it can also report `auto`, which is not a level)
   const ORDER = [
     'highres',
@@ -340,11 +351,19 @@ export function pickQuality(available: readonly string[], preferred: string): st
     'small',
     'tiny'
   ]
+  // how far under the target a slow network may take it: 1080p down to 480p, 4K down to 1080p
+  const STEPS_DOWN = 2
   const rank = (q: string): number => ORDER.indexOf(q)
   const levels = available.filter((q) => rank(q) >= 0).sort((a, b) => rank(a) - rank(b))
   if (preferred === 'auto' || levels.length === 0) return null
-  if (preferred === 'max' || rank(preferred) < 0) return levels[0]
-  return levels.find((q) => rank(q) >= rank(preferred)) ?? levels[levels.length - 1]
+  const below = levels.findIndex((q) => rank(q) >= rank(preferred))
+  const top = preferred === 'max' || rank(preferred) < 0 ? 0 : below < 0 ? levels.length - 1 : below
+  return [levels[Math.min(levels.length - 1, top + STEPS_DOWN)], levels[top]]
+}
+
+/** The quality the player is aimed at: the top of qualityRange. */
+export function pickQuality(available: readonly string[], preferred: string): string | null {
+  return qualityRange(available, preferred)?.[1] ?? null
 }
 
 /** Which of YouTube's codecs the graphics hardware decodes (H.264 is taken as given: every machine does it). */
@@ -353,6 +372,39 @@ export interface HwDecode {
   vp9: boolean
 }
 export const ALL_HARDWARE: HwDecode = { av1: true, vp9: true }
+
+/**
+ * What is kept between starts: the codecs as last found, and `doubt`, those that answered no once while still
+ * believed to decode in hardware. A probe can say no only because the graphics side was not ready yet, and a no
+ * believed at once would keep YouTube on H.264 (at most 1080p) from the next start on, so a no counts only when a
+ * probe on a later start says it again. A yes counts at once.
+ */
+export interface HwDecodeState extends HwDecode {
+  doubt?: Array<keyof HwDecode>
+}
+
+/**
+ * The state after one probe (one per start, see probeDecoders in main). A codec already found missing stays missing
+ * until a probe finds it (a state saved before `doubt` existed is taken as it is: the next yes clears it).
+ */
+export function nextHwDecode(saved: HwDecodeState, probe: HwDecode): HwDecodeState {
+  const doubted = Array.isArray(saved.doubt) ? saved.doubt : []
+  const out: HwDecodeState = { av1: saved.av1 !== false, vp9: saved.vp9 !== false }
+  const doubt: Array<keyof HwDecode> = []
+  for (const k of ['av1', 'vp9'] as const) {
+    if (probe[k]) out[k] = true
+    else if (saved[k] === false || doubted.includes(k)) out[k] = false
+    else doubt.push(k) // a first no: kept as yes until a later start confirms it
+  }
+  if (doubt.length > 0) out.doubt = doubt
+  return out
+}
+
+/** Whether two states are the same (so an unchanged one is not written again). */
+export function sameHwDecode(a: HwDecodeState, b: HwDecodeState): boolean {
+  const doubt = (s: HwDecodeState): string => (Array.isArray(s.doubt) ? s.doubt.join() : '')
+  return a.av1 === b.av1 && a.vp9 === b.vp9 && doubt(a) === doubt(b)
+}
 
 /**
  * The codec "auto" means on this machine: the best one decoded in hardware. Decoded in software, AV1 costs about
@@ -390,17 +442,19 @@ interface YtPlayer extends HTMLElement {
 /**
  * The page script: runs once per frame, in YouTube's own JavaScript world, before YouTube's scripts.
  *
- * Patches are Proxies around the originals, so they still look native to a page that inspects them, and each
- * consults `cfg` at call time: a setting changed later (or the blocker switched off for the site) takes effect
- * without a reload. Patches that can only be decided before YouTube starts (codec, theater) wait for one.
+ * Patches are made with the stealth kit (src/shared/stealth.ts), so they still read as the natives they replace
+ * (toString, name, stack traces), and each consults `cfg` at call time: a setting changed later (or the blocker
+ * switched off for the site) takes effect without a reload. Patches that can only be decided before YouTube starts
+ * (codec, theater) wait for one.
  *
  * Nothing polls. The ad fallback listens for media events (captured at the document, so they cost nothing
  * until a video plays) and watches the player's class attribute only; the dialog watcher looks at the popup
  * container only, and both elements live for the whole page, so the observers end with it.
  */
 export function pageMain(
+  kit: StealthKit,
   prune: (root: unknown) => number,
-  pick: (available: readonly string[], preferred: string) => string | null,
+  range: (available: readonly string[], preferred: string) => [string, string] | null,
   allowed: (type: string, codec: string) => boolean,
   cfg: YouTubeConfig,
   channel: string
@@ -419,24 +473,54 @@ export function pageMain(
     if (cfg.ads && value !== null && typeof value === 'object') prune(value)
     return value
   }
-  JSON.parse = new Proxy(JSON.parse, {
-    apply: (target, self, args) => clean(Reflect.apply(target, self, args))
-  })
+  const call = kit.apply
+  JSON.parse = kit.wrap(JSON.parse, (target, self, args) => clean(call(target, self, args)))
   if (typeof Response !== 'undefined') {
     const proto = Response.prototype
-    proto.json = new Proxy(proto.json, {
-      apply: (target, self, args) =>
-        (Reflect.apply(target, self, args) as Promise<unknown>).then(clean)
-    })
+    // `then` as it was before the page ran, so a page that replaced it does not see it called here
+    const then = Promise.prototype.then
+    const rethrow = (err: unknown): never => {
+      throw kit.scrub(err)
+    }
+    proto.json = kit.wrap(proto.json, (target, self, args) =>
+      call(then, call(target, self, args), [clean, rethrow])
+    )
   }
-  // The first video's data is an inline `var ytInitialPlayerResponse = {...}`, not JSON: catch the assignment.
+  // JSON the player asks for with XMLHttpRequest's `json` type is parsed without JSON.parse.
+  if (typeof XMLHttpRequest !== 'undefined') {
+    const proto = XMLHttpRequest.prototype
+    const desc = Object.getOwnPropertyDescriptor(proto, 'response')
+    const typeOf = Object.getOwnPropertyDescriptor(proto, 'responseType')?.get
+    if (desc?.get && typeOf) {
+      Object.defineProperty(proto, 'response', {
+        ...desc,
+        get: kit.wrap(desc.get, (target, self, args) => {
+          const value = call(target, self, args)
+          return call(typeOf, self, []) === 'json' ? clean(value) : value
+        })
+      })
+    }
+  }
+  // The first video's data is an inline `var ytInitialPlayerResponse = {...}`, not JSON: catch the assignment,
+  // then settle into the plain data property the `var` would have made, so the trap is not left to be found.
   let initial: unknown
   try {
     Object.defineProperty(window, 'ytInitialPlayerResponse', {
       configurable: true,
+      enumerable: true,
       get: () => initial,
       set: (v) => {
         initial = clean(v)
+        try {
+          Object.defineProperty(window, 'ytInitialPlayerResponse', {
+            value: initial,
+            writable: true,
+            enumerable: true,
+            configurable: true
+          })
+        } catch {
+          // left as the trap, which still answers with the cleaned value
+        }
       }
     })
   } catch {
@@ -449,22 +533,22 @@ export function pageMain(
     const ok = (type: unknown): boolean => allowed(String(type ?? ''), codec)
     const ms = window.MediaSource
     if (ms) {
-      ms.isTypeSupported = new Proxy(ms.isTypeSupported, {
-        apply: (target, self, args) => ok(args[0]) && Reflect.apply(target, self, args)
-      })
+      ms.isTypeSupported = kit.wrap(
+        ms.isTypeSupported,
+        (target, self, args) => ok(args[0]) && call(target, self, args)
+      )
     }
     const media = HTMLMediaElement.prototype
-    media.canPlayType = new Proxy(media.canPlayType, {
-      apply: (target, self, args) => (ok(args[0]) ? Reflect.apply(target, self, args) : '')
-    })
+    media.canPlayType = kit.wrap(media.canPlayType, (target, self, args) =>
+      ok(args[0]) ? call(target, self, args) : ''
+    )
     const caps = navigator.mediaCapabilities
     if (caps) {
-      caps.decodingInfo = new Proxy(caps.decodingInfo, {
-        apply: (target, self, args) =>
-          ok(args[0]?.video?.contentType)
-            ? Reflect.apply(target, self, args)
-            : Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
-      })
+      caps.decodingInfo = kit.wrap(caps.decodingInfo, (target, self, args) =>
+        ok((args[0] as MediaDecodingConfiguration | undefined)?.video?.contentType)
+          ? call(target, self, args)
+          : Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
+      )
     }
   }
 
@@ -512,10 +596,12 @@ export function pageMain(
     const id = player.getVideoData?.()?.video_id
     if (!id || id === appliedTo) return
     if (cfg.quality !== 'auto') {
-      const q = pick(player.getAvailableQualityLevels?.() ?? [], cfg.quality)
+      const q = range(player.getAvailableQualityLevels?.() ?? [], cfg.quality)
       if (!q) return // the levels are not known yet; the next media event tries again
-      player.setPlaybackQualityRange?.(q, q)
-      player.setPlaybackQuality?.(q)
+      // a range, not one level, so a slow network can step down (see qualityRange); the older single-level call
+      // only where there is no range call, as it pins the player to that level
+      if (player.setPlaybackQualityRange) player.setPlaybackQualityRange(q[0], q[1])
+      else player.setPlaybackQuality?.(q[1])
     }
     if (cfg.speed !== 1) player.setPlaybackRate?.(cfg.speed)
     appliedTo = id
@@ -574,10 +660,13 @@ export function pageMain(
   document.addEventListener('DOMContentLoaded', watchPopups)
 }
 
-/** The page script for one frame, with the pure helpers above embedded from their own source. */
+/**
+ * The page script for one frame, with the stealth kit and the pure helpers above embedded from their own source.
+ * Run with webFrame.executeJavaScript, so it leaves no <script> element and has no address of its own.
+ */
 export function youtubeScript(cfg: YouTubeConfig, channel: string): string {
-  const args = [pruneAds, pickQuality, codecAllowed].map(String).join(',\n')
-  return `(${String(pageMain)})(\n${args},\n${JSON.stringify(cfg)},\n${JSON.stringify(channel)}\n)`
+  const args = [pruneAds, qualityRange, codecAllowed].map(String).join(',\n')
+  return `(${String(pageMain)})(\n(${String(stealthKit)})(),\n${args},\n${JSON.stringify(cfg)},\n${JSON.stringify(channel)}\n)`
 }
 
 /** Hands a new config to the page script of a frame (run in the page's world, where it listens). */

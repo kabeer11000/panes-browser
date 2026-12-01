@@ -1,4 +1,5 @@
 import type { TabsState } from '@shared/types'
+import { torWait } from '@shared/newTabKind'
 import { useHostViews } from '@renderer/liveHost'
 import { watchLive } from '@renderer/liveWatch'
 import { useShareState } from './useShare'
@@ -19,8 +20,10 @@ export function StatusChips({
   /** The space on screen: someone in it showing a tab live gets a Watch chip here, away from the board too. */
   space?: { id: number; shared: boolean }
 }): React.JSX.Element | null {
-  const working = tor.state === 'downloading' || tor.state === 'starting'
-  const showTor = tor.tabs > 0 && tor.state !== 'ready'
+  // the same words as the board's Tor cards and the preview over a waiting Tor page (shared/newTabKind.ts)
+  const wait = torWait(tor)
+  const working = !!wait && !wait.failed
+  const showTor = tor.tabs > 0 && !!wait
   const live = useHostViews()
   const share = useShareState(space?.id ?? -1, !!space?.shared)
   const showing = share?.people.filter((p) => p.live && p.rtc) ?? []
@@ -78,13 +81,7 @@ export function StatusChips({
       {showTor && (
         <div className={'status-chip tor' + (working ? '' : ' down')} role="status">
           <span className={'status-dot' + (working ? ' busy' : '')} />
-          <span>
-            {working
-              ? `Connecting to Tor${tor.progress > 0 ? ` ${Math.round(tor.progress)}%` : ''}`
-              : tor.state === 'error'
-                ? 'Tor disconnected'
-                : 'Tor is off'}
-          </span>
+          <span>{wait?.text}</span>
           {!working && (
             <button type="button" onClick={() => window.api.torReconnect()}>
               Reconnect

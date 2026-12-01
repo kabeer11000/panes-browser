@@ -13,6 +13,7 @@ import {
   memoryNeedMb,
   memoryRoomy,
   pickUnloads,
+  siteListed,
   type MemoryPolicy,
   type RestFacts,
   type TabFacts
@@ -32,6 +33,7 @@ import {
   historyOf
 } from './tabs/common'
 import { TabsCanvas } from './tabs/canvas'
+import { kindSites } from './privateSessions'
 
 export class TabManager extends TabsCanvas {
   // ---- memory saver ----
@@ -48,9 +50,13 @@ export class TabManager extends TabsCanvas {
     }
   }
 
+  /**
+   * What the memory saver goes by, for the tabs that hold a page. An unloaded tab has nothing to unload, rest or trim
+   * (every pick wants a loaded tab), so with thousands of tabs only the few loaded ones are looked at.
+   */
   protected memoryFacts(): TabFacts[] {
     const facts: TabFacts[] = []
-    const visible = this.onScreenIds()
+    const visible = new Set(this.onScreenIds())
     // each tab's share of its process's memory (tabs of one site share one), for the heaviest-first picks
     const kbOf = new Map<number, number>()
     for (const m of app.getAppMetrics())
@@ -65,6 +71,7 @@ export class TabManager extends TabsCanvas {
       sharing.set(pid, (sharing.get(pid) ?? 0) + 1)
     }
     for (const [id, t] of this.tabs) {
+      if (t.unloaded) continue
       const wc = liveContents(t)
       const pid = pidOf.get(id)
       const kb = pid === undefined ? undefined : kbOf.get(pid)
@@ -80,17 +87,20 @@ export class TabManager extends TabsCanvas {
       facts.push({
         id,
         loaded: isWeb && !t.unloaded && !t.awaiting,
-        visible: visible.includes(id),
+        visible: visible.has(id),
         busy:
-          !!wc &&
-          !t.unloaded &&
-          (this.sounding(t, wc) ||
-            wc.isLoading() ||
-            wc.isDevToolsOpened() ||
-            this.pipId === id ||
-            this.fullscreenId === id ||
-            this.liveShared.has(id) || // shown live to a shared space: unloaded or frozen, everyone's picture stops
-            inCall(t.capture)), // in a call (even one only listened to): unloading or freezing it would hang up
+          // "keep this site loaded" from a private or Tor tab's site panel holds for its kind's tabs only
+          (t.private &&
+            siteListed(host, kindSites.of(t.tor ? 'tor' : 'private').neverUnloadSites)) ||
+          (!!wc &&
+            !t.unloaded &&
+            (this.sounding(t, wc) ||
+              wc.isLoading() ||
+              wc.isDevToolsOpened() ||
+              this.pipId === id ||
+              this.fullscreenId === id ||
+              this.liveShared.has(id) || // shown live to a shared space: unloaded or frozen, everyone's picture stops
+              inCall(t.capture))), // in a call (even one only listened to): unloading or freezing it would hang up
         host,
         inActiveSpace: t.spaceId === this.activeSpaceId,
         lastShownAt: t.lastShownAt,
@@ -127,18 +137,30 @@ export class TabManager extends TabsCanvas {
     const roomy = !force && memoryRoomy(freeMb, totalMb)
     const ids = pickUnloads(facts, this.memoryPolicy(), Date.now(), force, needMb, roomy)
     for (const id of ids) this.unload(id)
-    // saved pages of tabs that are gone go too (none before the tabs are restored: they would all look gone)
-    if (this.tabs.size > 0) {
-      const keep = new Set<string>()
-      for (const t of this.tabs.values()) {
-        const url = t.pending?.url || liveContents(t)?.getURL()
-        if (url) keep.add(url)
-      }
-      this.saved.prune(keep)
-    }
     if (ids.length > 0) this.refresh()
-    if (!force) this.rest(facts.filter((f) => !ids.includes(f.id)))
+    // The rest waits for turns of its own, so no one turn holds up input and drawing for all of it: the saved pages
+    // go through every tab, resting asks each loaded page for its frames. Resting looks at the tabs afresh: one shown
+    // or started playing in between must not be frozen (the ones just unloaded are not loaded any more).
+    setImmediate(() => {
+      if (this.win.isDestroyed()) return
+      this.pruneSaved()
+      if (force) return
+      setImmediate(() => {
+        if (!this.win.isDestroyed()) this.rest(this.memoryFacts())
+      })
+    })
     return ids.length
+  }
+
+  /** Saved pages of tabs that are gone go (none before the tabs are restored: they would all look gone). */
+  private pruneSaved(): void {
+    if (this.tabs.size === 0) return
+    const keep = new Set<string>()
+    for (const t of this.tabs.values()) {
+      const url = t.pending?.url || liveContents(t)?.getURL()
+      if (url) keep.add(url)
+    }
+    this.saved.prune(keep)
   }
 
   /**
@@ -375,6 +397,9 @@ export class TabManager extends TabsCanvas {
     this.applyVisibility()
     this.persistSession()
     this.pushSoon()
+    // the page in front changed kind (a private tab came up, the preview moved to a Tor page): the window's colours
+    // follow now, not a batch later, so the theme never shows the kind that was there before
+    if (this.boardKind() !== this.shownKind) this.flushState()
   }
 
   /**
@@ -420,7 +445,9 @@ export class TabManager extends TabsCanvas {
   }
 
   protected send(channel: string, ...args: unknown[]): void {
-    this.flushState() // what is sent may name a tab the window must already know
+    // What is sent may name a tab the window must already know. A picture only needs its tab to have gone out once:
+    // flushing for each one pushed the whole state for every picture taken.
+    if (channel !== 'tabs:thumb' || !this.patcher.knows(args[0] as number)) this.flushState()
     if (!this.win.isDestroyed()) this.win.webContents.send(channel, ...args)
   }
 }

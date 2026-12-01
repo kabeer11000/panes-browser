@@ -12,7 +12,9 @@ import { NO_CAPTURE, NO_HOLD } from '@shared/capture'
 import { FRESH_MEMO } from '@shared/attention'
 import { isOffscreen, OffscreenPage } from '../offscreenPage'
 import { applyIdentity } from '../identity'
-import { wantsChromeIdentity } from '@shared/identity'
+import { torIdentity, wantsChromeIdentity, type FixedIdentity } from '@shared/identity'
+import { kindOf } from '@shared/tabkind'
+import type { PrivateKind } from '@shared/privacy'
 import { pickPreloads } from '@shared/memory'
 import { PRELOAD_LOAD_MAX_MS } from '@shared/preloadQueue'
 import { join } from 'path'
@@ -20,6 +22,8 @@ import { leaves, removeTab, remapLayout } from '@shared/layout'
 import { landAfterClose } from '@shared/closeNext'
 import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
+import { KeptByInputs } from '@shared/sessionText'
+import { type SessionRow } from '@shared/sessionRows'
 import { homedir } from 'os'
 import { resolveInput } from '@shared/url'
 import {
@@ -46,6 +50,30 @@ import {
   historyOf
 } from './common'
 import { TabsBase } from './base'
+
+/** What every Tor tab says it is (the same as its session's, main/index.ts). */
+const TOR_ID = torIdentity(process.versions.chrome)
+
+/**
+ * One tab in the saved session (main/sessionDb.ts), keys in the order they are written. Its back/forward list is saved
+ * beside it (SessionRow.history), read back only when the tab loads.
+ */
+interface SessionRecord {
+  url: string
+  spaceId: number
+  title: string
+  favicon: string | null
+  groupId: number | null
+  pinned: boolean
+  shown: number
+}
+
+/** A tab's saved texts (see TabsLifecycle.sessionTexts and SessionRow). */
+interface SessionTexts {
+  text: string
+  groupId: number | null
+  history: string | null | undefined
+}
 
 /** Part of TabManager (src/main/tabs.ts): Tab lifecycle: creating, loading, closing. */
 export abstract class TabsLifecycle extends TabsBase {
@@ -480,7 +508,13 @@ export abstract class TabsLifecycle extends TabsBase {
     }
   }
 
-  protected identities(tab: { private: boolean; tor: boolean }): { plain: string; chrome: string } {
+  protected identities(tab: { private: boolean; tor: boolean }): {
+    plain: string
+    chrome: string
+    fixed?: FixedIdentity
+  } {
+    // a Tor tab says one identity whatever the site, never Chrome's or the real platform (shared/identity.ts)
+    if (tab.tor) return { plain: TOR_ID.userAgent, chrome: TOR_ID.userAgent, fixed: TOR_ID }
     return { plain: this.sessionFor(tab).getUserAgent(), chrome: this.deps.chromeUa }
   }
 
@@ -666,10 +700,10 @@ export abstract class TabsLifecycle extends TabsBase {
         this.thumbVer.delete(id)
       }, 30_000).unref()
     this.tabs.delete(id)
+    if (tab.groupId !== null) this.groupsDirty = true
     this.dropCopy(tab)
     this.destroyView(tab)
-    if (tab.tor) this.torTabsChanged()
-    if (tab.private) this.forgetPrivateIfDone()
+    this.tabGone(tab)
 
     if (this.activeId !== id) return this.refresh()
     this.activeId = null
@@ -762,16 +796,36 @@ export abstract class TabsLifecycle extends TabsBase {
     return n
   }
 
-  protected forgetPrivateIfDone(): void {
-    if ([...this.tabs.values()].some((t) => t.private)) return
-    void this.deps.torSession
+  /**
+   * A tab is gone (closed, or its space deleted): Tor's idle timer, and the kind's traces once its last tab is gone.
+   * Every way a tab leaves goes through here, so a private or Tor session never outlives its tabs.
+   */
+  protected tabGone(tab: Tab): void {
+    if (tab.tor) this.torTabsChanged()
+    const kind = kindOf(tab)
+    if (kind !== 'normal' && ![...this.tabs.values()].some((t) => kindOf(t) === kind))
+      this.kindDone(kind)
+  }
+
+  /** The kind's other traces, kept in main (main/index.ts: its permission answers, certificate exceptions...). */
+  onKindDone: ((kind: PrivateKind) => void) | null = null
+
+  /**
+   * The last private (or the last Tor) tab closed: everything its session kept goes, each kind on its own, so a Tor
+   * tab closing does not wipe the private tabs still open, nor the other way round. Its cookies and storage, its
+   * cache, the HTTP sign-ins it was given, its open connections (a reused one would link the next tab to this one),
+   * and what main keeps for it (onKindDone). For Tor, main also asks for a new identity: fresh circuits.
+   */
+  protected kindDone(kind: PrivateKind): void {
+    const s = kind === 'tor' ? this.deps.torSession : this.privateSession
+    void s
       .clearStorageData()
-      .then(() => this.deps.torSession.clearCache())
+      .then(() => s.clearCache())
+      .then(() => s.clearAuthCache())
+      .then(() => s.clearHostResolverCache())
+      .then(() => s.closeAllConnections())
       .catch(() => undefined)
-    void this.privateSession
-      .clearStorageData()
-      .then(() => this.privateSession.clearCache())
-      .catch(() => undefined)
+    this.onKindDone?.(kind)
   }
 
   /** A tab's title as it shows (its page's, or the one it was saved with while unloaded); '' when unknown. */
@@ -806,7 +860,7 @@ export abstract class TabsLifecycle extends TabsBase {
       url,
       title: tab.pending?.title || wc?.getTitle() || '',
       favicon: tab.favicon,
-      history: (wc && historyOf(wc)) || tab.pending?.history || null,
+      history: (wc && historyOf(wc)) || this.historyFor(id, tab),
       spaceId: tab.spaceId,
       media: null,
       scroll: 0,
@@ -872,7 +926,9 @@ export abstract class TabsLifecycle extends TabsBase {
   /** Start loading a restored tab. Called whenever a tab is about to be shown. */
   protected ensureLoaded(id: number, tab: Tab): void {
     if (!tab.pending) return
-    const { url, history } = tab.pending
+    const { url } = tab.pending
+    const history = this.historyFor(id, tab)
+    this.unreadHistory.delete(id) // from now on read from the page
     tab.pending = null
     if (tab.unloaded) {
       tab.view = this.makeView(tab.private, tab.tor)
@@ -982,31 +1038,45 @@ export abstract class TabsLifecycle extends TabsBase {
    */
   restoreOrNew(always = false): void {
     const saved = this.sessionStore.value
+    const keys = this.sessionStore.keys
     const known = new Set(this.deps.spaces.list().map((sp) => sp.id))
     if ((always || this.deps.settings.get().startup === 'restore') && saved.tabs.length > 0) {
       for (const g of TAB_GROUPS ? (saved.groups ?? []) : []) {
         if (!known.has(g.spaceId)) continue
         this.groups.set(g.id, { ...g })
+        this.groupsDirty = true // a saved group whose tabs did not come back goes
         this.nextGroupId = Math.max(this.nextGroupId, g.id + 1)
       }
-      const ids = saved.tabs.map((t) => {
-        const id = this.create(
-          t.url,
-          false,
-          known.has(t.spaceId) ? t.spaceId : this.activeSpaceId,
-          {
-            title: t.title ?? '',
-            favicon: t.favicon ?? null,
-            history: t.history ? keepHistory(t.history.entries, t.history.index) : null
-          }
-        )
-        const tab = this.tabs.get(id)
-        const g = t.groupId == null ? undefined : this.groups.get(t.groupId)
-        if (tab && g && g.spaceId === tab.spaceId) tab.groupId = g.id
-        if (tab && t.pinned === true) tab.pinned = true
-        if (tab && typeof t.shown === 'number' && Number.isFinite(t.shown)) tab.usedAt = t.shown
-        return id
-      })
+      // The window is told once, after the last tab, not once per tab: each create pushed the state of every tab made
+      // so far, which made bringing back thousands of tabs take time in the square of their number.
+      this.holdRefresh++
+      let ids: number[]
+      try {
+        ids = saved.tabs.map((t, i) => {
+          const history = t.history ? keepHistory(t.history.entries, t.history.index) : null
+          const id = this.create(
+            t.url,
+            false,
+            known.has(t.spaceId) ? t.spaceId : this.activeSpaceId,
+            { title: t.title ?? '', favicon: t.favicon ?? null, history }
+          )
+          this.sessionKeys.set(id, keys[i])
+          // its back/forward list stays in the store until the tab loads (see historyFor)
+          if (this.sessionStore.lazyHistory) this.unreadHistory.set(id, keys[i])
+          const tab = this.tabs.get(id)
+          const g = t.groupId == null ? undefined : this.groups.get(t.groupId)
+          if (tab && g && g.spaceId === tab.spaceId) tab.groupId = g.id
+          if (tab && t.pinned === true) tab.pinned = true
+          if (tab && typeof t.shown === 'number' && Number.isFinite(t.shown)) tab.usedAt = t.shown
+          return id
+        })
+      } finally {
+        this.holdRefresh--
+      }
+      if (this.holdRefresh === 0 && this.refreshHeld) {
+        this.refreshHeld = false
+        this.refresh()
+      }
       // each space comes back on the tab it was on, with its split view (tabs of another space are not taken in)
       const inSpace = (i: number | null, spaceId: number): number | null => {
         const id = i === null ? undefined : ids[i]
@@ -1092,38 +1162,112 @@ export abstract class TabsLifecycle extends TabsBase {
     }, 1500)
   }
 
+  /**
+   * Each tab's record as last written, as JSON (shared/sessionText.ts), and its back/forward list's. An unloaded tab's
+   * record changes only when it is moved, grouped, pinned or used, so its text is kept, and the store, seeing the same
+   * text, writes nothing for it; a loaded tab's back/forward list and page state are read from the page each time (they
+   * change without telling, a scroll), but only the loaded few are.
+   */
+  private sessionTexts = new KeptByInputs<number, SessionTexts>()
+  /** Each tab's rows in the saved session (SessionRow.key): kept across restarts, so a save rewrites only its own. */
+  private sessionKeys = new Map<number, number>()
+  private nextSessionKey = this.sessionStore.keys.reduce((m, k) => Math.max(m, k), 0) + 1
+  /**
+   * Restored tabs whose back/forward list (with its page state, most of the session's size) is still only in the store
+   * (see SessionStore.lazyHistory), by their row key: read once the tab loads or closes (historyFor), so startup
+   * parses none of them.
+   */
+  private unreadHistory = new Map<number, number>()
+
+  /** A tab's back/forward list: its own, else the one saved for it when it was left in the store. */
+  protected historyFor(id: number, tab: Tab): NavHistory | null {
+    const own = tab.pending?.history ?? null
+    const key = this.unreadHistory.get(id)
+    if (own || key === undefined) return own
+    const text = this.sessionStore.history(key)
+    if (!text) return null
+    try {
+      const saved = JSON.parse(text) as { entries?: unknown; index?: unknown } | null
+      return keepHistory(saved?.entries, saved?.index)
+    } catch {
+      return null
+    }
+  }
+
+  private sessionKey(id: number): number {
+    let key = this.sessionKeys.get(id)
+    if (key === undefined) this.sessionKeys.set(id, (key = this.nextSessionKey++))
+    return key
+  }
+
   protected writeSession(): void {
-    const tabs: Array<{
-      url: string
-      spaceId: number
-      title: string
-      favicon: string | null
-      groupId: number | null
-      pinned: boolean
-      history: NavHistory | null
-      shown: number
-    }> = []
+    const rows: SessionRow[] = []
+    const used = new Set<number | null>() // groups with a saved tab in them
     let active = 0
-    const at = new Map<number, number>() // tab id -> its place in `tabs`
+    const at = new Map<number, number>() // tab id -> its place in `rows`
     for (const [id, t] of this.tabs) {
       if (t.private) continue // private tabs are never written down
-      const wc = liveContents(t)
-      const url = t.pending?.url ?? wc?.getURL() ?? ''
+      const pending = t.pending
+      const wc = pending ? null : liveContents(t)
+      const url = pending ? pending.url : (wc?.getURL() ?? '')
       if (!/^(https?|file):/i.test(url)) continue
-      if (id === this.activeId) active = tabs.length
-      at.set(id, tabs.length)
-      tabs.push({
-        url,
-        spaceId: t.spaceId,
-        title: t.pending?.title ?? wc?.getTitle() ?? '',
-        favicon: t.favicon,
-        groupId: t.groupId,
-        pinned: t.pinned,
-        history: t.pending ? (t.pending.history ?? null) : wc ? historyOf(wc) : null,
-        shown: t.usedAt
+      if (id === this.activeId) active = rows.length
+      at.set(id, rows.length)
+      const make = (title: string, history: NavHistory | null, unread: boolean): SessionTexts => {
+        const record: SessionRecord = {
+          url,
+          spaceId: t.spaceId,
+          title,
+          favicon: t.favicon,
+          groupId: t.groupId,
+          pinned: t.pinned,
+          shown: t.usedAt
+        }
+        return {
+          text: JSON.stringify(record),
+          groupId: t.groupId,
+          // never read back since the restart: the saved one stays as it is
+          history: unread ? undefined : history === null ? null : JSON.stringify(history)
+        }
+      }
+      let kept: SessionTexts
+      if (pending) {
+        const history = pending.history ?? null
+        const unread = this.unreadHistory.has(id)
+        kept = this.sessionTexts.get(
+          id,
+          [
+            url,
+            t.spaceId,
+            pending.title,
+            t.favicon,
+            t.groupId,
+            t.pinned,
+            history,
+            t.usedAt,
+            unread
+          ],
+          () => make(pending.title, history, unread)
+        )
+      } else {
+        kept = make(wc?.getTitle() ?? '', wc ? historyOf(wc) : null, false)
+        this.sessionTexts.forget(id)
+      }
+      used.add(kept.groupId)
+      rows.push({
+        key: this.sessionKey(id),
+        space: t.spaceId,
+        text: kept.text,
+        history: kept.history
       })
     }
-    const used = new Set(tabs.map((t) => t.groupId))
+    this.sessionTexts.sweep()
+    if (this.sessionKeys.size > this.tabs.size)
+      for (const id of this.sessionKeys.keys()) {
+        if (this.tabs.has(id)) continue
+        this.sessionKeys.delete(id) // closed
+        this.unreadHistory.delete(id)
+      }
     const groups = [...this.groups.values()].filter((g) => used.has(g.id))
     const spaces = this.deps.spaces.list().map((sp) => {
       const here = sp.id === this.activeSpaceId
@@ -1135,8 +1279,8 @@ export abstract class TabsLifecycle extends TabsBase {
         layout: layout ? remapLayout(layout, (id) => at.get(id) ?? null) : null
       }
     })
-    this.sessionStore.value = { tabs, active, groups, spaces, canvas: this.canvasMode }
-    this.sessionStore.save()
+    // only the rows that changed are written (see shared/sessionRows.ts)
+    this.sessionStore.save(rows, { active, groups, spaces, canvas: this.canvasMode })
   }
 
   /** The window is closing: bring a floating video back (so its window does not keep the app alive) and save the session now. */

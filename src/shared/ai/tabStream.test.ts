@@ -3,10 +3,15 @@ import {
   captureWidth,
   fitRegion,
   pickStreams,
+  sameStreamRate,
   streamCap,
+  streamFps,
+  STREAM_FPS,
+  STREAM_FPS_MAX,
   keepCapture,
   liveTier,
   tierScale,
+  VIDEO_RECT_SCRIPT,
   videoRegion
 } from './tabStream'
 
@@ -197,5 +202,116 @@ describe('keepCapture', () => {
   })
   test('nothing asked: nothing', () => {
     expect(keepCapture(800, 0)).toBe(0)
+  })
+})
+
+describe('streamFps', () => {
+  test('a fast video on a large card is captured at its own rate', () => {
+    expect(streamFps(2, 60)).toBe(STREAM_FPS_MAX)
+    expect(streamFps(2, 50)).toBe(STREAM_FPS_MAX)
+  })
+  test('smaller cards, film rates and unmeasured videos stay at the base rate', () => {
+    expect(streamFps(1, 60)).toBe(STREAM_FPS)
+    expect(streamFps(0, 60)).toBe(STREAM_FPS)
+    expect(streamFps(2, 24)).toBe(STREAM_FPS)
+    expect(streamFps(2, 30)).toBe(STREAM_FPS)
+    expect(streamFps(2)).toBe(STREAM_FPS)
+  })
+  test('a rate counts as changed only when it changes what is asked', () => {
+    expect(sameStreamRate(29.97, 30)).toBe(true)
+    expect(sameStreamRate(undefined, 24)).toBe(true)
+    expect(sameStreamRate(30, 60)).toBe(false)
+    expect(sameStreamRate(undefined, 59.94)).toBe(false)
+  })
+})
+
+describe('videoRegion frame rate', () => {
+  test('a ninth number is the frame rate; 0 is not measured', () => {
+    expect(videoRegion([0, 0, 800, 450, 1000, 1000, 16, 9, 59.94])?.fps).toBeCloseTo(59.94)
+    expect(videoRegion([0, 0, 800, 450, 1000, 1000, 16, 9, 0])?.fps).toBeUndefined()
+    expect(videoRegion([0, 0, 800, 450, 1000, 1000, 16, 9])?.fps).toBeUndefined()
+    expect(videoRegion([0, 0, 800, 450, 1000, 1000, 16, 9, 1, 2])).toBeNull()
+  })
+})
+
+describe('VIDEO_RECT_SCRIPT', () => {
+  const rect = (left: number, top: number, width: number, height: number): DOMRect =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect
+  const page = (
+    fps: number
+  ): {
+    ask: () => unknown
+    video: { box: DOMRect; videoWidth: number }
+    styles: { calls: number }
+  } => {
+    const body = {}
+    const player = { parentElement: body, getBoundingClientRect: () => rect(0, 0, 800, 450) }
+    let mediaTime = 0
+    const video = {
+      paused: false,
+      readyState: 4,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      currentSrc: 'blob:a',
+      playbackRate: 1,
+      parentElement: player,
+      box: rect(0, 0, 800, 450),
+      getBoundingClientRect: () => video.box,
+      requestVideoFrameCallback: (cb: (now: number, m: { mediaTime: number }) => void) => {
+        mediaTime += 1 / fps
+        const at = mediaTime
+        queueMicrotask(() => cb(0, { mediaTime: at }))
+      }
+    }
+    const styles = { calls: 0 }
+    const globals = {
+      window: {},
+      document: { body, documentElement: {}, querySelectorAll: () => [video] },
+      getComputedStyle: (el: unknown) => {
+        styles.calls++
+        return el === player
+          ? { overflowX: 'hidden', overflowY: 'hidden', objectFit: '' }
+          : { overflowX: 'visible', overflowY: 'visible', objectFit: 'contain' }
+      },
+      innerWidth: 1000,
+      innerHeight: 1000,
+      setTimeout,
+      clearTimeout
+    }
+    const ask = (): unknown =>
+      new Function(...Object.keys(globals), `return ${VIDEO_RECT_SCRIPT}`)(
+        ...Object.values(globals)
+      )
+    return { ask, video, styles }
+  }
+
+  test('measures the frame rate once, then answers at once from what it kept', async () => {
+    const p = page(60)
+    const first = await p.ask()
+    expect(videoRegion(first)?.fps).toBeCloseTo(60)
+    const callsAfterFirst = p.styles.calls
+    const second = p.ask()
+    expect(Array.isArray(second)).toBe(true) // no waiting: the rate is known
+    expect(videoRegion(second)?.fps).toBeCloseTo(60)
+    expect(p.styles.calls).toBe(callsAfterFirst) // the clipping ancestors were not looked up again
+  })
+
+  test('clips to the overflow-hidden player, as before', async () => {
+    const r = videoRegion(await page(30).ask())!
+    expect(r.w).toBeCloseTo(0.8)
+    expect(r.h).toBeCloseTo(0.45)
+    expect(r.fps).toBeCloseTo(30)
+  })
+
+  test('a video that changed size, or a new quality, is looked at again', async () => {
+    const p = page(30)
+    await p.ask()
+    const calls = p.styles.calls
+    p.video.box = rect(0, 0, 640, 360)
+    p.video.videoWidth = 1280
+    const again = p.ask()
+    expect(again).toBeInstanceOf(Promise) // the rate is measured again for the new size
+    await again
+    expect(p.styles.calls).toBeGreaterThan(calls)
   })
 })

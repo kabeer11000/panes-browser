@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { SmartNewTab } from '@shared/newtab'
+import type { TabKind } from '@shared/tabkind'
 import type { LocalSuggestion } from '@shared/search'
 import { dailyPhotoId, nextPhotoId, photoUrl } from '@shared/photos'
 import { displayHost } from '@shared/url'
@@ -103,10 +104,13 @@ export function NewTab({
   photo,
   photoId,
   dither,
-  smart
+  smart,
+  kind
 }: {
   /** Boards, articles and a usual site (AI on, not a private or Tor tab). */
   smart: boolean
+  /** The tab's kind: a private or Tor tab shows nothing of the normal profile's browsing (its most visited sites). */
+  kind: TabKind
   photo: boolean
   /** The photo kept in the settings, or null for the daily one. */
   photoId: number | null
@@ -128,13 +132,15 @@ export function NewTab({
   const picUp = asDither ? dithered.ready : loaded
   useParallax(rootRef, asDither ? canvasRef : photoRef, photo, asDither ? 1 : 1.1)
 
+  const normal = kind === 'normal'
   useEffect(() => {
+    if (!normal) return
     let alive = true
     void window.api.suggestLocal('').then((r) => alive && setSites(pickSites(r)))
     return () => {
       alive = false
     }
-  }, [])
+  }, [normal])
   useEffect(() => {
     if (!smart) return
     let alive = true
@@ -195,7 +201,7 @@ export function NewTab({
           </p>
         </header>
 
-        {sites.length > 0 && (
+        {normal && sites.length > 0 && (
           <div className="newtab-sites">
             {sites.map((s, i) => {
               const host = displayHost(s.url)

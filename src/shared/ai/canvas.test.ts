@@ -398,6 +398,19 @@ describe('saving', () => {
     expect(d.frames.some((f) => f.kind === 'private')).toBe(false)
     expect(JSON.stringify(d)).not.toContain('p.com')
   })
+  test("forDisk never writes an open private tab's address as a preview or view preference", () => {
+    const s = tidy(emptyState('b'), [tab(1), tab(3, 'p.com', true)], [{ name: 'T', ids: [1] }])
+    const secret = s.cards.find((c) => c.private)!.url
+    const open = s.cards.find((c) => !c.private)!.url
+    const d = forDisk({
+      ...s,
+      previews: { [secret]: 'live', [open]: 'live' },
+      views: { [secret]: 'reader' }
+    })
+    expect(d.previews).toEqual({ [open]: 'live' })
+    expect(d.views).toEqual({})
+    expect(JSON.stringify(d)).not.toContain('p.com')
+  })
   test('same run matches by id, a later run by address', () => {
     const s = tidy(emptyState('b1'), tabs(4), [{ name: 'T', ids: [1, 2, 3, 4] }])
     const same = reconcileSaved(s, tabs(4), 'b1')

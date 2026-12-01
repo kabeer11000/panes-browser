@@ -29,6 +29,7 @@ import type { CardModel } from './model'
 import { isMirror, samePage } from '@shared/share/doc'
 import { watchLive } from '@renderer/liveWatch'
 import { READER } from './model'
+import { previewStartsLive } from '@shared/privacy'
 import { type ExpandSource } from './Expanded'
 import { SHOW_CARD_WAIT, type NewAt, type Phase, type Pos } from './boardShared'
 
@@ -156,6 +157,11 @@ export function useBoardOpen({
     }
     showTab.current = null
     if (expandedNow.current === card.id) return // already open in the preview
+    // a new private or Tor tab with nothing in it yet: asked what to open, where its card is, as a blank card is when
+    // clicked; a blank page in the preview showed nothing at all
+    const shown = modelForRef.current({ id: card.id })
+    if (shown?.kind === 'private' && shown.blank && !shown.loading)
+      return expandRef.current(card.id)
     // the card's place once the board has glided to it; a tab opened from another brings that tab's card into view with
     // it, so the board behind the preview (and after it closes) shows where it went and where it came from
     const opener = tabsRef.current.find((t) => t.id === card.id)?.opener
@@ -208,12 +214,15 @@ export function useBoardOpen({
     const unreadable = tabCard && ((!!url && !/^https?:/i.test(url)) || !!contents[id]?.app)
     setExpanded({
       id,
-      live:
-        forceLive ??
-        ((!READER && m.kind === 'page') ||
-          calls.has(id) ||
-          unreadable ||
-          (!!url && s.previews?.[url] === 'live')),
+      // a private or Tor card always live: the reader has nothing of it, so it opened as an empty card
+      live: previewStartsLive({
+        kind: m.kind,
+        reader: READER,
+        call: calls.has(id),
+        unreadable,
+        savedLive: !!url && s.previews?.[url] === 'live',
+        forceLive
+      }),
       from: {
         x: card.x * v.k + v.x,
         y: card.y * v.k + v.y,
@@ -258,8 +267,12 @@ export function useBoardOpen({
     if (stRef.current?.cards.some((c) => c.id === id)) expandRef.current(id)
   }, [phase, expandRef, reopen, stRef])
   const onExpand = useCallback((id: number): void => expandRef.current(id), [expandRef])
+  // never for a private or Tor card's address: the board's file would keep it (persist.ts forDisk drops it too)
   const onPreviewLive = useCallback(
-    (url: string, live: boolean): void => void edit((s0) => setPreview(s0, url, live)),
+    (url: string, live: boolean): void =>
+      void edit((s0) =>
+        s0.cards.some((c) => c.private && c.url === url) ? s0 : setPreview(s0, url, live)
+      ),
     [edit]
   )
 

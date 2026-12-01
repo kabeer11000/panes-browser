@@ -149,9 +149,12 @@
   inherits: true;
   initial-value: #808080;
 }
+/* The glow eases to the colour of the card in front. It was eased on .stack itself as an inherited property, which
+   restyled every card and every name on the rail on every frame of the 0.7 s: now only the three things that show
+   it ease it, each on its own from --glow-to (set on .stack), and nothing below them inherits it. */
 @property --glow {
   syntax: '<color>';
-  inherits: true;
+  inherits: false;
   initial-value: #8b8bff;
 }
 .stack {
@@ -163,12 +166,13 @@
   border-radius: var(--radius-m);
   box-shadow: 0 0 0 1px var(--border);
   background: var(--overlay-solid);
-  transition: --glow 0.7s var(--ease);
 }
 .stack-ambient {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  --glow: var(--glow-to);
+  transition: --glow 0.7s var(--ease);
   /* the colour of the page in front, pooled behind the deck and again on the floor under it */
   background:
     radial-gradient(
@@ -206,8 +210,13 @@
     0 0 0 1px var(--border),
     0 12px 28px -14px rgb(0 0 0 / 0.5);
   transition: box-shadow var(--dur-slow) var(--ease);
+  --glow: var(--glow-to);
 }
+/* only the card in front shows the glow, so only it eases it (with its shadow) */
 .stack-card.front {
+  transition:
+    box-shadow var(--dur-slow) var(--ease),
+    --glow 0.7s var(--ease);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent),
     0 30px 70px -26px color-mix(in srgb, var(--glow) 55%, rgb(0 0 0 / 0.6));
@@ -401,6 +410,7 @@
   height: 8px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--fg) 24%, transparent);
+  --glow: var(--glow-to);
 }
 .rail-item.current .rail-dot {
   background: color-mix(in srgb, var(--fg) 55%, transparent);
@@ -408,6 +418,7 @@
 .rail-item.active .rail-dot {
   background: var(--glow);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--glow) 26%, transparent);
+  transition: --glow 0.7s var(--ease);
 }
 .rail-title {
   flex: 1;
@@ -421,8 +432,12 @@
   font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) {
-  .stack {
+  .stack-ambient,
+  .rail-item.active .rail-dot {
     transition: none;
+  }
+  .stack-card.front {
+    transition: box-shadow var(--dur-slow) var(--ease);
   }
 }
 

@@ -1,13 +1,15 @@
 import { webContents, type Session } from 'electron'
 import type { CaptureState } from '@shared/capture'
 import { isPermKind, originOf, PERM_KINDS, type PermDecision } from '@shared/permissions'
-import { normalizeSites, siteListed } from '@shared/memory'
+import { normalizeSites, siteListed, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN } from '@shared/memory'
 import { DEFAULT_THEME, sanitizeSiteTheme, siteKey } from '@shared/sitetheme'
 import type { TabKind } from '@shared/tabkind'
-import type { SiteCert, SiteInfo, SitePatch } from '@shared/types'
+import type { SiteCert, SiteInfo, SitePatch, SiteTheme } from '@shared/types'
 import type { PermissionManager } from './permissions'
 import type { SettingsStore } from './settings'
 import type { SpaceStore } from './spaces'
+import { boostKey } from '@shared/privacy'
+import { kindSites, siteListsFor, writeSiteLists } from './privateSessions'
 
 /** The page the site settings are about: the active tab. */
 export interface ActiveSite {
@@ -32,17 +34,33 @@ interface Deps {
   blocked: (contentsId: number) => number
   /** How large pages start out in a space (a zoom level). */
   defaultZoom: (spaceId: number) => number
-  /** Mute or unmute a whole site. */
-  muteSite: (key: string, muted: boolean) => void
+  /** Mute or unmute a whole site, for the tabs of one kind. */
+  muteSite: (key: string, muted: boolean, kind: TabKind) => void
   /** Reload the active tab. */
   reload: () => void
   /** Re-apply boosts and zoom after a change. */
   changed: () => void
 }
 
+const ZOOM_LIMITS = { min: ZOOM_LEVEL_MIN, max: ZOOM_LEVEL_MAX }
+
 const CERTS_KEPT = 400
-/** The certificate each host last presented this run, as Chromium judged it. */
-const certs = new Map<string, SiteCert>()
+/** The certificate each host last presented this run, as Chromium judged it: per session, so a host visited in a Tor
+ *  or private tab leaves nothing in the normal profile's site panel. */
+const certsBySession = new WeakMap<Session, Map<string, SiteCert>>()
+const certsOf = (s: Session): Map<string, SiteCert> => {
+  let m = certsBySession.get(s)
+  if (!m) {
+    m = new Map()
+    certsBySession.set(s, m)
+  }
+  return m
+}
+
+/** A private or Tor session's certificates seen are forgotten with its last tab. */
+export function forgetCertificates(session: Session): void {
+  certsBySession.delete(session)
+}
 
 /**
  * Note the certificates sites in `session` present, for the site settings to show. The verdict stays Chromium's
@@ -50,6 +68,7 @@ const certs = new Map<string, SiteCert>()
  */
 export function watchCertificates(session: Session): void {
   session.setCertificateVerifyProc((req, callback) => {
+    const certs = certsOf(session)
     const c = req.certificate
     certs.delete(req.hostname) // re-inserted last, so the oldest host is the one dropped
     certs.set(req.hostname, {
@@ -80,6 +99,8 @@ export class SiteSettings {
     // Everything else is read after this wait, so the state sent includes any change made during it.
     const cookies = await page.session.cookies.get({ url: origin }).catch(() => [])
     const settings = this.d.settings.get()
+    // a private or Tor tab reads and writes its kind's own lists (in memory), never the normal profile's
+    const lists = siteListsFor(page.kind, settings)
     const space = this.d.spaces.get(page.spaceId)
     const url = new URL(origin)
     const wc = webContents.fromId(page.contentsId) ?? null
@@ -93,23 +114,23 @@ export class SiteSettings {
       favicon: page.favicon,
       loading: page.loading,
       secure,
-      cert: secure ? (certs.get(url.hostname) ?? null) : null,
+      cert: secure ? (certsOf(page.session).get(url.hostname) ?? null) : null,
       tabKind: page.kind,
       cookies: cookies.length,
       spaceName: space?.name ?? '',
       adblock: {
         global: settings.adblock,
-        off: siteListed(key, settings.adblockOffSites),
-        cosmetic: !siteListed(key, settings.adblockCosmeticOffSites),
+        off: siteListed(key, lists.adblockOffSites),
+        cosmetic: !siteListed(key, lists.adblockCosmeticOffSites),
         blocked: this.d.blocked(page.contentsId),
         aggressiveGlobal: settings.adblockAggressive,
-        aggressive: settings.adblockAggressive || siteListed(key, settings.adblockAggressiveSites)
+        aggressive: settings.adblockAggressive || siteListed(key, lists.adblockAggressiveSites)
       },
-      boost: space?.sites[key] ?? null,
+      boost: this.boostOf(page, key),
       theme: { color: space?.color ?? '#6e7bff', tint: space?.tint ?? 0 },
-      keepLoaded: siteListed(key, settings.neverUnloadSites),
-      muted: siteListed(key, settings.mutedSites),
-      zoom: settings.siteZoom[key] ?? this.d.defaultZoom(page.spaceId),
+      keepLoaded: siteListed(key, lists.neverUnloadSites),
+      muted: siteListed(key, lists.mutedSites),
+      zoom: lists.siteZoom[key] ?? this.d.defaultZoom(page.spaceId),
       defaultZoom: this.d.defaultZoom(page.spaceId),
       perms,
       reload,
@@ -123,64 +144,63 @@ export class SiteSettings {
     const origin = page && originOf(page.url)
     if (!page || !key || !origin || !raw || typeof raw !== 'object') return this.info()
     const patch = raw as SitePatch
-    const settings = this.d.settings.get()
-    // A private or Tor tab's answers are its own session's: they never reach the normal profile's.
+    const kind = page.kind
+    // A private or Tor tab's answers are its own session's: they never reach the normal profile's. Its other choices
+    // (zoom, sound, ad blocking, boosts) stay with its kind, in memory (main/privateSessions.ts), never in settings.
     const perms = this.d.permissions.storeFor(page.session)
+    const lists = (): ReturnType<typeof siteListsFor> => siteListsFor(kind, this.d.settings.get())
+    const write = (p: Parameters<typeof writeSiteLists>[2]): void =>
+      writeSiteLists(kind, this.d.settings, p)
 
     if (patch.reset === true) {
-      const zoom = { ...settings.siteZoom }
+      const l = lists()
+      const zoom = { ...l.siteZoom }
       delete zoom[key]
-      this.d.settings.update({
-        adblockOffSites: settings.adblockOffSites.filter((s) => s !== key),
-        adblockCosmeticOffSites: settings.adblockCosmeticOffSites.filter((s) => s !== key),
-        adblockAggressiveSites: settings.adblockAggressiveSites.filter((s) => s !== key),
-        neverUnloadSites: settings.neverUnloadSites.filter((s) => s !== key),
+      write({
+        adblockOffSites: l.adblockOffSites.filter((s) => s !== key),
+        adblockCosmeticOffSites: l.adblockCosmeticOffSites.filter((s) => s !== key),
+        adblockAggressiveSites: l.adblockAggressiveSites.filter((s) => s !== key),
+        neverUnloadSites: l.neverUnloadSites.filter((s) => s !== key),
         siteZoom: zoom
       })
-      if (siteListed(key, settings.mutedSites)) this.d.muteSite(key, false)
-      this.d.spaces.setSite(page.spaceId, key, null)
+      if (siteListed(key, l.mutedSites)) this.d.muteSite(key, false, kind)
+      this.setBoost(page, key, null)
       perms?.set(origin, PERM_KINDS, null)
     }
     if (typeof patch.adblockOff === 'boolean') {
-      const rest = settings.adblockOffSites.filter((s) => s !== key)
-      this.d.settings.update({ adblockOffSites: patch.adblockOff ? [...rest, key] : rest })
+      const rest = lists().adblockOffSites.filter((s) => s !== key)
+      write({ adblockOffSites: patch.adblockOff ? [...rest, key] : rest })
     }
     if (typeof patch.adblockCosmetic === 'boolean') {
-      const rest = settings.adblockCosmeticOffSites.filter((s) => s !== key)
-      this.d.settings.update({
-        adblockCosmeticOffSites: patch.adblockCosmetic ? rest : [...rest, key]
-      })
+      const rest = lists().adblockCosmeticOffSites.filter((s) => s !== key)
+      write({ adblockCosmeticOffSites: patch.adblockCosmetic ? rest : [...rest, key] })
     }
     if (typeof patch.adblockAggressive === 'boolean') {
-      const rest = settings.adblockAggressiveSites.filter((s) => s !== key)
-      this.d.settings.update({
-        adblockAggressiveSites: patch.adblockAggressive ? [...rest, key] : rest
-      })
+      const rest = lists().adblockAggressiveSites.filter((s) => s !== key)
+      write({ adblockAggressiveSites: patch.adblockAggressive ? [...rest, key] : rest })
     }
     if (typeof patch.zoom === 'number' && Number.isFinite(patch.zoom)) {
-      const rest = { ...settings.siteZoom }
+      const rest = { ...lists().siteZoom }
       delete rest[key]
-      if (patch.zoom !== this.d.defaultZoom(page.spaceId)) rest[key] = patch.zoom
-      this.d.settings.update({ siteZoom: rest }) // the settings store keeps it within range
+      // the settings store keeps a normal tab's within range; a private kind's is kept in range here
+      const level = Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, patch.zoom))
+      if (level !== this.d.defaultZoom(page.spaceId)) rest[key] = level
+      write({ siteZoom: rest })
     }
-    if (typeof patch.muted === 'boolean') this.d.muteSite(key, patch.muted)
+    if (typeof patch.muted === 'boolean') this.d.muteSite(key, patch.muted, kind)
     if (typeof patch.keepLoaded === 'boolean') {
-      const rest = settings.neverUnloadSites.filter((s) => s !== key)
-      this.d.settings.update({
-        neverUnloadSites: normalizeSites(patch.keepLoaded ? [...rest, key] : rest)
-      })
+      const rest = lists().neverUnloadSites.filter((s) => s !== key)
+      write({ neverUnloadSites: normalizeSites(patch.keepLoaded ? [...rest, key] : rest) })
     }
     if (patch.clearData === true) await this.clearData(page.session, origin)
-    if (patch.boost !== undefined) {
-      this.d.spaces.setSite(page.spaceId, key, sanitizeSiteTheme(patch.boost))
-    }
+    if (patch.boost !== undefined) this.setBoost(page, key, sanitizeSiteTheme(patch.boost))
     // Hiding or restoring one element edits the boost's list without the panel having to send all of it.
     const edit = typeof patch.zapAdd === 'string' || typeof patch.zapRemove === 'string'
     if (edit) {
-      const current = this.d.spaces.get(page.spaceId)?.sites[key] ?? DEFAULT_THEME
+      const current = this.boostOf(page, key) ?? DEFAULT_THEME
       const zap = current.zap.filter((z) => z !== patch.zapRemove)
       if (typeof patch.zapAdd === 'string') zap.push(patch.zapAdd)
-      this.d.spaces.setSite(page.spaceId, key, sanitizeSiteTheme({ ...current, zap }))
+      this.setBoost(page, key, sanitizeSiteTheme({ ...current, zap }))
     }
     if (patch.perm && isPermKind(patch.perm.kind)) {
       const { kind, decision } = patch.perm
@@ -190,6 +210,20 @@ export class SiteSettings {
     this.d.changed()
     if (patch.reload === true) this.d.reload()
     return this.info()
+  }
+
+  /** A site's boost as the page's tab sees it: the space's for a normal tab, its kind's own for a private or Tor one. */
+  private boostOf(page: ActiveSite, key: string): SiteTheme | null {
+    if (page.kind === 'normal') return this.d.spaces.get(page.spaceId)?.sites[key] ?? null
+    return kindSites.of(page.kind).boosts[boostKey(page.spaceId, key)] ?? null
+  }
+
+  private setBoost(page: ActiveSite, key: string, theme: SiteTheme | null): void {
+    if (page.kind === 'normal') return this.d.spaces.setSite(page.spaceId, key, theme)
+    const boosts = kindSites.of(page.kind).boosts
+    const k = boostKey(page.spaceId, key)
+    if (theme) boosts[k] = theme
+    else delete boosts[k]
   }
 
   /**

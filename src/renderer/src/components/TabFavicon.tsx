@@ -4,9 +4,25 @@ import type { TabInfo } from '@shared/types'
 import { GlobeIcon, IncognitoIcon, TorIcon } from './icons'
 import { iconSrc } from './iconSrc'
 
+// One observer for every spinner: one out of sight (a row mounted beyond the part of its list in view, a card off the
+// edge) stops turning, as an endless animation there was work every frame for nothing. It turns on from where it
+// stopped when it is back in view.
+let sight: IntersectionObserver | null = null
+const spinnerSight = (): IntersectionObserver =>
+  (sight ??= new IntersectionObserver((entries) => {
+    for (const e of entries)
+      (e.target as HTMLElement).style.animationPlayState = e.isIntersecting ? '' : 'paused'
+  }))
+
+function watchSpinner(el: HTMLSpanElement | null): (() => void) | undefined {
+  if (!el) return undefined
+  spinnerSight().observe(el)
+  return () => spinnerSight().unobserve(el)
+}
+
 function Plain({ tab, noSpinner }: { tab: TabInfo; noSpinner?: boolean }): React.JSX.Element {
   const [failed, setFailed] = useState<string | null>(null)
-  if (tab.loading && !noSpinner) return <span className="favicon spinner" />
+  if (tab.loading && !noSpinner) return <span className="favicon spinner" ref={watchSpinner} />
   if (!tab.favicon || failed === tab.favicon) {
     // a private tab with no icon of its own wears the private mark in its place, so it is plain at a glance
     return (

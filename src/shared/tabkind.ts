@@ -1,6 +1,10 @@
 /** How private a tab is: an ordinary one, a private one (no trace kept), or a private one through Tor. */
 export type TabKind = 'normal' | 'private' | 'tor'
 
+/** A kind from the other side of IPC, checked. */
+export const isTabKind = (v: unknown): v is TabKind =>
+  v === 'normal' || v === 'private' || v === 'tor'
+
 export function kindOf(tab: { private: boolean; tor: boolean } | null | undefined): TabKind {
   return !tab || !tab.private ? 'normal' : tab.tor ? 'tor' : 'private'
 }

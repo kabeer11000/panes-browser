@@ -11,14 +11,10 @@ import {
 import { type TabGroup } from '@shared/tabgroups'
 import { onScreen } from '@shared/geometry'
 import { siteKey, siteThemeCss } from '@shared/sitetheme'
-import { isCapturing } from '@shared/capture'
-import {
-  NO_ATTENTION,
-  spaceAttention,
-  tabAttention,
-  windowAttention,
-  type TabAttention
-} from '@shared/attention'
+import { inCall, isCapturing } from '@shared/capture'
+import { pageSilenced } from '@shared/mute'
+import { TabsPatcher } from '@shared/tabPatch'
+import { spaceAttention, tabAttention, windowAttention, type TabAttention } from '@shared/attention'
 import { TaskbarAttention } from '../attention'
 import { type TabDump } from '@shared/dumps'
 import { keepDone, NOT_KEEPING, type Keeping } from '@shared/typeAhead'
@@ -38,15 +34,16 @@ import { SavedPages } from '../savedPages'
 import { join } from 'path'
 import { TabPics } from '../tabPics'
 import { leaves, type LayoutNode } from '@shared/layout'
-import { type NavHistory } from '@shared/navHistory'
 import type { InitialData, Rect, TabInfo, TabsState, PlayingTab, UiCommand } from '@shared/types'
 import { displayHost } from '@shared/url'
 import { isWelcome, kindOf, type TabKind } from '@shared/tabkind'
+import { boostKey, frontKind } from '@shared/privacy'
+import { kindSites } from '../privateSessions'
 import type { BookmarkStore, HistoryStore } from '../history'
 import type { SettingsStore } from '../settings'
 import type { ActiveSite } from '../sites'
 import type { SpaceStore } from '../spaces'
-import { JsonStore } from '../store'
+import { openSessionStore, type SessionStore } from '../sessionStore'
 import { BoardMotion, PreloadQueue } from '@shared/preloadQueue'
 import {
   THUMB_INTERVAL_MS,
@@ -54,11 +51,38 @@ import {
   DRIVEN_DOWNLOAD_MS,
   DOWNLOAD_HOP_MS,
   EMPTY_PAGE_SCRIPT,
+  SOUND_HOLD_MS,
   ClosedTab,
   TabView,
   Tab,
   liveContents
 } from './common'
+
+/** What state() reads from a tab's page (see readPages). */
+interface PageRead {
+  url: string
+  title: string
+  loading: boolean
+  audible: boolean
+  muted: boolean
+  back: boolean
+  forward: boolean
+}
+
+/**
+ * Each view's page, once looked up: a view keeps its page for life, and asking the view for it is a call into
+ * Electron's native side, once per tab per push. A page that has gone is caught by the isDestroyed check after.
+ */
+const pageOfView = new WeakMap<TabView, WebContents>()
+function viewContents(view: TabView): WebContents | null {
+  let wc = pageOfView.get(view)
+  if (!wc) {
+    wc = view.webContents as WebContents | undefined
+    if (!wc) return null
+    pageOfView.set(view, wc)
+  }
+  return wc
+}
 
 /** Part of TabManager (src/main/tabs.ts): State, construction and queries. */
 export abstract class TabsBase {
@@ -75,13 +99,39 @@ export abstract class TabsBase {
   }
 
   /**
-   * What the canvas board works with: while it is up, the page open in its preview (private, Tor or normal), else
-   * normal: a private tab left active in the tab view behind the board does not make the whole board private. Out
-   * of the board, the active tab's kind.
+   * The kind of the page in front (shared/privacy.ts frontKind): while the board is up, the page open in its preview
+   * (the pane with the keyboard in a split there), else normal: a private tab left active in the tab view behind the
+   * board does not make the whole board private. Out of the board, the active tab's (the focused pane). The one rule
+   * for the window's colours, its popover views, the panes:// pages, print and the board's own checks.
    */
   boardKind(): TabKind {
-    if (!this.canvasMode) return this.activeKind()
-    return this.previewOpen ? kindOf(this.pageTab()) : 'normal'
+    return frontKind({
+      canvasMode: this.canvasMode,
+      previewOpen: this.previewOpen,
+      previewKind: kindOf(this.pageTab()),
+      activeKind: this.activeKind()
+    })
+  }
+
+  /**
+   * The page in front, which page actions (print) are for: the board preview's page (its focused pane) while it is
+   * open, none on the board without one, else the active tab's. Matches boardKind.
+   */
+  frontContents(): WebContents | null {
+    if (this.canvasMode && !this.previewOpen) return null
+    const t = this.pageTab()
+    const wc = t && !t.unloaded ? liveContents(t) : null
+    return wc && !wc.isDestroyed() ? wc : null
+  }
+
+  /** The kind in front as the window was last told (pushNow): a change is pushed at once, not with the next batch. */
+  protected shownKind: TabKind = 'normal'
+  /** The kind in front changed (main/index.ts repaints the popover views and the panes:// pages). */
+  onFrontKind: ((kind: TabKind) => void) | null = null
+
+  /** The icon the window is given for a tab: a private or Tor tab's only as fetched through its own session. */
+  protected shownIcon(t: Tab): string | null {
+    return t.private ? (t.iconData ?? null) : t.favicon
   }
 
   /** A loaded tab's page, without bringing it on screen (null for an unloaded or closed tab). */
@@ -289,6 +339,11 @@ export abstract class TabsBase {
   protected closingSnap = new Map<number, ClosedTab>()
   protected pdf = new PdfViewerHelper()
   protected groups = new Map<number, TabGroup & { spaceId: number }>()
+  /**
+   * A group may have lost its last tab since pruneGroups last looked (a tab left a group, closed, or went to another
+   * space; groups came back from a session). Set wherever that can happen, so a refresh need not walk every tab.
+   */
+  protected groupsDirty = true
   protected nextGroupId = 1
   /** One empty view shared by every unloaded tab, so they hold no page and no renderer process. */
   protected inert: WebContentsView | null = null
@@ -301,25 +356,8 @@ export abstract class TabsBase {
   protected notice: FullscreenNotice
   protected escHold: NodeJS.Timeout | null = null
   protected lastFind = ''
-  protected sessionStore = new JsonStore<{
-    tabs: Array<{
-      url: string
-      spaceId: number
-      title?: string
-      favicon?: string | null
-      groupId?: number | null
-      pinned?: boolean
-      history?: NavHistory | null
-      /** Last on screen (ms since epoch), for pre-loading after a restart. */
-      shown?: number
-    }>
-    active: number
-    groups?: Array<TabGroup & { spaceId: number }>
-    /** The canvas board was up when it was saved. */
-    canvas?: boolean
-    /** Per space: its split view and the tab it was on, tabs by their place in `tabs`. */
-    spaces?: Array<{ spaceId: number; active: number | null; layout: LayoutNode | null }>
-  }>('session-v2', { tabs: [], active: 0 })
+  /** The saved session (main/sessionDb.ts): read at startup, written by writeSession. */
+  protected sessionStore: SessionStore = openSessionStore()
   /** The saved session could not be read as it was written (a crash): an older copy or nothing came back. */
   get sessionRecovered(): boolean {
     return this.sessionStore.source === 'backup' || this.sessionStore.source === 'broken'
@@ -392,10 +430,18 @@ export abstract class TabsBase {
   initialData(): InitialData {
     const thumbs: Record<number, string> = {}
     for (const [id, t] of this.tabs) if (t.thumb) thumbs[id] = this.thumbLink(id, false)
-    return { state: this.state(), thumbs, canvas: this.startCanvas }
+    // The state as it is now, sent on as a patch first when it changed: what is handed back is exactly what the
+    // patches have reached, so the window carries on from it with the next one (see TabsMirror).
+    const changed = this.patcher.diff(this.state())
+    if (changed && !this.win.isDestroyed()) this.win.webContents.send('tabs:patch', changed)
+    const { state, v } = this.patcher.snapshot()!
+    return { state, v, thumbs, canvas: this.startCanvas }
   }
 
-  // Pictures go to the window as panes-thumb:// addresses (served by thumbBytes), not as data addresses: a picture is
+  /** What went to the window last, to patch from (pushNow). */
+  protected patcher = new TabsPatcher()
+
+  // Pictures go to the window as panes-thumb:// addresses (served by thumbFor), not as data addresses: a picture is
   // tens of kilobytes of base64, a third bigger than its bytes, copied through IPC and every React prop that held it.
   protected thumbVer = new Map<number, number>()
 
@@ -404,11 +450,6 @@ export abstract class TabsBase {
     const v = (this.thumbVer.get(id) ?? 0) + (fresh || !this.thumbVer.has(id) ? 1 : 0)
     this.thumbVer.set(id, v)
     return `panes-thumb://t/${id}/${v}`
-  }
-
-  /** A tab's picture, as bytes, for panes-thumb:// (main/index.ts); null when it has none. */
-  thumbBytes(id: number): Buffer | null {
-    return this.pics.get(id)
   }
 
   /** A tab's new picture: kept (on disk if big, never for a private or Tor tab) and the window told. */
@@ -421,83 +462,43 @@ export abstract class TabsBase {
   /** The session was saved with the board up: it comes back on the board (see restoreOrNew), until it is left. */
   protected startCanvas = false
 
+  /**
+   * The tabs' state as the window shows it. Every tab is gone through once, and each page is asked its address,
+   * title and the rest once (see readPages): unloaded tabs all show the one inert view, and asking each of thousands
+   * of them the same questions, four times over, was most of the cost of a push.
+   */
   protected state(): TabsState {
     // Every space's tabs, not only this one's: the space avatars carry what waits in the others.
     const now = Date.now()
+    const read = this.readPages()
+    // one lookup a tab (BookmarkStore.has goes through every bookmark)
+    const bookmarked = new Set(this.deps.bookmarks.list().map((b) => b.url))
     const waiting: Array<{ id: number; spaceId: number; attention: TabAttention }> = []
-    for (const [id, t] of this.tabs) {
-      const wc = liveContents(t)
-      if (!wc) continue
-      const facts = {
-        url: wc.getURL(),
-        title: wc.getTitle(),
-        capture: t.capture,
-        audible: this.sounding(t, wc)
-      }
-      waiting.push({ id, spaceId: t.spaceId, attention: tabAttention(t.attention, facts, now) })
-    }
-    const attention = new Map(waiting.map((w) => [w.id, w.attention]))
     const tabs: TabInfo[] = []
-    for (const [id, t] of this.tabs) {
-      if (t.spaceId !== this.activeSpaceId) continue
-      const wc = liveContents(t)
-      if (!wc) continue
-      // The error page stands in for the page that failed, so the address bar keeps showing that one.
-      // What was entered shows from the moment it is entered, as in Chrome, not the page being left or about:blank,
-      // until the new page commits (then it is the address the page really has, after redirects).
-      const going = t.navUrl && wc.isLoading() && !t.failed ? t.navUrl : null
-      const url =
-        t.torTarget ||
-        going ||
-        (t.failed ? t.failed.url : wc.getURL() || t.pending?.url || t.firstUrl)
-      const here = wc.getURL()
-      tabs.push({
-        id,
-        playing: !t.unloaded && t.media,
-        url,
-        title:
-          (going && (here === '' || here === 'about:blank') ? displayHost(going) : wc.getTitle()) ||
-          t.pending?.title ||
-          '',
-        favicon: t.favicon,
-        loading: !!t.torTarget || wc.isLoading(),
-        groupId: t.groupId,
-        private: t.private,
-        tor: t.tor,
-        pinned: t.pinned,
-        capture: t.capture,
-        pip: this.pipId === id,
-        unloaded: t.unloaded,
-        usedAt: t.usedAt,
-        openedAt: t.openedAt,
-        ...(t.opener !== null && this.tabs.has(t.opener) ? { opener: t.opener } : {}),
-        audible: this.sounding(t, wc),
-        muted: wc.audioMuted,
-        attention: attention.get(id) ?? NO_ATTENTION,
-        aiTitle:
-          this.aiTitle?.({ url, title: wc.getTitle(), private: t.private, tor: t.tor }) ?? null,
-        bookmarked: this.deps.bookmarks.has(url),
-        canGoBack: wc.navigationHistory.canGoBack(),
-        canGoForward: wc.navigationHistory.canGoForward()
-      })
-    }
     const spaceAudio: TabsState['spaceAudio'] = {}
-    for (const t of this.tabs.values()) {
-      const wc = liveContents(t)
-      if (!wc) continue
-      const cur = (spaceAudio[t.spaceId] ??= { playing: false, muted: false })
-      if (this.sounding(t, wc) && !wc.audioMuted) cur.playing = true
-      else if (wc.audioMuted) cur.muted = true
-    }
     // now playing, every space (shared/nowPlaying.ts): the list kept here, shown the same in every view
     const facts: PlayingFacts[] = []
+    let torTabs = 0
     for (const [id, t] of this.tabs) {
-      const wc = liveContents(t)
-      if (!wc) continue
+      if (t.tor) torTabs++
+      const p = read(t)
+      if (!p) continue
+      const sounding = this.soundingRead(t, p, now)
+      const attention = tabAttention(
+        t.attention,
+        { url: p.url, title: p.title, capture: t.capture, audible: sounding },
+        now
+      )
+      waiting.push({ id, spaceId: t.spaceId, attention })
+      if (t.spaceId === this.activeSpaceId)
+        tabs.push(this.tabInfo(id, t, p, sounding, attention, bookmarked))
+      const cur = (spaceAudio[t.spaceId] ??= { playing: false, muted: false })
+      if (sounding && !p.muted) cur.playing = true
+      else if (p.muted) cur.muted = true
       facts.push({
         id,
-        sounding: this.sounding(t, wc),
-        muted: this.silenced(t, wc),
+        sounding,
+        muted: this.silencedRead(t, p),
         media: !t.unloaded && t.media,
         call: isCapturing(t.capture)
       })
@@ -506,25 +507,26 @@ export abstract class TabsBase {
     const nowPlaying: PlayingTab[] = []
     for (const id of shownPlaying(this.playing, facts)) {
       const t = this.tabs.get(id)
-      const wc = t && liveContents(t)
-      if (!t || !wc) continue
-      const url = wc.getURL() || t.pending?.url || t.firstUrl
-      const title = wc.getTitle() || t.pending?.title || ''
+      const p = t && read(t)
+      if (!t || !p) continue
+      const url = p.url || t.pending?.url || t.firstUrl
+      const title = p.title || t.pending?.title || ''
       nowPlaying.push({
         id,
         spaceId: t.spaceId,
         url,
         title,
         aiTitle: this.aiTitle?.({ url, title, private: t.private, tor: t.tor }) ?? null,
-        favicon: t.favicon,
+        favicon: this.shownIcon(t),
         private: t.private,
         tor: t.tor,
-        audible: this.sounding(t, wc),
-        muted: this.silenced(t, wc),
+        audible: this.soundingRead(t, p, now),
+        muted: this.silencedRead(t, p),
         playing: !t.unloaded && t.media,
         capture: t.capture
       })
     }
+    const tor = this.deps.tor.get()
     return {
       tabs,
       nowPlaying,
@@ -534,10 +536,10 @@ export abstract class TabsBase {
       spaceAudio,
       spaceAttention: spaceAttention(waiting),
       tor: {
-        state: this.deps.tor.get().state,
-        progress: this.deps.tor.get().progress,
-        message: this.deps.tor.get().message,
-        tabs: [...this.tabs.values()].filter((t) => t.tor).length
+        state: tor.state,
+        progress: tor.progress,
+        message: tor.message,
+        tabs: torTabs
       },
       notice: this.message,
       screenKind: this.boardKind(),
@@ -546,6 +548,97 @@ export abstract class TabsBase {
         .filter((g) => g.spaceId === this.activeSpaceId)
         .map(({ id, name, color, collapsed }) => ({ id, name, color, collapsed }))
     }
+  }
+
+  /** One tab as the window shows it (see state). */
+  private tabInfo(
+    id: number,
+    t: Tab,
+    p: PageRead,
+    audible: boolean,
+    attention: TabAttention,
+    bookmarked: ReadonlySet<string>
+  ): TabInfo {
+    // The error page stands in for the page that failed, so the address bar keeps showing that one.
+    // What was entered shows from the moment it is entered, as in Chrome, not the page being left or about:blank,
+    // until the new page commits (then it is the address the page really has, after redirects).
+    const going = t.navUrl && p.loading && !t.failed ? t.navUrl : null
+    const url =
+      t.torTarget || going || (t.failed ? t.failed.url : p.url || t.pending?.url || t.firstUrl)
+    const here = p.url
+    return {
+      id,
+      playing: !t.unloaded && t.media,
+      url,
+      title:
+        (going && (here === '' || here === 'about:blank') ? displayHost(going) : p.title) ||
+        t.pending?.title ||
+        '',
+      favicon: this.shownIcon(t),
+      loading: !!t.torTarget || p.loading,
+      groupId: t.groupId,
+      private: t.private,
+      tor: t.tor,
+      pinned: t.pinned,
+      capture: t.capture,
+      pip: this.pipId === id,
+      unloaded: t.unloaded,
+      usedAt: t.usedAt,
+      openedAt: t.openedAt,
+      ...(t.opener !== null && this.tabs.has(t.opener) ? { opener: t.opener } : {}),
+      audible,
+      muted: p.muted,
+      attention,
+      aiTitle: this.aiTitle?.({ url, title: p.title, private: t.private, tor: t.tor }) ?? null,
+      bookmarked: bookmarked.has(url),
+      canGoBack: p.back,
+      canGoForward: p.forward
+    }
+  }
+
+  /**
+   * A reader of what state() needs from a tab's page, which asks each page once however many tabs show it (every
+   * unloaded tab shows the one inert view). Null for a tab whose page is being torn down, as liveContents.
+   */
+  protected readPages(): (t: Tab) => PageRead | null {
+    const reads = new Map<WebContents, PageRead | null>()
+    return (t) => {
+      const wc = viewContents(t.view)
+      if (!wc) return null
+      let r = reads.get(wc)
+      if (r === undefined) {
+        r = wc.isDestroyed()
+          ? null
+          : {
+              url: wc.getURL(),
+              title: wc.getTitle(),
+              loading: wc.isLoading(),
+              audible: wc.isCurrentlyAudible(),
+              muted: wc.audioMuted,
+              back: wc.navigationHistory.canGoBack(),
+              forward: wc.navigationHistory.canGoForward()
+            }
+        reads.set(wc, r)
+      }
+      return r
+    }
+  }
+
+  /** sounding() (navigation.ts) from a page read once (readPages). The two must say the same. */
+  private soundingRead(t: Tab, p: PageRead, now: number): boolean {
+    return p.audible || (t.media && now - t.lastSoundAt < SOUND_HOLD_MS)
+  }
+
+  /** silenced() (navigation.ts) from a page read once (readPages). The two must say the same. */
+  private silencedRead(t: Tab, p: PageRead): boolean {
+    return (
+      p.muted ||
+      pageSilenced({
+        mediaQuiet: !t.unloaded && t.media && t.quiet,
+        audible: p.audible,
+        capturing: inCall(t.capture)
+      })
+    )
   }
 
   /** Ids of the active space's tabs, in display order. */
@@ -649,7 +742,7 @@ export abstract class TabsBase {
     return {
       url: tab.failed ? tab.failed.url : wc.getURL(),
       title: wc.getTitle(),
-      favicon: tab.favicon,
+      favicon: this.shownIcon(tab),
       loading: wc.isLoading(),
       spaceId: tab.spaceId,
       contentsId: wc.id,
@@ -700,7 +793,12 @@ export abstract class TabsBase {
         const wc = liveContents(tab)
         if (!wc || tab.unloaded) return
         const key = siteKey(wc.getURL())
-        const theme = key ? this.deps.spaces.get(tab.spaceId)?.sites[key] : undefined
+        // a private or Tor tab's boosts are its kind's own, in memory (main/privateSessions.ts)
+        const theme = !key
+          ? undefined
+          : tab.private
+            ? kindSites.of(tab.tor ? 'tor' : 'private').boosts[boostKey(tab.spaceId, key)]
+            : this.deps.spaces.get(tab.spaceId)?.sites[key]
         const css = theme ? siteThemeCss(theme) : ''
         try {
           if (tab.boostKey) await wc.removeInsertedCSS(tab.boostKey)
@@ -875,6 +973,8 @@ export abstract class TabsBase {
   /** And told each search's result, and each time the pages are laid out again (it follows its page). */
   onFindResult: ((r: { active: number; matches: number }) => void) | null = null
   onLayout: (() => void) | null = null
+  /** A page's saved copy standing in over its offline error page (main/offlineCopies.ts), once drawn; else null. */
+  offlineCopyOf: ((wc: WebContents) => WebContentsView | null) | null = null
 
   /** A shared space's invite link: joined (main/share.ts) instead of opened as a page. True when it was one. */
   inviteHandler: ((url: string) => boolean) | null = null
@@ -924,6 +1024,8 @@ export abstract class TabsBase {
 
   /** Clearing browsing data: the pages saved to disk go too. */
   clearSavedPages = (): Promise<void> => this.saved.clear()
+  /** The pages saved to disk, for the offline copies shown over an error page (main/offlineCopies.ts). */
+  savedPages = (): SavedPages => this.saved
 
   /** Whether a site may send notifications (set by main/index.ts from the permission answers). */
   notifies: (url: string) => boolean = () => false
@@ -937,12 +1039,18 @@ export abstract class TabsBase {
     if (this.win.isDestroyed()) return
     this.pushedAt = Date.now()
     const state = this.state()
-    this.win.webContents.send('tabs:state', state)
+    // only what changed since the last push (shared/tabPatch.ts); a push that changed nothing still goes, as a signal
+    this.win.webContents.send('tabs:patch', this.patcher.diff(state, true))
     this.taskbar.update(windowAttention(state.spaceAttention))
     this.onRefresh?.()
     // what is on screen decides (boardKind): a private tab behind the board left the whole space dark, for good. The
     // welcome tour is not forced dark: it wears the light or dark picked for the space being set up (Welcome.tsx).
-    this.deps.spaces.setThemeOverride(this.boardKind() !== 'normal' ? 'dark' : null)
+    const kind = this.boardKind()
+    this.deps.spaces.setThemeOverride(kind !== 'normal' ? 'dark' : null)
+    if (kind !== this.shownKind) {
+      this.shownKind = kind
+      this.onFrontKind?.(kind)
+    }
   }
 
   // ---- defined in the parts above (src/main/tabs/*.ts and tabs.ts), called from here ----

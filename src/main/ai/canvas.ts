@@ -1,15 +1,10 @@
 import { createHash, randomBytes } from 'crypto'
 import { ipcMain, nativeImage, type BrowserWindow } from 'electron'
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  unlinkSync,
-  writeFileSync
-} from 'fs'
-import { join } from 'path'
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
+import { basename, join } from 'path'
+import { performance } from 'perf_hooks'
+import { timeSlicer } from '@shared/slice'
+import { jpegSize, PicFolder } from '@shared/tabPictures'
 import {
   assignByCentroid,
   CANVAS_THRESHOLD,
@@ -31,13 +26,15 @@ import {
 } from '@shared/ai/grouping'
 import type { AiContext } from '@shared/ai/types'
 import { cleanTitle } from '@shared/ai/titles'
+import { isTabKind } from '@shared/tabkind'
 import { fallbackSummary } from '@shared/ai/canvasPlace'
 import { normalizeUrl } from '@shared/ai/urls'
 import type { DownloadManager } from '../downloads'
 import type { HistoryStore } from '../history'
 import type { SettingsStore } from '../settings'
-import { JsonStore } from '../store'
+import { encodeJpeg, encodeJpegs, type JpegOutput } from '../jpegEncoder'
 import type { TabManager } from '../tabs'
+import { openBoardStore } from './boardStore'
 import { canvasBridge } from './canvasAssistant'
 import { CanvasContent } from './canvasContent'
 import { registerCanvasExport } from './canvasExport'
@@ -54,9 +51,32 @@ const THUMB_STALE_MS = 2 * 60_000
 const THUMB_WIDTH = 960
 const THUMB_FILES_MAX = 400
 const THUMB_BYTES_MAX = 50 * 1024 * 1024
+/** Main works through the board's tabs this long at most before letting input and painting in. */
+const SLICE_MS = 4
+/** Cache files read or written at once. */
+const IO_AT_ONCE = 8
 
-interface Saved {
-  spaces: Record<string, CanvasState>
+/** Long loops on main pause here every few milliseconds (see timeSlicer). */
+const slicer = (): (() => Promise<void> | undefined) =>
+  timeSlicer(
+    SLICE_MS,
+    () => performance.now(),
+    () => new Promise((res) => setImmediate(res))
+  )
+
+/**
+ * A picture as the cache keeps it: as it is when it is narrow enough (no decode or encode, which was milliseconds of
+ * main for each), else a copy THUMB_WIDTH wide (decoded on main, resized and encoded off it: main/jpegEncoder.ts).
+ */
+async function forCache(data: Buffer): Promise<Buffer | null> {
+  const size = jpegSize(data)
+  if (size && size.width <= THUMB_WIDTH) return data
+  const image = nativeImage.createFromBuffer(data)
+  if (image.isEmpty()) return null // not a picture nativeImage can read: nothing worth caching
+  return encodeJpeg(
+    image,
+    image.getSize().width > THUMB_WIDTH ? { quality: 72, width: THUMB_WIDTH } : { quality: 72 }
+  )
 }
 
 const isState = (v: unknown): v is CanvasState => {
@@ -80,14 +100,15 @@ const isState = (v: unknown): v is CanvasState => {
  * they are never read, captured, cached or saved.
  */
 export class CanvasService {
-  private store = new JsonStore<Saved>('ai-canvas', { spaces: {} })
+  /** The boards in SQLite, rows per card (see boardDb.ts); the board files of earlier versions are moved from once. */
+  private boards = openBoardStore<CanvasState>((raw) => (isState(raw) ? raw : null))
   /** Tab ids restart with the app, so a saved board says which run it belongs to. */
   readonly boot = randomBytes(6).toString('hex')
 
   constructor(private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter }) {
     // the tabs did not come back as saved: the boards drop the cards of missing tabs on their first save, so the
     // boards as they were are kept beside them first
-    if (deps.tabs.sessionRecovered) this.store.keepCopy(`before-restore-${Date.now()}`)
+    if (deps.tabs.sessionRecovered) this.boards.keepCopy(`before-restore-${Date.now()}`)
   }
 
   private get thumbDir(): string {
@@ -101,7 +122,7 @@ export class CanvasService {
   }
 
   load(spaceId: number): { state: CanvasState | null; boot: string } {
-    const s = this.store.value.spaces[String(spaceId)]
+    const s = this.boards.get(String(spaceId))
     return { state: isState(s) ? liftSections(s) : null, boot: this.boot }
   }
 
@@ -115,16 +136,15 @@ export class CanvasService {
   /** Saved without telling the shared space (a board that came from it). */
   saveQuiet(spaceId: number, state: CanvasState): void {
     // stamped here, so the new tab can show the boards most recently used first
-    this.store.value.spaces[String(spaceId)] = { ...forDisk(state), usedAt: Date.now() }
-    this.store.save()
-    this.onSaved?.()
+    this.boards.set(String(spaceId), { ...forDisk(state), usedAt: Date.now() })
+    this.onSaved?.(spaceId)
   }
 
   /** Called with each board the window saves (main/share.ts sends what changed to a shared space's room). */
   onSave: ((spaceId: number, state: CanvasState) => void) | null = null
 
   /** Called after every board save (the widget alarms look again at what is due). */
-  onSaved: (() => void) | null = null
+  onSaved: ((spaceId: number) => void) | null = null
 
   /** Normal tabs of a space; private and Tor tabs are never in this list. */
   private normalTabs(spaceId: number): Array<TabLite & { title: string }> {
@@ -139,19 +159,26 @@ export class CanvasService {
   /** The board is opening: bring in pictures from disk, take fresh ones of loaded tabs whose picture is old. */
   async refreshThumbs(spaceId: number): Promise<void> {
     const { tabs } = this.deps
-    const now = Date.now()
-    const list = tabs.canvasTabs(spaceId).filter((t) => !t.private && !t.tor)
-    for (const t of list) {
-      if (t.hasThumb) continue
-      const file = this.thumbFile(t.url)
-      if (!file || !existsSync(file)) continue
-      try {
-        tabs.seedThumb(t.id, readFileSync(file))
-      } catch {
-        // an unreadable cache file is just no picture
-      }
+    // opened before the pictures are read in (that now takes turns): a board closed meanwhile clears it, and then
+    // nothing is captured for it below
+    this.opened = { spaceId, at: Date.now() }
+    const missing = tabs.canvasTabs(spaceId).filter((t) => !t.private && !t.tor && !t.hasThumb)
+    // read a few at a time without blocking main: a board of 1000 tabs after a restart read them all while main waited
+    const pause = slicer()
+    for (let at = 0; at < missing.length; at += IO_AT_ONCE) {
+      await Promise.all(
+        missing.slice(at, at + IO_AT_ONCE).map(async (t) => {
+          const file = this.thumbFile(t.url)
+          if (!file) return
+          try {
+            tabs.seedThumb(t.id, await readFile(file))
+          } catch {
+            // none cached, or an unreadable cache file: just no picture
+          }
+        })
+      )
+      await pause()
     }
-    this.opened = { spaceId, at: now }
     await this.captureInView()
     this.cacheThumbs(spaceId)
   }
@@ -176,65 +203,132 @@ export class CanvasService {
   private async captureInView(): Promise<void> {
     if (this.capturing) return
     this.capturing = true
+    const { tabs } = this.deps
     try {
+      // The candidates are listed again only when the board or the cards on screen change, not twice a step:
+      // listing asks every tab's page for its address and title, which with 1000 tabs cost main more than the capture.
+      let listedOpened: object | null = null
+      let listedShown: Set<number> | null = null
+      let list: Array<{ id: number }> = []
       for (;;) {
         const o = this.opened
         if (!o) return
-        const next = this.deps.tabs
-          .canvasTabs(o.spaceId)
-          .find(
-            (t) =>
-              this.shown.has(t.id) &&
-              !t.private &&
-              !t.tor &&
-              !t.unloaded &&
-              /^https?:/i.test(t.url) &&
-              o.at - t.thumbAt > THUMB_STALE_MS
-          )
+        if (listedOpened !== o || listedShown !== this.shown) {
+          list = tabs
+            .canvasTabs(o.spaceId)
+            .filter((t) => !t.private && !t.tor && !t.unloaded && /^https?:/i.test(t.url))
+          listedOpened = o
+          listedShown = this.shown
+        }
+        // the picture's age is asked each step: a capture elsewhere (sharpen, a page that loaded) may have made it new
+        const next = list.find(
+          (t) => this.shown.has(t.id) && o.at - tabs.thumbAt(t.id) > THUMB_STALE_MS
+        )
         if (!next) return
-        const before = next.thumbAt
-        await this.deps.tabs.captureHidden(next.id)
+        const before = tabs.thumbAt(next.id)
+        await tabs.captureHidden(next.id)
         // a page that cannot be pictured is not tried again until the board opens again
-        if (this.deps.tabs.canvasTabs(o.spaceId).find((t) => t.id === next.id)?.thumbAt === before)
-          this.shown.delete(next.id)
+        if (tabs.thumbAt(next.id) === before) this.shown.delete(next.id)
       }
     } finally {
       this.capturing = false
     }
   }
 
-  /** Write the pictures of normal tabs to the cache folder (small ones), so a restart still has them. */
+  /** What the cache folder holds, read once (in the background) and kept up to date as files are written. */
+  private folder: Promise<PicFolder> | null = null
+  /** Spaces whose pictures are waiting to be cached, and whether a run is going. */
+  private cacheWanted = new Set<number>()
+  private caching = false
+
+  /**
+   * Write the pictures of normal tabs to the cache folder (small ones), so a restart still has them. Only those taken
+   * since they were last written, a few at a time and without blocking main: a board of 1000 tabs closing decoded,
+   * encoded and wrote every one of them, then listed the folder, while the window waited.
+   */
   cacheThumbs(spaceId: number): void {
-    try {
-      mkdirSync(this.thumbDir, { recursive: true })
-      for (const t of this.deps.tabs.canvasTabs(spaceId)) {
-        if (t.private || t.tor || t.thumbAt === 0) continue
-        const file = this.thumbFile(t.url)
-        const data = this.deps.tabs.thumbOf(t.id)
-        if (!file || !data) continue
-        if (existsSync(file) && statSync(file).mtimeMs >= t.thumbAt) continue
-        const image = nativeImage.createFromBuffer(data)
-        const w = image.getSize().width
-        const kept = w > THUMB_WIDTH ? image.resize({ width: THUMB_WIDTH, quality: 'good' }) : image
-        writeFileSync(file, kept.toJPEG(72))
+    this.cacheWanted.add(spaceId)
+    if (this.caching) return
+    this.caching = true
+    void (async () => {
+      try {
+        while (this.cacheWanted.size > 0) {
+          const [next] = this.cacheWanted
+          this.cacheWanted.delete(next)
+          try {
+            await this.cacheSpace(next)
+          } catch (err) {
+            console.warn('[canvas] thumbnail cache:', err instanceof Error ? err.message : err)
+          }
+        }
+      } finally {
+        this.caching = false
       }
-      const files = readdirSync(this.thumbDir).map((f) => {
-        const s = statSync(join(this.thumbDir, f))
-        return { f, at: s.mtimeMs, size: s.size }
-      })
-      // oldest go first, until there are few enough files and they are small enough together
-      files.sort((a, b) => a.at - b.at)
-      let bytes = files.reduce((n, x) => n + x.size, 0)
-      let count = files.length
-      for (const x of files) {
-        if (count <= THUMB_FILES_MAX && bytes <= THUMB_BYTES_MAX) break
-        unlinkSync(join(this.thumbDir, x.f))
-        count--
-        bytes -= x.size
-      }
-    } catch (err) {
-      console.warn('[canvas] thumbnail cache:', err instanceof Error ? err.message : err)
+    })()
+  }
+
+  private async cacheSpace(spaceId: number): Promise<void> {
+    const folder = await this.cacheFolder()
+    const pause = slicer()
+    // by file: two tabs of one address write it once (the last, as when they were written in turn)
+    const due = new Map<string, { id: number; file: string }>()
+    for (const t of this.deps.tabs.canvasTabs(spaceId)) {
+      if (t.private || t.tor) continue
+      const file = this.thumbFile(t.url)
+      if (file && folder.wants(basename(file), t.thumbAt))
+        due.set(basename(file), { id: t.id, file })
+      await pause()
     }
+    const work = [...due]
+    for (let at = 0; at < work.length; at += IO_AT_ONCE) {
+      await Promise.all(
+        work.slice(at, at + IO_AT_ONCE).map(async ([name, { id, file }]) => {
+          // when the picture read here was taken (read in the same turn): one taken while this writes is still due
+          const takenAt = this.deps.tabs.thumbAt(id)
+          const data = await this.deps.tabs.readThumbOf(id)
+          if (!data) return
+          const kept = await forCache(data)
+          if (!kept) return
+          try {
+            await writeFile(file, kept)
+            folder.put(name, takenAt, kept.length)
+          } catch (err) {
+            console.warn('[canvas] thumbnail cache:', err instanceof Error ? err.message : err)
+          }
+        })
+      )
+      await pause()
+    }
+    // oldest go first, until there are few enough files and they are small enough together
+    for (const name of folder.prune(THUMB_FILES_MAX, THUMB_BYTES_MAX))
+      await unlink(join(this.thumbDir, name)).catch(() => undefined)
+  }
+
+  private cacheFolder(): Promise<PicFolder> {
+    this.folder ??= this.readFolder().catch((err) => {
+      this.folder = null // read again next time
+      throw err
+    })
+    return this.folder
+  }
+
+  private async readFolder(): Promise<PicFolder> {
+    const folder = new PicFolder()
+    await mkdir(this.thumbDir, { recursive: true })
+    const names = await readdir(this.thumbDir)
+    for (let at = 0; at < names.length; at += IO_AT_ONCE * 4) {
+      await Promise.all(
+        names.slice(at, at + IO_AT_ONCE * 4).map(async (name) => {
+          try {
+            const s = await stat(join(this.thumbDir, name))
+            if (s.isFile()) folder.put(name, s.mtimeMs, s.size)
+          } catch {
+            // gone meanwhile
+          }
+        })
+      )
+    }
+    return folder
   }
 
   // ---- AI ----
@@ -576,6 +670,25 @@ export function registerCanvas(d: {
     if (typeof tab === 'number') return d.tabs.navigateTab(tab, text) ? tab : null
     return d.tabs.create(text, false)
   })
+  // A tab of the kind asked for, behind the board, for the board to show (Ctrl+T over the preview, the search
+  // popover's private and Tor modes, a card's "Open in private tab"): opened from `opener`, its card goes beside that
+  // tab's. Not made active and not shown by main: the preview switches to it itself, in place, with no blank tab and no
+  // second popover on the way. A Tor tab with Tor not up yet waits for it (go(), which starts Tor).
+  ipcMain.handle('canvas:open-kind', (e, input: unknown, kind: unknown, opener: unknown) => {
+    if (!mine(e) || typeof input !== 'string' || !input.trim() || !isTabKind(kind)) return null
+    const text = input.trim().slice(0, 4000)
+    const from = typeof opener === 'number' ? opener : undefined
+    return d.tabs.create(
+      text,
+      false,
+      undefined,
+      undefined,
+      kind !== 'normal',
+      kind === 'tor',
+      undefined,
+      from
+    )
+  })
   ipcMain.on('canvas:live-move', (e, id: unknown, rect: unknown) => {
     const r = rectOf(rect)
     if (mine(e) && typeof id === 'number' && r) {
@@ -611,11 +724,7 @@ export function registerCanvas(d: {
     for (const id of d.tabs.companionIds()) {
       const at = Date.now()
       void capture(id).then((img) => {
-        if (!img) return
-        setTimeout(() => {
-          const small = img.getSize().width > 960 ? img.resize({ width: 960 }) : img
-          d.tabs.takeThumb(id, small.toJPEG(80), at)
-        }, 450)
+        if (img) thumbLater(id, img, at)
       })
     }
     d.tabs.setCompanions([])
@@ -640,14 +749,19 @@ export function registerCanvas(d: {
   // The live page's latest picture, taken while the preview is open (see live-shot). It becomes the card's picture
   // once the preview has let the page go, after the flight back: the board drawing again mid-flight would cost frames.
   let kept: { id: number; img: Electron.NativeImage; at: number } | null = null
+  /** A card's picture: at most 960 wide. Encoded off main (main/jpegEncoder.ts). */
+  const cardOutput = (img: Electron.NativeImage): JpegOutput =>
+    img.getSize().width > 960 ? { quality: 80, width: 960 } : { quality: 80 }
+  /** The card gets the picture after the flight back (encoded meanwhile), as taken at `at`. */
+  const thumbLater = (id: number, img: Electron.NativeImage, at: number): void => {
+    const jpeg = encodeJpeg(img, cardOutput(img))
+    setTimeout(() => void jpeg.then((b) => d.tabs.takeThumb(id, b, at)), 450)
+  }
   const keepAsThumb = (id: number | null): void => {
     const k = kept
     if (!k || k.id !== id) return
     kept = null
-    setTimeout(() => {
-      const small = k.img.getSize().width > 960 ? k.img.resize({ width: 960 }) : k.img
-      d.tabs.takeThumb(k.id, small.toJPEG(80), k.at)
-    }, 450)
+    thumbLater(k.id, k.img, k.at)
   }
   const capture = async (tabId: number): Promise<Electron.NativeImage | null> => {
     const wc = d.tabs.contentsOf(tabId)
@@ -667,11 +781,15 @@ export function registerCanvas(d: {
     if (!mine(e) || typeof tabId !== 'number') return null
     const img = await capture(tabId)
     if (!img) return null
-    if (thumb !== false) {
-      const small = img.getSize().width > 960 ? img.resize({ width: 960 }) : img
-      d.tabs.takeThumb(tabId, small.toJPEG(80))
-    } else kept = { id: tabId, img, at: Date.now() }
-    return 'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64')
+    const at = Date.now()
+    if (thumb === false) kept = { id: tabId, img, at }
+    // both encoded off main, from one copy of the pixels
+    const [full, card] = await encodeJpegs(
+      img,
+      thumb !== false ? [{ quality: 82 }, cardOutput(img)] : [{ quality: 82 }]
+    )
+    if (card) d.tabs.takeThumb(tabId, card, at)
+    return 'data:image/jpeg;base64,' + full.toString('base64')
   })
   // The live page used (scrolled, typed in, clicked) or loaded: a fresh picture once it has been still a moment,
   // pushed to the preview, so closing it shows the page as it is, without waiting for a capture.
@@ -690,15 +808,22 @@ export function registerCanvas(d: {
       clearTimeout(timer)
       timer = setTimeout(async () => {
         if (d.tabs.liveTab() !== id) return
-        const full = await capture(id)
-        if (!full || d.tabs.liveTab() !== id || d.win.isDestroyed()) return
-        // no wider than the preview ever shows it: a full-size picture of a large window took ~16 ms of main to encode
-        const img = full.getSize().width > PIC_MAX_W ? full.resize({ width: PIC_MAX_W }) : full
-        kept = { id, img, at: Date.now() }
+        const img = await capture(id)
+        if (!img || d.tabs.liveTab() !== id || d.win.isDestroyed()) return
+        const at = Date.now()
+        kept = { id, img, at }
+        // no wider than the preview ever shows it, and encoded off main (main/jpegEncoder.ts): a full-size picture
+        // of a large window took ~16 ms of main to encode
+        const jpeg = await encodeJpeg(
+          img,
+          img.getSize().width > PIC_MAX_W ? { quality: 82, width: PIC_MAX_W } : { quality: 82 }
+        )
+        // a newer picture (or none: the page left the preview) since this one was taken
+        if (kept?.at !== at || d.tabs.liveTab() !== id || d.win.isDestroyed()) return
         d.win.webContents.send(
           'canvas:live-pic',
           id,
-          'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64')
+          'data:image/jpeg;base64,' + jpeg.toString('base64')
         )
       }, PIC_QUIET_MS)
     }

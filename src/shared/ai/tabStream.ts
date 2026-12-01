@@ -9,6 +9,8 @@ export interface VideoRegion {
   h: number
   /** Width over height of the page's viewport (`innerWidth / innerHeight`), when known. */
   pageAspect?: number
+  /** The video's own frames per second as it plays (its speed counted in), when the page could measure it. */
+  fps?: number
 }
 
 /**
@@ -23,6 +25,26 @@ export function streamCap(nav: { hardwareConcurrency?: number; deviceMemory?: nu
 /** Frames per second asked of every card's stream: motion stays smooth at any size; a small card costs less by
  *  being captured smaller (tierScale), not by dropping frames, which reads as stutter. */
 export const STREAM_FPS = 30
+/** The most a stream is asked for: a 50 or 60 fps video on a large card (see streamFps). */
+export const STREAM_FPS_MAX = 60
+
+/**
+ * Frames per second to ask of a card's stream, from its sharpness tier (liveTier, after the budget's drop) and the
+ * video's own rate (VideoRegion.fps). Tab capture follows the page's own frames up to this limit (it locks onto a
+ * video's cadence), so a 24 or 25 fps video is already captured at its own rate under 30, without judder; only a
+ * faster one would be halved. A large card gets that video's full rate; a smaller one stays at 30, which it hardly
+ * shows, and costs half as much.
+ */
+export function streamFps(tier: 0 | 1 | 2, sourceFps?: number): number {
+  return tier === 2 && sourceFps !== undefined && sourceFps > STREAM_FPS + 5
+    ? STREAM_FPS_MAX
+    : STREAM_FPS
+}
+
+/** Whether a video's measured rate changed enough to ask a different rate of its stream. */
+export function sameStreamRate(a?: number, b?: number): boolean {
+  return streamFps(2, a) === streamFps(2, b)
+}
 
 /** A card narrower than this share of the window is not streamed at all: it keeps its last frame. */
 export const MIN_LIVE_SHARE = 0.12
@@ -100,13 +122,13 @@ export function captureWidth(cardPx: number, dpr: number, regionW: number): numb
 /**
  * The page script's answer, checked (the page could return anything): [left, top, width, height] of the <video>
  * element, the viewport size and the video's own size, all in CSS px. The picture sits letterboxed inside the
- * element (object-fit: contain), so the region is that picture, clipped to the viewport. Null when there is no
- * usable video (absent, tiny, off screen).
+ * element (object-fit: contain), so the region is that picture, clipped to the viewport. A ninth number, when
+ * there, is the video's frame rate (0: not measured). Null when there is no usable video (absent, tiny, off screen).
  */
 export function videoRegion(raw: unknown): VideoRegion | null {
-  if (!Array.isArray(raw) || raw.length !== 8) return null
+  if (!Array.isArray(raw) || (raw.length !== 8 && raw.length !== 9)) return null
   if (!raw.every((n) => typeof n === 'number' && Number.isFinite(n))) return null
-  const [left, top, width, height, vw, vh, iw, ih] = raw as number[]
+  const [left, top, width, height, vw, vh, iw, ih, fps = 0] = raw as number[]
   if (width <= 0 || height <= 0 || vw <= 0 || vh <= 0 || iw <= 0 || ih <= 0) return null
   const aspect = iw / ih
   const cw = Math.min(width, height * aspect)
@@ -122,6 +144,7 @@ export function videoRegion(raw: unknown): VideoRegion | null {
     h: (y1 - y0) / vh,
     pageAspect: vw / vh
   }
+  if (fps > 0) r.fps = Math.min(fps, 240)
   // a thumbnail-sized or mostly hidden video is not worth a stream
   return r.w > 0 && r.h > 0 && r.w * r.h >= 0.02 ? r : null
 }
@@ -164,14 +187,37 @@ export function fitRegion(
  * Run in the tab's page: the biggest playing <video> in view, for `videoRegion`. Main frame only; a video inside
  * a cross-site frame is not found, and that card keeps its picture. Clips to any `overflow: hidden | clip` ancestor
  * (such as YouTube's player container) so surrounding page content never leaks into the crop.
+ *
+ * Asked every second or so for as long as a card streams, so the costly part is remembered in the page between
+ * asks: which ancestors clip and how the video fits, looked up again only when the video changed size or parent (a
+ * layout change, such as theatre mode) or every tenth ask. Its frame rate is measured once per video, size (a
+ * site's lower qualities can have half the frames of its higher ones) and speed, from the media time between a few
+ * of its frames (each is one frame's duration on), and the answer waits for that at most a quarter of a second.
  */
 export const VIDEO_RECT_SCRIPT = `(() => {
-  let best = null, area = 0
+  const K = Symbol.for('panes.videoRect')
+  let st = window[K]
+  if (!st) {
+    st = { fit: new WeakMap(), rate: new WeakMap() }
+    try { Object.defineProperty(window, K, { value: st }) } catch { /* a frozen window: nothing kept */ }
+  }
+  let best = null, area = 0, bestVideo = null
   for (const v of document.querySelectorAll('video')) {
     if (v.paused || v.readyState < 2 || !v.videoWidth || !v.videoHeight) continue
     const r = v.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) continue
-    const fit = getComputedStyle(v).objectFit
+    const rw = Math.round(r.width), rh = Math.round(r.height)
+    let c = st.fit.get(v)
+    if (!c || c.parent !== v.parentElement || c.w !== rw || c.h !== rh || ++c.uses > 10) {
+      const clips = []
+      for (let p = v.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p)
+        if (/(hidden|clip)/.test(s.overflowX + s.overflowY)) clips.push(p)
+      }
+      c = { parent: v.parentElement, w: rw, h: rh, uses: 0, fit: getComputedStyle(v).objectFit, clips }
+      st.fit.set(v, c)
+    }
+    const fit = c.fit
     const ar = v.videoWidth / v.videoHeight
     const cw = fit === 'cover' || fit === 'fill' ? r.width : Math.min(r.width, r.height * ar)
     const ch = fit === 'cover' || fit === 'fill' ? r.height : cw / ar
@@ -179,15 +225,12 @@ export const VIDEO_RECT_SCRIPT = `(() => {
     let y0 = r.top + (r.height - ch) / 2
     let x1 = x0 + cw
     let y1 = y0 + ch
-    for (let p = v.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      const s = getComputedStyle(p)
-      if (/(hidden|clip)/.test(s.overflowX + s.overflowY)) {
-        const pr = p.getBoundingClientRect()
-        x0 = Math.max(x0, pr.left)
-        y0 = Math.max(y0, pr.top)
-        x1 = Math.min(x1, pr.right)
-        y1 = Math.min(y1, pr.bottom)
-      }
+    for (const p of c.clips) {
+      const pr = p.getBoundingClientRect()
+      x0 = Math.max(x0, pr.left)
+      y0 = Math.max(y0, pr.top)
+      x1 = Math.min(x1, pr.right)
+      y1 = Math.min(y1, pr.bottom)
     }
     const vx0 = Math.max(0, x0), vy0 = Math.max(0, y0)
     const vx1 = Math.min(innerWidth, x1), vy1 = Math.min(innerHeight, y1)
@@ -195,10 +238,31 @@ export const VIDEO_RECT_SCRIPT = `(() => {
     const a = Math.max(0, w) * Math.max(0, h)
     if (a > area) {
       area = a
+      bestVideo = v
       best = [vx0, vy0, w, h, innerWidth, innerHeight, w, h]
     }
   }
-  return best
+  if (!best) return null
+  const v = bestVideo
+  const known = st.rate.get(v)
+  if (known && known.src === v.currentSrc && known.size === v.videoWidth && known.speed === v.playbackRate) {
+    return [...best, known.fps]
+  }
+  if (!v.requestVideoFrameCallback) return [...best, 0]
+  return new Promise((done) => {
+    const timer = setTimeout(() => done([...best, 0]), 250)
+    let last = -1, gap = Infinity, n = 0
+    const step = (now, m) => {
+      if (last >= 0 && m.mediaTime > last) gap = Math.min(gap, m.mediaTime - last)
+      last = m.mediaTime
+      if (++n < 4) return void v.requestVideoFrameCallback(step)
+      const fps = gap < Infinity ? v.playbackRate / gap : 0
+      if (fps > 0) st.rate.set(v, { src: v.currentSrc, size: v.videoWidth, speed: v.playbackRate, fps })
+      clearTimeout(timer)
+      done([...best, fps])
+    }
+    v.requestVideoFrameCallback(step)
+  })
 })()`
 
 /**

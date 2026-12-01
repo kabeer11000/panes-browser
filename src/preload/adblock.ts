@@ -12,7 +12,7 @@ import {
  * Runs the lists' scriptlets in the page's own world before any of its scripts, hides the site's own rules'
  * elements, looks up generic rules for the classes and ids that actually appear (the engine keeps them by
  * class and id so a page only pays for the ones it uses), and applies procedural rules. In Standard mode a
- * generic rule is taken back off any element that turns out to hold the site's own content, as Brave does.
+ * generic rule is not used where it would hide the site's own content, as Brave does.
  *
  * Adapted from Brave's content_cosmetic.ts (MPL-2.0); procedural rules run on Brave's own
  * proceduralFilters.ts, unchanged.
@@ -42,7 +42,11 @@ if (start) {
   /** Generic selectors in force, and the sheet that holds them. */
   const generic = new Set<string>()
   let genericSheet: string | null = null
-  /** Standard mode: selectors still to check for the site's own content, and ones found to hold it. */
+  /**
+   * Standard mode: selectors still to check for the site's own content, and ones found to hold it. A selector is
+   * checked before it hides anything, not after: an anti-adblock script's bait (an empty `<div class="adsbox">`
+   * it measures a moment later) is the site's own by this test, and must never be seen hidden, even briefly.
+   */
   const toCheck = new Set<string>()
   const spared = new Set<string>()
 
@@ -81,13 +85,16 @@ if (start) {
       )) as string[]
       let added = false
       for (const s of selectors) {
-        if (generic.has(s) || spared.has(s)) continue
-        generic.add(s)
+        if (generic.has(s) || spared.has(s) || toCheck.has(s)) continue
         if (start.standard) toCheck.add(s)
-        added = true
+        else {
+          generic.add(s)
+          added = true
+        }
       }
       if (added) restyle()
-      if (start.standard && toCheck.size) later(spareFirstParty)
+      // the first batch at once, so a page's ads are not left showing until it is idle
+      if (toCheck.size) spareFirstParty()
     } finally {
       asking = false
     }
@@ -141,6 +148,7 @@ if (start) {
     return text.length >= 30 && text.split(/\s+/).filter(Boolean).length >= 5
   }
 
+  /** Hides the selectors that hold nothing of the site's own, and spares the rest for good. */
   const spareFirstParty = (): void => {
     const batch = Array.from(toCheck).slice(0, 60)
     let changed = false
@@ -152,13 +160,17 @@ if (start) {
       } catch {
         continue
       }
+      let own = false
       for (const el of matches) {
         if (isOwnSubtree(el) || hasText(el)) {
-          generic.delete(selector)
-          spared.add(selector)
-          changed = true
+          own = true
           break
         }
+      }
+      if (own) spared.add(selector)
+      else {
+        generic.add(selector)
+        changed = true
       }
     }
     if (changed) restyle()

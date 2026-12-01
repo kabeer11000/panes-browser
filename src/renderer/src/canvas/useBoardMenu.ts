@@ -353,6 +353,16 @@ export function useBoardMenu({
           if (act === 'open') expandRef.current(id, false)
           else if (act === 'live') expandRef.current(id, true)
           else if (act === 'pop') leaveRef.current(id)
+          else if (act === 'open-private' || act === 'open-tor')
+            // its address in a tab of that kind, beside this card, straight into the preview
+            void window.api.canvas
+              .openKind(url, act === 'open-tor' ? 'tor' : 'private', tab?.id)
+              .then((nid) => {
+                if (nid !== null)
+                  window.dispatchEvent(
+                    new CustomEvent('panes:canvas-show', { detail: { id: nid } })
+                  )
+              })
           else if (act === 'unsplit') window.api.unsplit()
           else if (isShareAct(act)) runShareAct(id, act)
           else if (act === 'play')

@@ -139,3 +139,24 @@
   display: block;
   outline: none;
 }
+
+/* A split mixing kinds: each private or Tor pane wears its kind on its edge (the incognito grey, Tor's purple), the
+   pane with the keyboard more strongly, so which page is which reads at a glance while the window's own colours
+   follow the pane in front (kindEase.ts). Ordinary panes keep the usual edge and accent ring. */
+.cv-live-split .pane[data-kind='private'] {
+  --pane-kind: #8a8aa0;
+}
+.cv-live-split .pane[data-kind='tor'] {
+  --pane-kind: #a974c4;
+}
+.cv-live-split .pane:is([data-kind='private'], [data-kind='tor']) .pane-body {
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--pane-kind) 55%, transparent),
+    var(--shadow-page);
+  transition: box-shadow 180ms ease;
+}
+.cv-live-split .pane.focused:is([data-kind='private'], [data-kind='tor']) .pane-body {
+  box-shadow:
+    0 0 0 2px var(--pane-kind),
+    0 10px 30px -10px color-mix(in srgb, var(--pane-kind) 45%, transparent);
+}

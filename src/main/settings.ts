@@ -48,6 +48,7 @@ export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.quic === 'boolean') out.quic = patch.quic
   if (typeof patch.privacySignal === 'boolean') out.privacySignal = patch.privacySignal
   if (typeof patch.httpsFirst === 'boolean') out.httpsFirst = patch.httpsFirst
+  if (typeof patch.preloadPages === 'boolean') out.preloadPages = patch.preloadPages
   if (typeof patch.linksInBackground === 'boolean') out.linksInBackground = patch.linksInBackground
   if (patch.downloadDir === null) out.downloadDir = null // reset only: a folder comes from the picker (setDownloadDir)
   if (patch.startup === 'newtab' || patch.startup === 'restore') out.startup = patch.startup

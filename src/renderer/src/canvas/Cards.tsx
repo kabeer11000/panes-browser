@@ -13,6 +13,7 @@ import {
 import { noteFontSize } from '@shared/ai/canvasText'
 import { CloseIcon, IncognitoIcon, SpeakerIcon, TorIcon } from '@renderer/components/icons'
 import { CallBadge } from '@renderer/components/CallBadge'
+import { TorProgress } from '@renderer/components/TorProgress'
 import { CaptureBadge } from '@renderer/components/CaptureBadge'
 import { badgeText } from '@shared/attention'
 import { firstPage, type FirstPage } from './pdf'
@@ -26,6 +27,7 @@ import { useBoardLod } from './boardLod'
 import { LiveTab } from './LiveTab'
 import { Grips } from './Grips'
 import { ALL_GRIPS } from './selectionGrips'
+import { frameClass } from './frameClass'
 import { ExpandIcon, MiniPauseIcon, MiniPlayIcon, ReaderIcon, SnapshotIcon } from './icons'
 
 /**
@@ -160,6 +162,8 @@ function Face({
               {m.site && <small>{m.site}</small>}
             </span>
           )}
+          {/* a Tor tab waiting for Tor to be up: how far it has got, on the card itself (the top bar is not here) */}
+          {m.tor && m.loading && <TorProgress variant="card" />}
         </div>
       )
     case 'pdf':
@@ -641,13 +645,7 @@ export const FrameView = memo(function FrameView({
 }: FrameProps): React.JSX.Element {
   return (
     <div
-      className={
-        'cv-frame ' +
-        frame.kind +
-        (frame.color !== undefined ? ` fc${frame.color % FRAME_COLORS}` : '') +
-        (frame.stack ? ' stack' : '') +
-        (selected ? ' sel' : '')
-      }
+      className={frameClass(frame, selected)}
       data-fid={frame.id}
       style={{ ...at(frame.x, frame.y), width: frame.w, height: frame.h }}
     >

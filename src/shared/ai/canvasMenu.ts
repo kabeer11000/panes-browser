@@ -125,6 +125,13 @@ export function cardMenu(f: CardFacts): MenuEntry[] {
     { id: 'open', label: 'Open', keys: 'Enter' },
     { id: 'live', label: 'Open live', disabled: !f.canLive },
     { id: 'pop', label: 'Pop out as a tab', disabled: !f.canPop },
+    // an ordinary web page, again in a tab that keeps no trace (or goes through Tor); never offered for a private one
+    ...(f.link && !f.private
+      ? [
+          { id: 'open-private', label: 'Open in private tab' },
+          { id: 'open-tor', label: 'Open in Tor tab' }
+        ]
+      : []),
     ...(f.split ? [{ id: 'unsplit', label: 'Unsplit' }] : []),
     ...(f.share || f.live ? ['sep' as const] : []),
     ...shareItems(f),

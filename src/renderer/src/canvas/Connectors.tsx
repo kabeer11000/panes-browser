@@ -4,6 +4,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState
 } from 'react'
@@ -33,6 +34,8 @@ import {
   TrashIcon
 } from './icons'
 import { onFollow } from './lift'
+import { overlaps, type Rect } from '@shared/boardCull'
+import { sameDeps } from '@shared/depsCache'
 import { BarButton, BarSep, SelectionBar } from './SelectionBar'
 
 export interface Draft {
@@ -70,10 +73,64 @@ interface Props {
   onDelete: (ids: string[]) => void
   /** The viewport and the board's width now, for placing the style bar. */
   where: () => { view: Viewport; boardW: number }
+  /** On a large board, the area around the screen connectors are mounted in (null: all of them). */
+  area?: Rect | null
   ref?: React.Ref<ConnectorsHandle>
 }
 
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
+/** A board with fewer connectors than this mounts them all. */
+const CULL_LINKS = 60
+/** How far a line may bow or turn past the box round its ends and middle (board units). */
+const LINK_REACH = 120
+
+type Placed = { x: number; y: number; w?: number; h?: number }
+
+/**
+ * What every connector's route is worked out from: the list, and each end's box. Lines between the same places route
+ * the same, so a change elsewhere on the board (a card moved that no line touches) keeps the routes. Elbow lines also
+ * keep out of the cards and notes between their ends (routeAll): with one of them, those count too.
+ */
+function routeInputs(s: CanvasState, list: CanvasConnector[]): unknown[] {
+  // (none: the same empty inputs every time, whatever empty list the board holds)
+  if (!list.length) return []
+  const tied = new Map<string, Placed | undefined>()
+  for (const c of list)
+    for (const e of [c.from, c.to]) {
+      const k = endKey(e)
+      if (k !== null) tied.set(k, undefined)
+    }
+  // one pass over each kind, for only the objects the lines are tied to
+  for (const c of s.cards) if (tied.has(`c${c.id}`)) tied.set(`c${c.id}`, c)
+  for (const n of s.notes) if (tied.has(`n${n.id}`)) tied.set(`n${n.id}`, n)
+  for (const f of s.frames) if (tied.has(`f${f.id}`)) tied.set(`f${f.id}`, f)
+  for (const m of s.marks ?? []) if (!m.pts && tied.has(`m${m.id}`)) tied.set(`m${m.id}`, m)
+  const out: unknown[] = [list]
+  for (const c of list)
+    for (const e of [c.from, c.to]) {
+      const k = endKey(e)
+      const b = k === null ? undefined : tied.get(k)
+      out.push(b?.x, b?.y, b?.w, b?.h)
+    }
+  if (list.some((c) => c.shape === 'elbow')) out.push(s.cards, s.notes)
+  return out
+}
+
+interface Pt {
+  x: number
+  y: number
+}
+/** The box round a route's ends and middle, grown by LINK_REACH. */
+const routeBox = (r: { a: Pt; b: Pt; mid: Pt }): Rect => {
+  const x = Math.min(r.a.x, r.b.x, r.mid.x)
+  const y = Math.min(r.a.y, r.b.y, r.mid.y)
+  return {
+    x: x - LINK_REACH,
+    y: y - LINK_REACH,
+    w: Math.max(r.a.x, r.b.x, r.mid.x) - x + LINK_REACH * 2,
+    h: Math.max(r.a.y, r.b.y, r.mid.y) - y + LINK_REACH * 2
+  }
+}
 
 /** Whether moving these objects changes any connector's route. */
 const movesLines = (s: CanvasState, o: Offsets): boolean => {
@@ -113,6 +170,7 @@ export const Connectors = memo(function Connectors({
   onEditLabel,
   onDelete,
   where,
+  area = null,
   ref
 }: Props): React.JSX.Element {
   // a drawing being dragged (marks): only whether one is, for the handles; where its lines go is written directly
@@ -179,22 +237,44 @@ export const Connectors = memo(function Connectors({
   )
   const list = connectorsOf(state)
   const sel = new Set(selected)
-  const all = routeAll(state, list)
-  const routes = list.map((c, i) => ({ c, r: all[i] }))
+  // the routes, worked out again only when a line or one of its ends changed (a hover, a selection or an edit
+  // elsewhere on the board renders this with the same lines)
+  const inputs = routeInputs(state, list)
+  const [routed, setRouted] = useState(() => ({ inputs, all: routeAll(state, list) }))
+  let all = routed.all
+  if (!sameDeps(routed.inputs, inputs)) {
+    all = routeAll(state, list)
+    // kept for the next render (React's own way of keeping a value worked out during a render)
+    setRouted({ inputs, all })
+  }
+  const routes = useMemo(() => list.map((c, i) => ({ c, r: all[i] })), [list, all])
+  // on a large board, the lines near the screen (and the selected, edited, new and hidden ones)
+  const keepLine = (id: string): boolean =>
+    sel.has(id) || editing === id || fresh === id || draft?.hide === id
+  const drawn =
+    area && routes.length >= CULL_LINKS
+      ? routes.filter(({ c, r }) => keepLine(c.id) || (!!r && overlaps(routeBox(r), area)))
+      : routes
   // what shows now, read back from the paths (a render writes only the props that changed, so a line written while
-  // something moved may still show that): a follow writes only what differs from it
+  // something moved may still show that): a follow writes only what differs from it. One pass over the lines
+  // drawn, and only when the routes or the lines drawn changed.
+  const drawnIds = drawn.map((x) => x.c.id).join(',')
   useLayoutEffect(() => {
     const m = shown.current
     m.clear()
     let differs = false
-    list.forEach((c, i) => {
-      const d = svg.current?.querySelector(`g[data-kid="${c.id}"] > .cv-kline`)?.getAttribute('d')
-      if (!d) return
-      m.set(c.id, d)
-      if (d !== all[i]?.d) differs = true
-    })
+    const want = new Map(drawn.map((x) => [x.c.id, x.r?.d]))
+    for (const line of svg.current?.querySelectorAll('g[data-kid] > .cv-kline') ?? []) {
+      const id = line.parentElement?.getAttribute('data-kid')
+      const d = line.getAttribute('d')
+      if (!id || !d || !want.has(id)) continue
+      m.set(id, d)
+      if (d !== want.get(id)) differs = true
+    }
     dirty.current = differs
-  })
+    // drawn is what drawnIds names, with all's routes (and a line hidden for its draft comes back as React draws it)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, drawnIds, draft?.hide])
   const one = selected.length === 1 ? routes.find((x) => x.c.id === selected[0]) : undefined
 
   // a new connector draws itself in along its length, then its arrowheads appear
@@ -230,7 +310,7 @@ export const Connectors = memo(function Connectors({
         overflow="visible"
         aria-hidden="true"
       >
-        {routes.map(({ c, r }) =>
+        {drawn.map(({ c, r }) =>
           !r || draft?.hide === c.id ? null : (
             <g key={c.id} data-kid={c.id} className={'cv-link' + (sel.has(c.id) ? ' sel' : '')}>
               <path className="cv-khit" d={r.d} data-kid={c.id} />
@@ -301,7 +381,7 @@ export const Connectors = memo(function Connectors({
             )
           })}
       </svg>
-      {routes.map(({ c, r }) =>
+      {drawn.map(({ c, r }) =>
         !r || draft?.hide === c.id || (!c.label && editing !== c.id) ? null : (
           <div
             key={c.id}

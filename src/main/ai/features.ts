@@ -18,7 +18,13 @@ import {
   textSnippet
 } from '@shared/ai/evidence'
 import { isGeneric, splitExt } from '@shared/ai/filenames'
-import { cleanTitle, sanitizeModelTitle, TITLE_MAX, TITLE_TARGET } from '@shared/ai/titles'
+import {
+  cleanTitle,
+  sanitizeModelTitle,
+  TitleCleaner,
+  TITLE_MAX,
+  TITLE_TARGET
+} from '@shared/ai/titles'
 import { documentText, normalizeUrl } from '@shared/ai/urls'
 import type { AiContext } from '@shared/ai/types'
 import type { LocalSuggestion } from '@shared/search'
@@ -129,6 +135,8 @@ export class AiFeatures {
   })
   private titleMap = new Map<string, string>()
   private titleAsked = new Set<string>()
+  // titleFor runs for every tab on every state push: the clean-up's regexes only run for a new title or address
+  private titleCleaner = new TitleCleaner()
   private extracting = new Map<number, NodeJS.Timeout>()
   private groupState = new GroupSuggestionState()
   private suggestions = new Map<number, GroupSuggestion>()
@@ -171,7 +179,7 @@ export class AiFeatures {
   }): string | null {
     const ctx = { private: t.private, tor: t.tor }
     if (!t.title || !this.deps.router.permits('title', ctx)) return null
-    const cleaned = cleanTitle(t.title, t.url)
+    const cleaned = this.titleCleaner.clean(t.title, t.url)
     let out = cleaned.title
     if (cleaned.needsModel) {
       const key = this.titleKey(t.url, t.title)

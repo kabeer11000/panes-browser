@@ -14,7 +14,7 @@ import {
   sanitizeGroupPatch,
   TAB_GROUPS
 } from '@shared/tabgroups'
-import { siteListed } from '@shared/memory'
+import { kindOf } from '@shared/tabkind'
 import { siteKey } from '@shared/sitetheme'
 import { inCall } from '@shared/capture'
 import { driverKeyAllowed, electronKey, pointerOver, type RemoteInput } from '@shared/share/live'
@@ -24,7 +24,9 @@ import { shareItems, type ShareAct, type ShareFacts } from '@shared/ai/canvasMen
 import { bulkOpenList } from '@shared/selection'
 import type { OpenItem, PageMenuPick } from '@shared/types'
 import { pageCaps, zoomPercent } from '@shared/ai/previewBar'
+import { thumbAddress } from '@shared/tabPictures'
 import { holdUnseen } from '../unseen'
+import { encodeJpeg } from '../jpegEncoder'
 import {
   LIVE_VIDEO_SCRIPT,
   PW_CHECK_MS,
@@ -190,8 +192,9 @@ export abstract class TabsCanvas extends TabsEvents {
     if (img.isEmpty()) return null
     const full = img.getSize().width
     const w = Math.min(full, want)
+    // encoded off main (main/jpegEncoder.ts)
     return {
-      jpeg: (w < full ? img.resize({ width: w, quality: 'good' }) : img).toJPEG(quality),
+      jpeg: await encodeJpeg(img, w < full ? { quality, width: w } : { quality }),
       sharp: w >= full
     }
   }
@@ -390,6 +393,23 @@ export abstract class TabsCanvas extends TabsEvents {
     return t && !t.private && !t.tor && t.thumb ? this.pics.get(id) : null
   }
 
+  /** thumbOf without blocking main (a picture may be on disk), and without keeping it in memory over shown ones. */
+  readThumbOf(id: number): Promise<Buffer | null> {
+    const t = this.tabs.get(id)
+    return t && !t.private && !t.tor && t.thumb
+      ? this.pics.read(id, null, false)
+      : Promise.resolve(null)
+  }
+
+  /**
+   * The picture a panes-thumb:// address names (main/index.ts), read without blocking main: a small copy when it
+   * asks for a width. Null when the tab has none.
+   */
+  thumbFor(url: string): Promise<Buffer | null> {
+    const at = thumbAddress(url)
+    return at ? this.pics.read(at.id, at.width) : Promise.resolve(null)
+  }
+
   /** Give a tab with no picture one from the disk cache (an unloaded tab after a restart). */
   /** A picture of the page as it is right now (the canvas preview's, as it closes): the tab's picture from now on. */
   takeThumb(id: number, jpeg: Buffer, takenAt = Date.now()): void {
@@ -451,6 +471,10 @@ export abstract class TabsCanvas extends TabsEvents {
 
   /** A group with no tabs left is gone. */
   protected pruneGroups(): void {
+    // runs on every refresh: walks the tabs only when a group may have emptied (groupsDirty)
+    if (!this.groupsDirty) return
+    this.groupsDirty = false
+    if (this.groups.size === 0) return
     const used = new Set([...this.tabs.values()].map((t) => t.groupId))
     for (const id of this.groups.keys()) if (!used.has(id)) this.groups.delete(id)
   }
@@ -461,6 +485,7 @@ export abstract class TabsCanvas extends TabsEvents {
     const old = tab?.groupId
     if (!tab || old == null) return
     tab.groupId = null
+    this.groupsDirty = true
     this.reorder(placeInGroup(this.own(), this.groupOf, id, old))
   }
 
@@ -469,7 +494,10 @@ export abstract class TabsCanvas extends TabsEvents {
     const tab = this.tabs.get(id)
     if (!tab || tab.pinned === pinned) return
     tab.pinned = pinned
-    if (pinned) tab.groupId = null // a pinned tab stands alone
+    if (pinned) {
+      tab.groupId = null // a pinned tab stands alone
+      this.groupsDirty = true
+    }
     const own = this.own().filter((i) => i !== id)
     const pinnedCount = own.filter((i) => this.tabs.get(i)?.pinned).length
     own.splice(pinnedCount, 0, id)
@@ -618,6 +646,7 @@ export abstract class TabsCanvas extends TabsEvents {
 
   protected ungroup(id: number): void {
     for (const t of this.tabs.values()) if (t.groupId === id) t.groupId = null
+    this.groupsDirty = true
     this.refresh()
   }
 
@@ -711,7 +740,7 @@ export abstract class TabsCanvas extends TabsEvents {
     }
     const wcOf = liveContents(tab)
     const key = wcOf ? siteKey(wcOf.getURL()) : null
-    const siteMuted = !!key && siteListed(key, this.deps.settings.get().mutedSites)
+    const siteMuted = !!key && !!wcOf && this.siteMuted(wcOf.getURL(), tab)
     items.push(
       { type: 'separator' },
       {
@@ -722,7 +751,7 @@ export abstract class TabsCanvas extends TabsEvents {
       {
         label: siteMuted ? 'Unmute site' : 'Mute site',
         enabled: !!key,
-        click: () => key && this.setSiteMuted(key, !siteMuted)
+        click: () => key && this.setSiteMuted(key, !siteMuted, kindOf(tab))
       },
       ...saveItems,
       { type: 'separator' },
@@ -751,11 +780,12 @@ export abstract class TabsCanvas extends TabsEvents {
       this.win,
       [
         { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => this.newTabOrCard() },
-        { label: 'New Tor tab', click: () => this.newTorTab() },
+        // the search, set to that kind: what is typed opens in it (no blank tab, no second popover)
+        { label: 'New Tor tab', click: () => this.newTabOrCard('tor') },
         {
           label: 'New private tab',
           accelerator: 'CmdOrCtrl+Shift+N',
-          click: () => this.newPrivateTab()
+          click: () => this.newTabOrCard('private')
         },
         {
           label: 'Reopen closed tab',
@@ -906,7 +936,7 @@ export abstract class TabsCanvas extends TabsEvents {
         ...when(caps.source, sep, {
           label: 'View page source',
           accelerator: 'CmdOrCtrl+U',
-          click: () => this.viewSource(url)
+          click: () => this.viewSource(url, id)
         }),
         sep,
         {

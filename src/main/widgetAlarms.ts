@@ -1,5 +1,6 @@
 import { Notification, type NativeImage } from 'electron'
 import { alarmsOf, dueAlarms, nextAlarm, type Alarm } from '@shared/widgets'
+import { AlarmBook } from '@shared/alarmBook'
 import type { CanvasService } from './ai/canvas'
 import type { SpaceStore } from './spaces'
 import { JsonStore } from './store'
@@ -19,6 +20,7 @@ export class WidgetAlarms {
   private timer: NodeJS.Timeout | null = null
   /** Shown notifications, held so they (and their click handlers) are not collected while on screen. */
   private shown = new Set<Notification>()
+  private book = new AlarmBook((id) => alarmsOf(id, this.d.canvas.load(id).state?.notes ?? []))
 
   constructor(
     private d: {
@@ -30,13 +32,17 @@ export class WidgetAlarms {
     }
   ) {}
 
-  /** Look at every board again: tell what is due, and wait for the next. Called on start and after each board save. */
-  check(): void {
+  /**
+   * Tell what is due, and wait for the next. Called on start and after each board save, with the space saved: only
+   * that board is read again (the others are as they were last read, see AlarmBook).
+   */
+  check(saved?: number): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    const all: Alarm[] = this.d.spaces
-      .list()
-      .flatMap((s) => alarmsOf(s.id, this.d.canvas.load(s.id).state?.notes ?? []))
+    const all = this.book.all(
+      this.d.spaces.list().map((s) => s.id),
+      saved
+    )
     const now = Date.now()
     const told = new Set(this.told.value.keys)
     for (const a of dueAlarms(all, told, now)) this.notify(a, now - a.at > LATE_MS)

@@ -3,8 +3,10 @@ import type { Session, WebContents } from 'electron'
 import {
   CHROME_OBJECT_SCRIPT,
   chromeMetadata,
+  fixedIdentityHeaders,
   wantsChromeIdentity,
   type Brand,
+  type FixedIdentity,
   type UaMetadata
 } from '@shared/identity'
 
@@ -27,13 +29,18 @@ export function rewriteClientHints(
   session: Session,
   chromeUa: string,
   /** Global Privacy Control is on (the setting): every request says Sec-GPC: 1. */
-  privacySignal: () => boolean = () => false
+  privacySignal: () => boolean = () => false,
+  /** Tor's session: every request says this one identity, whatever the page (no Chrome switch, no real platform). */
+  fixed?: FixedIdentity
 ): void {
   const m = metadataFor(chromeUa)
   // the session's one header listener (Electron allows one): the privacy signal rides here too
   session.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
-    const headers = details.requestHeaders
+    const headers = fixed
+      ? fixedIdentityHeaders(details.requestHeaders, fixed)
+      : details.requestHeaders
     if (privacySignal()) headers['Sec-GPC'] = '1'
+    if (fixed) return callback({ requestHeaders: headers })
     const page =
       details.resourceType === 'mainFrame'
         ? details.url
@@ -56,6 +63,8 @@ interface Identities {
   plain: string
   /** The Chrome user agent for sites that insist on Chrome. */
   chrome: string
+  /** One identity for every page (Tor tabs): user agent, hints, languages, platform and time zone. */
+  fixed?: FixedIdentity
 }
 
 const current = new WeakMap<WebContents, boolean>()
@@ -66,6 +75,24 @@ const current = new WeakMap<WebContents, boolean>()
  * life of the tab (the page-darkening code shares it and must not detach it).
  */
 async function setIdentity(wc: WebContents, ids: Identities, chrome: boolean): Promise<void> {
+  if (ids.fixed) {
+    if (current.has(wc)) return
+    current.set(wc, false)
+    const f = ids.fixed
+    await wc.debugger
+      .sendCommand('Emulation.setUserAgentOverride', {
+        userAgent: f.userAgent,
+        acceptLanguage: f.acceptLanguage,
+        platform: f.platform,
+        userAgentMetadata: f.metadata
+      })
+      .catch(() => undefined)
+    // Date and Intl in the page say UTC, as in every other Tor tab, not the computer's own time zone
+    await wc.debugger
+      .sendCommand('Emulation.setTimezoneOverride', { timezoneId: f.timezone })
+      .catch(() => undefined)
+    return
+  }
   if (current.get(wc) === chrome) return
   current.set(wc, chrome)
   const metadata = chrome ? metadataFor(ids.chrome) : undefined

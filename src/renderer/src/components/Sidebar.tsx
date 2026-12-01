@@ -3,12 +3,17 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent,
   type WheelEvent
 } from 'react'
 import { leaves, type LayoutNode } from '@shared/layout'
+import { itemStarts, overlapping, spanWith, windowPieces } from '@shared/windowing'
+import { useListWindow } from '@renderer/hooks/useListWindow'
+import { useOrderKey } from '@renderer/hooks/useOrderKey'
 import type { TabGroup } from '@shared/tabgroups'
 import type { LoginEdits, PasswordPrompt, Settings, Space, TabInfo, TabsState } from '@shared/types'
 import { TabRow } from './TabRow'
@@ -117,7 +122,9 @@ export const Sidebar = memo(function Sidebar({
   onWheel
 }: Props): React.JSX.Element {
   // the tab shown live to a shared space wears a LIVE tag, so it is never forgotten (liveHost.ts)
-  const liveTabs = new Set(useHostViews().map((v) => v.tabId))
+  const liveKey = useHostViews()
+    .map((v) => v.tabId)
+    .join(',')
   // stable for the memoised rows (TabRow): the latest handler and picked set, read when used
   const downRef = useRef(onTabPointerDown)
   const pickedRef = useRef(picked)
@@ -125,99 +132,175 @@ export const Sidebar = memo(function Sidebar({
     downRef.current = onTabPointerDown
     pickedRef.current = picked
   })
-  const onRowDown = useCallback((e: PointerEvent, id: number) => downRef.current(e, id), [])
+  // The row pressed, until the pointer is let go: a row dragged away keeps its place mounted (see the window below).
+  const [pressed, setPressed] = useState<number | null>(null)
+  const onRowDown = useCallback((e: PointerEvent, id: number) => {
+    setPressed(id)
+    downRef.current(e, id)
+  }, [])
+  useLayoutEffect(() => {
+    if (pressed === null) return
+    const up = (): void => setPressed(null)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [pressed])
   const pickedIds = useCallback(() => [...pickedRef.current], [])
-  const group = layout ? leaves(layout) : []
+  const group = useMemo(() => (layout ? leaves(layout) : []), [layout])
   const [renamingGroup, setRenamingGroup] = useState<number | null>(null)
   useEffect(() => window.api.onRenameGroup(setRenamingGroup), [])
-  const groupById = new Map(tabGroups.map((g) => [g.id, g]))
-  // Which tiles of the split are on screen: a folded group hides all of its tabs but the one you are on.
-  const drawnSplit = tabs
-    .filter((t) => {
-      const g = t.groupId === null ? undefined : groupById.get(t.groupId)
-      return !(g?.collapsed && t.id !== activeId) && group.includes(t.id)
-    })
-    .map((t) => t.id)
   const pairHasActive = group.includes(activeId ?? -1)
-  const countOf = (id: number): number => tabs.filter((t) => t.groupId === id).length
   // the tab you are on is a card that glides from row to row (not each row lighting up on its own)
   const listRef = useRef<HTMLDivElement>(null)
   const gliderRef = useRef<HTMLSpanElement>(null)
   // (while the tab you are on is dragged the list is marked drag-active and the card hides: see DragMarks)
   const glides = !pairHasActive
-  const rowsKey = `${activeSpaceId}|${activeId}|${tabs.map((t) => t.id).join(',')}|${rowH}`
+  const orderKey = useOrderKey(tabs)
+  const rowsKey = `${activeSpaceId}|${activeId}|${orderKey}|${rowH}`
   useGlider(listRef, gliderRef, '.tab-row.active', rowsKey, !glides)
   // the tab you are on wears the colour of the page it flows into (only when it joins the page: .tabs-join)
-  useJoinColor(listRef, `${rowsKey}|${layout ? leaves(layout).join(',') : ''}`, true)
-
-  const headerFor = (g: TabGroup): React.JSX.Element => (
-    <TabGroupHeader
-      key={`g${g.id}`}
-      group={g}
-      count={countOf(g.id)}
-      members={tabs.filter((t) => t.groupId === g.id)}
-      height={Math.round(rowH * 0.78)}
-      renaming={renamingGroup === g.id}
-      onStartRename={() => setRenamingGroup(g.id)}
-      onDoneRenaming={() => setRenamingGroup(null)}
-    />
-  )
+  useJoinColor(listRef, `${rowsKey}|${group.join(',')}`, true)
+  const headH = Math.round(rowH * 0.78)
 
   // The rows and group labels, in and out by a light keyed presence (useKeyedPresence): a change of the list (the
-  // drop of a split, a reorder) draws only the rows that changed, not all of them through AnimatePresence.
-  const listItems: React.JSX.Element[] = tabs.flatMap((t, i) => {
-    const tg = t.groupId === null ? undefined : groupById.get(t.groupId)
-    // A folded group shows only its header (and the tab you are on, so you never lose it).
-    if (tg?.collapsed && t.id !== activeId) {
-      return tg && tabs[i - 1]?.groupId !== t.groupId ? [headerFor(tg)] : []
+  // drop of a split, a reorder) draws only the rows that changed, not all of them through AnimatePresence. Worked out
+  // again only when what they show changes, not when the list scrolls.
+  const listItems = useMemo(() => {
+    const liveTabs = new Set(liveKey ? liveKey.split(',').map(Number) : [])
+    const groupById = new Map(tabGroups.map((g) => [g.id, g]))
+    const members = new Map<number, TabInfo[]>()
+    for (const t of tabs) {
+      if (t.groupId === null) continue
+      const m = members.get(t.groupId)
+      if (m) m.push(t)
+      else members.set(t.groupId, [t])
     }
-    const header = tg && tabs[i - 1]?.groupId !== t.groupId ? headerFor(tg) : null
-    const gi = group.indexOf(t.id)
-    const inSplit = gi !== -1
-    // The split as drawn (a folded group hides some tiles): its first and last tile carry the curved ends.
-    const firstDrawn = inSplit && drawnSplit[0] === t.id
-    const lastDrawn = inSplit && drawnSplit[drawnSplit.length - 1] === t.id
-    const lone = t.id === activeId && !inSplit
-    const footTop = lone || (pairHasActive && firstDrawn)
-    const footBottom = lone || (pairHasActive && lastDrawn)
-    const row = (
-      <TabRow
-        key={t.id}
-        tab={t}
-        className={
-          'tab-row' +
-          (t.id === activeId ? ' active' : '') +
-          (picked.has(t.id) ? ' picked' : '') +
-          (t.pinned ? ' pinned' : '') +
-          (tg ? ' grouped' : '') +
-          (inSplit ? ' in-split' : '') +
-          (inSplit && pairHasActive ? ' pair-active' : '') +
-          (firstDrawn ? ' pair-first' : '') +
-          (lastDrawn ? ' pair-last' : '') +
-          (t.unloaded ? ' unloaded' : '') +
-          (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
-          (t.attention.call === 'ringing' ? ' ringing' : '') +
-          (gi === 0 ? ' group-first' : '') +
-          (inSplit && gi === group.length - 1 ? ' group-last' : '')
+    // Which tiles of the split are on screen: a folded group hides all of its tabs but the one you are on.
+    const drawnSplit = tabs
+      .filter((t) => {
+        const g = t.groupId === null ? undefined : groupById.get(t.groupId)
+        return !(g?.collapsed && t.id !== activeId) && group.includes(t.id)
+      })
+      .map((t) => t.id)
+    const headerFor = (g: TabGroup): React.JSX.Element => {
+      const m = members.get(g.id) ?? []
+      return (
+        <TabGroupHeader
+          key={`g${g.id}`}
+          group={g}
+          count={m.length}
+          members={m}
+          height={headH}
+          renaming={renamingGroup === g.id}
+          onStartRename={() => setRenamingGroup(g.id)}
+          onDoneRenaming={() => setRenamingGroup(null)}
+        />
+      )
+    }
+    return tabs
+      .flatMap((t, i) => {
+        const tg = t.groupId === null ? undefined : groupById.get(t.groupId)
+        // A folded group shows only its header (and the tab you are on, so you never lose it).
+        if (tg?.collapsed && t.id !== activeId) {
+          return tg && tabs[i - 1]?.groupId !== t.groupId ? [headerFor(tg)] : []
         }
-        rowH={rowH}
-        groupColor={tg?.color ?? null}
-        footTop={footTop}
-        footBottom={footBottom}
-        inSplit={inSplit}
-        isActive={t.id === activeId}
-        live={liveTabs.has(t.id)}
-        picked={picked.has(t.id)}
-        onDown={onRowDown}
-        pickedIds={pickedIds}
-      />
-    )
-    return header ? [header, row] : [row]
-  })
+        const header = tg && tabs[i - 1]?.groupId !== t.groupId ? headerFor(tg) : null
+        const gi = group.indexOf(t.id)
+        const inSplit = gi !== -1
+        // The split as drawn (a folded group hides some tiles): its first and last tile carry the curved ends.
+        const firstDrawn = inSplit && drawnSplit[0] === t.id
+        const lastDrawn = inSplit && drawnSplit[drawnSplit.length - 1] === t.id
+        const lone = t.id === activeId && !inSplit
+        const footTop = lone || (pairHasActive && firstDrawn)
+        const footBottom = lone || (pairHasActive && lastDrawn)
+        const row = (
+          <TabRow
+            key={t.id}
+            tab={t}
+            className={
+              'tab-row' +
+              (t.id === activeId ? ' active' : '') +
+              (picked.has(t.id) ? ' picked' : '') +
+              (t.pinned ? ' pinned' : '') +
+              (tg ? ' grouped' : '') +
+              (inSplit ? ' in-split' : '') +
+              (inSplit && pairHasActive ? ' pair-active' : '') +
+              (firstDrawn ? ' pair-first' : '') +
+              (lastDrawn ? ' pair-last' : '') +
+              (t.unloaded ? ' unloaded' : '') +
+              (t.attention.unseen || t.attention.count > 0 ? ' attn' : '') +
+              (t.attention.call === 'ringing' ? ' ringing' : '') +
+              (gi === 0 ? ' group-first' : '') +
+              (inSplit && gi === group.length - 1 ? ' group-last' : '')
+            }
+            rowH={rowH}
+            groupColor={tg?.color ?? null}
+            footTop={footTop}
+            footBottom={footBottom}
+            inSplit={inSplit}
+            isActive={t.id === activeId}
+            live={liveTabs.has(t.id)}
+            picked={picked.has(t.id)}
+            onDown={onRowDown}
+            pickedIds={pickedIds}
+          />
+        )
+        return header ? [header, row] : [row]
+      })
+      .map((node) => ({ key: String(node.key), node }))
+  }, [
+    tabs,
+    tabGroups,
+    activeId,
+    group,
+    pairHasActive,
+    picked,
+    liveKey,
+    rowH,
+    headH,
+    renamingGroup,
+    onRowDown,
+    pickedIds
+  ])
   const listNodes = useKeyedPresence(
-    listItems.map((node) => ({ key: String(node.key), node })),
+    listItems,
     LIST_EXIT_MS,
     activeSpaceId // the list is remounted per space (below): it starts over too
+  )
+
+  // Windowed (shared/windowing.ts): only the rows near the part of the list in view are mounted, each run of the
+  // others stood in for by one empty block of its height, so with thousands of tabs a render, a style pass or a layout
+  // of the list touches a few dozen rows. Rows have fixed heights (rowH, a label 0.78 of it), so where each one sits
+  // is known without mounting it. Mounted wherever they are: the tab you are on and the split's tiles (the gliding
+  // card and the page colour are measured from them), and, while a row is pressed, every row between it and the view,
+  // so a dragged tab, the rows it passes and the slot it opens are one unbroken run (useTabSlide works out the slide
+  // from the rows' boxes) however far the list scrolls under it.
+  const view = useListWindow(listRef, 'y', activeSpaceId)
+  const sizes = useMemo(
+    () => listNodes.map((n) => (String(n.key).startsWith('g') ? headH : rowH)),
+    [listNodes, headH, rowH]
+  )
+  const starts = useMemo(() => itemStarts(sizes, view.gap, view.pad), [sizes, view.gap, view.pad])
+  const indexOf = useMemo(() => new Map(listNodes.map((n, i) => [String(n.key), i])), [listNodes])
+  const at = (id: number): number => indexOf.get(String(id)) ?? -1
+  let range = overlapping(starts, sizes, view.from, view.to)
+  if (pressed !== null)
+    range = spanWith(range, (group.includes(pressed) ? group : [pressed]).map(at))
+  const listShown = windowPieces(starts, sizes, range, [at(activeId ?? -1), ...group.map(at)]).map(
+    (p) =>
+      p.kind === 'item' ? (
+        listNodes[p.index]
+      ) : (
+        <div
+          key={`space-${p.from}`}
+          className="list-space"
+          aria-hidden="true"
+          style={{ height: p.size, flex: 'none' }}
+        />
+      )
   )
 
   return (
@@ -330,7 +413,7 @@ export const Sidebar = memo(function Sidebar({
         }}
       >
         <span className="tab-glider" ref={gliderRef} aria-hidden="true" />
-        {listNodes}
+        {listShown}
         <button className="tab-row new" onClick={() => window.api.createTab()}>
           <PlusIcon />
           <span className="tab-title">New tab</span>

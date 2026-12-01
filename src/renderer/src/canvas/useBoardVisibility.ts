@@ -14,6 +14,9 @@ import {
 } from 'react'
 import { CARD_H, CARD_W, type CanvasState, type Viewport } from '@shared/ai/canvas'
 import { cardsIn, sweptView, worldView } from '@shared/boardView'
+import { SpatialIndex } from '@shared/farView'
+import { cullArea, type Rect } from '@shared/boardCull'
+import { farBridge } from './farBridge'
 import { boardMoving, onBoardMotion } from './boardMotion'
 import { isMirror } from '@shared/share/doc'
 import { fullPic } from './pics'
@@ -52,7 +55,8 @@ export function useBoardVisibility({
   setWordsOff,
   moveRef,
   prepareRef,
-  wantDom
+  wantDom,
+  setCull
 }: {
   stRef: RefObject<CanvasState | null>
   size: () => { w: number; h: number }
@@ -79,6 +83,8 @@ export function useBoardVisibility({
   prepareRef: RefObject<(rest: Viewport) => void>
   /** Whether a card in view should be an element (the GPU layer draws the others, see useFarView). */
   wantDom: RefObject<(id: number) => boolean>
+  /** The area around the screen the board's sections, notes and drawings are mounted in (see boardCull). */
+  setCull?: Dispatch<SetStateAction<Rect | null>>
 }): {
   saveSoon: () => void
   updateVisible: (v: Viewport) => void
@@ -92,6 +98,24 @@ export function useBoardVisibility({
   const visAskedAt = useRef(0)
   const visLater = useRef<number | undefined>(undefined)
   const updateVisibleRef = useRef<(v: Viewport) => void>(() => undefined)
+  /** Every card by where it is (full card boxes), and each one's place in the board's order: made once per cards. */
+  const allIndex = useRef<{
+    cards: CanvasState['cards']
+    index: SpatialIndex<CanvasState['cards'][number] & { w: number; h: number }>
+    order: Map<number, number>
+  } | null>(null)
+  const cardIndex = (cards: CanvasState['cards']): NonNullable<typeof allIndex.current> => {
+    const have = allIndex.current
+    if (have && have.cards === cards) return have
+    const made = {
+      cards,
+      index: new SpatialIndex(cards.map((c) => ({ ...c, w: c.w ?? CARD_W, h: c.h ?? CARD_H }))),
+      order: new Map(cards.map((c, i) => [c.id, i]))
+    }
+    allIndex.current = made
+    return made
+  }
+  const cullNow = useRef<Rect | null>(null)
   const visAt = useRef<{
     x: number
     y: number
@@ -119,7 +143,9 @@ export function useBoardVisibility({
         was.h === h
       if (!near) visAt.current = { x: v.x, y: v.y, k: v.k, cards: s.cards, w, h }
       const next = new Set<number>()
-      for (const c of near ? [] : s.cards) {
+      // with the GPU layer, only the cards it cannot draw and the ones in use can be elements: those alone are asked
+      // about, not every card on the board each frame of a zoom
+      for (const c of near ? [] : (farBridge.domCandidates?.(s) ?? s.cards)) {
         const cw = c.w ?? CARD_W
         const ch = c.h ?? CARD_H
         if (
@@ -139,6 +165,14 @@ export function useBoardVisibility({
       // settles (then this runs again, exactly). A zoom changed the set nearly every step, and each change rendered the
       // whole board again: 28 renders in 30 wheel steps. Growth is asked for at most every VIS_MOVING_MS, the rest at rest.
       const moving = boardMoving()
+      // the sections, notes and drawings mounted: around the screen, moved only once the view leaves that area
+      if (setCull) {
+        const area = cullArea(cullNow.current, view, 0.5, !moving)
+        if (area !== cullNow.current) {
+          cullNow.current = area
+          startTransition(() => setCull(area))
+        }
+      }
       const want = moving ? new Set([...asked, ...next]) : next
       if (!near && !(asked.size === want.size && [...want].every((i) => asked.has(i)))) {
         const now = performance.now()
@@ -158,14 +192,12 @@ export function useBoardVisibility({
       // main takes fresh pictures only of the tabs on screen; told once the view has settled
       window.clearTimeout(inViewTimer.current)
       inViewTimer.current = window.setTimeout(() => {
-        const inSight = (stRef.current?.cards ?? []).filter(
-          (c) =>
-            (c.id > 0 || isMirror(c.id)) &&
-            c.x < view.x + view.w &&
-            c.x + (c.w ?? CARD_W) > view.x &&
-            c.y < view.y + view.h &&
-            c.y + (c.h ?? CARD_H) > view.y
-        )
+        // from the index of where the cards are, in the board's order (the sharper pictures below go in that order)
+        const all = cardIndex(stRef.current?.cards ?? [])
+        const inSight = all.index
+          .within(view)
+          .filter((c) => c.id > 0 || isMirror(c.id))
+          .sort((a, b) => (all.order.get(a.id) ?? 0) - (all.order.get(b.id) ?? 0))
         // this person's tabs (main pictures them); the others' tabs count as on screen here too (their live picture)
         const shown = new Set(inSight.filter((c) => c.id > 0).map((c) => c.id))
         const seen = new Set(inSight.map((c) => c.id))
@@ -174,7 +206,7 @@ export function useBoardVisibility({
         // one at a time, out of sight)
         const dpr = window.devicePixelRatio || 1
         const sharpen: Array<{ id: number; width: number }> = []
-        for (const c of stRef.current?.cards ?? []) {
+        for (const c of inSight) {
           if (!shown.has(c.id)) continue
           const src = thumbsRef.current[c.id]
           const have = src ? (fullPic(src)?.naturalWidth ?? 0) : 0
@@ -188,7 +220,7 @@ export function useBoardVisibility({
         )
       }, 300)
     },
-    [inViewTimer, lastView, setOnScreen, setVis, spaceIdRef, stRef, thumbsRef]
+    [inViewTimer, lastView, setOnScreen, setVis, spaceIdRef, stRef, thumbsRef, setCull]
   )
 
   const saveNow = useCallback((): void => {
@@ -242,7 +274,7 @@ export function useBoardVisibility({
       if (!s || !now || w === 0 || !boardMoving()) return
       const path = sweptView(worldView(now, w, h, MARGIN), worldView(rest, w, h, MARGIN))
       const asked = visAsked.current
-      const add = cardsIn(s.cards, path, CARD_W, CARD_H).filter(
+      const add = cardsIn(farBridge.domCandidates?.(s) ?? s.cards, path, CARD_W, CARD_H).filter(
         (id) => !asked.has(id) && wantDom.current(id)
       )
       if (add.length === 0) return

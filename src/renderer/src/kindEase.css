@@ -1,0 +1,56 @@
+/* The window's colours ease (about 180 ms) as a private or Tor page comes to the front or leaves it, instead of flipping
+   in one frame (kindEase.ts sets data-kind-ease for the change only). Custom properties only transition once they are
+   registered with a type: the theme's own inputs are, and everything mixed from them (the chrome, cards, popovers)
+   follows them frame by frame. Only plain colours and the tint are registered; values mixed from others are left
+   alone, so they are worked out again from the eased inputs rather than eased twice. */
+@property --space {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #6e7bff;
+}
+@property --space2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #6e7bff;
+}
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #8b8bff;
+}
+@property --space-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #8b8bff;
+}
+@property --tint {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 30%;
+}
+/* the light and dark canvas: a private page turns a light window dark */
+@property --bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #151518;
+}
+@property --fg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f2f2f4;
+}
+:root[data-kind-ease] {
+  transition:
+    --space 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --space2 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --accent 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --space-accent 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --tint 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --bg 180ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    --fg 180ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-kind-ease] {
+    transition: none;
+  }
+}

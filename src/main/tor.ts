@@ -3,9 +3,12 @@ import { spawn, type ChildProcess } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import { gunzipSync } from 'zlib'
+import { connect } from 'net'
 import { readTar } from '@shared/untar'
 import {
   buildTorrc,
+  newIdentityAccepted,
+  newIdentityCommands,
   parseBootstrap,
   snowflakeBridges,
   snowflakeProgram,
@@ -38,6 +41,8 @@ export class TorManager {
   private proc: ChildProcess | null = null
   private listeners = new Set<(s: TorStatus) => void>()
   private port = 0
+  /** The control port (127.0.0.1, cookie authentication), used only for a new identity; 0 while Tor is not running. */
+  private controlPort = 0
   private starting: Promise<void> | null = null
   private status: TorStatus = {
     state: 'off',
@@ -88,6 +93,44 @@ export class TorManager {
     return this.starting
   }
 
+  private get cookieFile(): string {
+    return join(this.root, 'data', 'control_auth_cookie')
+  }
+
+  /**
+   * A new identity, as Tor Browser's: every connection from now on goes over new circuits, so a Tor tab opened next
+   * cannot be linked to the ones closed before it by the exit it comes from. Asked over Tor's control port (only on
+   * 127.0.0.1, signed in with the cookie Tor wrote to its data folder). If Tor cannot be asked (the cookie is not
+   * there, it does not answer, it refuses), it is stopped instead: the next Tor tab starts it again, on new circuits.
+   */
+  async newIdentity(): Promise<void> {
+    if (!this.proc || this.status.state !== 'ready' || !this.controlPort) return
+    const ok = await this.signal().catch(() => false)
+    if (!ok) this.stop()
+  }
+
+  private signal(): Promise<boolean> {
+    const cookie = readFileSync(this.cookieFile)
+    return new Promise((resolve) => {
+      let reply = ''
+      const sock = connect({ host: '127.0.0.1', port: this.controlPort })
+      const done = (ok: boolean): void => {
+        clearTimeout(timer)
+        sock.destroy()
+        resolve(ok)
+      }
+      const timer = setTimeout(() => done(false), 5000)
+      sock.once('connect', () => sock.write(newIdentityCommands(cookie)))
+      sock.on('data', (chunk: Buffer) => {
+        reply += chunk.toString('latin1')
+        if (newIdentityAccepted(reply)) done(true)
+        else if (/^[45]\d\d /m.test(reply)) done(false)
+      })
+      sock.once('error', () => done(false))
+      sock.once('close', () => done(newIdentityAccepted(reply)))
+    })
+  }
+
   stop(): void {
     this.stopProcess()
     this.set({ state: 'off', progress: 0, message: '' })
@@ -96,6 +139,7 @@ export class TorManager {
   private stopProcess(): void {
     const p = this.proc
     this.proc = null
+    this.controlPort = 0
     if (p && !p.killed) p.kill()
   }
 
@@ -126,6 +170,7 @@ export class TorManager {
     const ptExec = join('pluggable_transports', program)
 
     this.port = await freePort()
+    this.controlPort = await freePort()
     const dataDir = join(this.root, 'data')
     mkdirSync(dataDir, { recursive: true })
     const torrc = join(this.root, 'torrc')
@@ -136,6 +181,7 @@ export class TorManager {
         dataDir,
         geoip: join(dir, 'data', 'geoip'),
         geoip6: join(dir, 'data', 'geoip6'),
+        control: { port: this.controlPort, cookieFile: this.cookieFile },
         snowflake: snowflake ? { exec: ptExec, bridges } : undefined
       })
     )

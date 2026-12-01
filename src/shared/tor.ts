@@ -49,6 +49,9 @@ export function torBundleFor(platform: string, arch: string): TorBundle | null {
 
 export interface TorrcOptions {
   socksPort: number
+  /** Tor's control port, on 127.0.0.1 only, with cookie authentication (the cookie file is `cookieFile`). Panes uses
+   *  it for one thing: a new identity (fresh circuits) once the last Tor tab is closed. Omitted: no control port. */
+  control?: { port: number; cookieFile: string }
   dataDir: string
   geoip: string
   geoip6: string
@@ -63,8 +66,16 @@ const path = (p: string): string => `"${p.replaceAll('\\', '/')}"`
 
 export function buildTorrc(o: TorrcOptions): string {
   const lines = [
-    `SocksPort 127.0.0.1:${o.socksPort} IsolateSOCKSAuth`,
-    'ControlPort 0',
+    // every site gets circuits of its own (IsolateDestAddr/IsolateDestPort): an exit relay sees one site's traffic,
+    // not a person's whole browsing, and sites cannot link visits by the exit they share
+    `SocksPort 127.0.0.1:${o.socksPort} IsolateSOCKSAuth IsolateDestAddr IsolateDestPort`,
+    ...(o.control
+      ? [
+          `ControlPort 127.0.0.1:${o.control.port}`,
+          'CookieAuthentication 1',
+          `CookieAuthFile ${path(o.control.cookieFile)}`
+        ]
+      : ['ControlPort 0']),
     `DataDirectory ${path(o.dataDir)}`,
     `GeoIPFile ${path(o.geoip)}`,
     `GeoIPv6File ${path(o.geoip6)}`,
@@ -81,6 +92,24 @@ export function buildTorrc(o: TorrcOptions): string {
     )
   }
   return lines.join('\n') + '\n'
+}
+
+/**
+ * What to send Tor's control port for a new identity: sign in with the cookie (as hex), then NEWNYM (new circuits for
+ * every new connection, as Tor Browser's New Identity does), then close.
+ */
+export function newIdentityCommands(cookie: Uint8Array): string {
+  const hex = Array.from(cookie, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `AUTHENTICATE ${hex}\r\nSIGNAL NEWNYM\r\nQUIT\r\n`
+}
+
+/** Whether the control port's replies to newIdentityCommands say both the sign-in and NEWNYM worked ("250 OK" each). */
+export function newIdentityAccepted(reply: string): boolean {
+  const codes = reply
+    .split(/\r?\n/)
+    .filter((l) => /^\d{3}[ -]/.test(l))
+    .map((l) => l.slice(0, 3))
+  return codes.length >= 2 && codes[0] === '250' && codes[1] === '250'
 }
 
 /** "Bootstrapped 45% (loading_descriptors): ..." from Tor's log: the percentage, or null for other lines. */

@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useMemo, type RefObject } from 'react'
 import {
   moveToFrame,
   OTHER_ID,
@@ -48,14 +48,19 @@ export function useBoardTabSync({
   tries: RefObject<Map<string, number>>
   spaceId: number
 }): void {
-  const sig =
-    allTabs
-      .map((t) => `${t.id}|${t.private || t.tor ? 1 : 0}|${t.private || t.tor ? '' : t.url}`)
-      .join(',') +
-    // a tab taken over as a card's live page stops being a card of its own
-    `#${Object.values(st?.items ?? {})
-      .flatMap((it) => (it.tab !== undefined ? [it.tab] : []))
-      .join(',')}`
+  // joined again only when the tabs or the items change (every tab's address, each render, cost thousands of strings)
+  const items = st?.items
+  const sig = useMemo(
+    () =>
+      allTabs
+        .map((t) => `${t.id}|${t.private || t.tor ? 1 : 0}|${t.private || t.tor ? '' : t.url}`)
+        .join(',') +
+      // a tab taken over as a card's live page stops being a card of its own
+      `#${Object.values(items ?? {})
+        .flatMap((it) => (it.tab !== undefined ? [it.tab] : []))
+        .join(',')}`,
+    [allTabs, items]
+  )
   useEffect(() => {
     if (phaseRef.current === 'loading') return
     let added: number[] = []

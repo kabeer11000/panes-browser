@@ -8,6 +8,7 @@ import { unseenShim } from '@shared/unseen'
 import { installAutoscroll } from './autoscroll'
 import { installFormFill } from './formFill'
 import { installAutofill } from './autofill'
+import { installLinkHover } from './linkHover'
 
 // Every frame of every tab, at document start, in the page's own world (see shared/passkeys.ts).
 webFrame.executeJavaScript(PASSKEY_SHIM).catch(() => undefined)
@@ -212,6 +213,8 @@ if (/^https?:$/.test(location.protocol)) {
   }
   for (const type of ['playing', 'pause', 'ended', 'volumechange'])
     document.addEventListener(type, mediaChanged, true)
+  // a link's site connected to while the pointer rests on it (main/prefetch.ts), from the top frame only
+  if (window === window.top) installLinkHover()
   // navigator.share (Electron has none): Panes' own share menu, from the top frame only
   if (window === window.top)
     try {

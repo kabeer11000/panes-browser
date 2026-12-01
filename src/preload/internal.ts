@@ -26,6 +26,16 @@ if (location.protocol === 'panes:') {
       mo.observe(document, { childList: true })
     }
   }
+  // the window's colours changed while the page is open (a Tor tab came to the front, or left it): worn at once
+  ipcRenderer.on('int:theme', (_e, raw: unknown) => {
+    const t = parsePageTheme(raw)
+    if (t && document.documentElement)
+      applyPageTheme(
+        document.documentElement,
+        t,
+        matchMedia('(prefers-color-scheme: dark)').matches
+      )
+  })
   const api: InternalApi = {
     theme,
     updateState: () => ipcRenderer.invoke('int:update-state'),
@@ -139,7 +149,16 @@ if (location.protocol === 'panes:') {
     },
     deleteImportedPasswordsFile: () => ipcRenderer.invoke('int:import-passwords-delete'),
     importBookmarksFile: () => ipcRenderer.invoke('int:import-bookmarks-file'),
-    certProceed: (url) => ipcRenderer.invoke('int:cert-proceed', url)
+    certProceed: (url) => ipcRenderer.invoke('int:cert-proceed', url),
+    httpProceed: (url) => ipcRenderer.invoke('int:http-proceed', url),
+    onTheme: (cb) => {
+      const listener = (_e: unknown, raw: unknown): void => {
+        const t = parsePageTheme(raw)
+        if (t) cb(t)
+      }
+      ipcRenderer.on('int:theme', listener)
+      return () => ipcRenderer.removeListener('int:theme', listener)
+    }
   }
   contextBridge.exposeInMainWorld('panesInternal', api)
 } else {

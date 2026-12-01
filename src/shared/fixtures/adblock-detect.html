@@ -1,0 +1,214 @@
+<!doctype html>
+<!--
+  Ad blocker detection checks, for trying Panes' blocker by hand. Not part of any build.
+
+  Run it:
+    1. Serve this folder over http (the blocker's page side only runs in http(s) frames, not file://):
+         bunx serve src/shared/fixtures -l 8765
+       (or: python -m http.server 8765 -d src/shared/fixtures)
+    2. In Panes, with the ad blocker on and localhost not in its exceptions, open
+         http://localhost:8765/adblock-detect.html
+    3. Every row should read PASS after about three seconds. Try it in Standard and in Aggressive mode: the bait rows
+       are expected to fail in Aggressive mode, which hides generic ad elements without sparing the site's own.
+    4. For comparison, open it in another browser without an ad blocker (all PASS) and with uBlock Origin.
+
+  The checks are the common ones anti-adblock scripts use: a bait element measured after a delay, a known ad
+  script's load and error events and the globals it defines, a fetch probe of that script, and native-code checks
+  on functions blockers patch. On YouTube itself, see the manual checks listed with src/shared/youtube.ts.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ad blocker detection checks</title>
+    <style>
+      body {
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        margin: 24px;
+        background: #fff;
+        color: #111;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      td {
+        padding: 4px 12px;
+        border-bottom: 1px solid #ddd;
+        vertical-align: top;
+      }
+      .pass {
+        color: #0a7d32;
+        font-weight: 600;
+      }
+      .fail {
+        color: #b3261e;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Ad blocker detection checks</h1>
+    <table id="results"></table>
+
+    <ins
+      class="adsbygoogle"
+      style="display: block; width: 300px; height: 0"
+      data-ad-client="ca-pub-0000000000000000"
+    ></ins>
+
+    <script>
+      const rows = document.getElementById('results')
+      const report = (name, ok, detail = '') => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `<td class="${ok ? 'pass' : 'fail'}">${ok ? 'PASS' : 'FAIL'}</td><td>${name}</td><td>${detail}</td>`
+        rows.appendChild(tr)
+      }
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      const nativeLooking = (fn, name) =>
+        Function.prototype.toString.call(fn) === `function ${name}() { [native code] }`
+
+      // 1. bait elements, measured the way BlockAdBlock and its copies do
+      const baits = [
+        'adsbox',
+        'ad-banner',
+        'pub_300x250 pub_300x250m pub_728x90 text-ad textAd text_ad text_ads text-ads text-ad-links',
+        'ad-placement ad-placeholder adbadge BannerAd'
+      ].map((cls) => {
+        const el = document.createElement('div')
+        el.className = cls
+        el.innerHTML = '&nbsp;'
+        el.style.cssText = 'width:1px;height:1px;position:absolute;left:-10000px;top:-1000px'
+        document.body.appendChild(el)
+        return el
+      })
+
+      // 2. the AdSense script, the way the AdSense snippet loads it
+      let scriptState = 'pending'
+      const s = document.createElement('script')
+      s.async = true
+      s.crossOrigin = 'anonymous'
+      s.src =
+        'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0000000000000000'
+      s.onload = () => (scriptState = 'load')
+      s.onerror = () => (scriptState = 'error')
+      document.head.appendChild(s)
+
+      // 3. YouTube's old status script, without CORS
+      let statusState = 'pending'
+      const st = document.createElement('script')
+      st.src = 'https://static.doubleclick.net/instream/ad_status.js'
+      st.onload = () => (statusState = 'load')
+      st.onerror = () => (statusState = 'error')
+      document.head.appendChild(st)
+
+      ;(async () => {
+        // 4. a fetch probe, as just-detect-adblock and others make it
+        let fetchOk = false
+        let fetchDetail = ''
+        try {
+          await fetch(
+            new Request('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', {
+              method: 'HEAD',
+              mode: 'no-cors'
+            })
+          )
+          fetchOk = true
+        } catch (e) {
+          fetchDetail = String(e)
+        }
+
+        await wait(3000)
+
+        baits.forEach((el, i) => {
+          const cs = getComputedStyle(el)
+          const ok =
+            el.offsetParent !== null &&
+            el.offsetHeight > 0 &&
+            el.offsetWidth > 0 &&
+            el.clientHeight > 0 &&
+            cs.display !== 'none' &&
+            cs.visibility !== 'hidden' &&
+            document.body.contains(el)
+          report(
+            `bait ${i + 1}: .${el.className.split(' ')[0]}`,
+            ok,
+            `display ${cs.display}, height ${el.offsetHeight}`
+          )
+        })
+        report('adsbygoogle.js loads (crossorigin)', scriptState === 'load', scriptState)
+        report(
+          'adsbygoogle defined and loaded',
+          typeof window.adsbygoogle === 'object' && window.adsbygoogle.loaded === true,
+          String(window.adsbygoogle && window.adsbygoogle.loaded)
+        )
+        report('ad_status.js loads', statusState === 'load', statusState)
+        report(
+          'google_ad_status set',
+          window.google_ad_status === 1,
+          String(window.google_ad_status)
+        )
+        report('fetch probe of adsbygoogle.js resolves', fetchOk, fetchDetail)
+
+        // 5. native-code checks on what blockers commonly patch
+        for (const [fn, name] of [
+          [window.fetch, 'fetch'],
+          [JSON.parse, 'parse'],
+          [Response.prototype.json, 'json'],
+          [XMLHttpRequest.prototype.open, 'open'],
+          [window.setTimeout, 'setTimeout'],
+          [EventTarget.prototype.addEventListener, 'addEventListener'],
+          [Function.prototype.toString, 'toString']
+        ]) {
+          report(
+            `${name} looks native`,
+            nativeLooking(fn, name),
+            Function.prototype.toString.call(fn)
+          )
+        }
+
+        // 6. the same check from a fresh frame, whose toString was never patched
+        const frame = document.createElement('iframe')
+        frame.style.display = 'none'
+        document.body.appendChild(frame)
+        const freshToString = frame.contentWindow.Function.prototype.toString
+        report(
+          'JSON.parse looks native to a fresh frame',
+          freshToString.call(JSON.parse) === 'function parse() { [native code] }',
+          freshToString.call(JSON.parse)
+        )
+
+        // 7. a parse error's stack, which a patch would add a frame to
+        try {
+          JSON.parse('{')
+        } catch (e) {
+          const frames = String(e.stack)
+            .split('\n')
+            .filter((l) => /^\s+at /.test(l))
+          const foreign = frames.filter((l) =>
+            /\(<anonymous>:\d+:\d+\)|^\s+at <anonymous>:\d/.test(l)
+          )
+          report(
+            'no injected frames in a JSON.parse error',
+            foreign.length === 0,
+            foreign.join('<br>')
+          )
+        }
+
+        // 8. nothing left behind in the page
+        const scripts = [...document.scripts].filter((x) => !x.src && x !== document.currentScript)
+        report('no injected <script> elements', scripts.length <= 1, `${scripts.length} inline`)
+        const marked = [...document.querySelectorAll('*')].filter((el) =>
+          el.getAttributeNames().some((a) => /^pa[0-9a-z]{6,}-\d+$/.test(a))
+        )
+        report('no marker attributes on elements', marked.length === 0, `${marked.length} marked`)
+        report(
+          'no injected style sheets visible',
+          [...document.styleSheets].every((sh) => sh.ownerNode),
+          `${document.styleSheets.length} sheets`
+        )
+      })()
+    </script>
+  </body>
+</html>

@@ -53,7 +53,18 @@ export class JsonStore<T> {
     }
   }
 
-  save(): void {
+  /**
+   * The value as JSON already, in parts (save's `text`), to write in place of stringifying it; null: stringify it.
+   * Cleared by a save without one.
+   */
+  private text: readonly string[] | null = null
+
+  /**
+   * Write soon. `text`: the value already as JSON, in parts written one after the other (see writeDurable), for a
+   * big value whose owner keeps most of its text from one save to the next (the session, main/tabs/lifecycle.ts).
+   */
+  save(text?: readonly string[]): void {
+    this.text = text ?? null
     if (this.timer) return
     this.timer = setTimeout(() => void this.write(), 500)
   }
@@ -73,7 +84,7 @@ export class JsonStore<T> {
       if (this.timer || (this.writing as Promise<void> | null)) return // a later save, or another waiter, has it
     }
     const started = ++this.seq
-    const text = JSON.stringify(this.value)
+    const text = this.text ?? JSON.stringify(this.value)
     // a synchronous flush since (quitting) wrote newer contents: this older copy must not land over them
     this.writing = writeDurable(this.file, text, () => this.flushedAt <= started)
       .catch((err) => console.error('[store] write failed:', this.file, err))
@@ -88,7 +99,7 @@ export class JsonStore<T> {
     this.flushedAt = ++this.seq
     try {
       // never the temporary file an unfinished async write is using
-      writeDurableSync(this.file, JSON.stringify(this.value), '.sync.tmp')
+      writeDurableSync(this.file, this.text ?? JSON.stringify(this.value), '.sync.tmp')
     } catch (err) {
       console.error('[store] write failed:', this.file, err)
     }

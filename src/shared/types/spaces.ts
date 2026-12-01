@@ -226,7 +226,9 @@ export type PageMenuPick =
   'ask' | 'find' | 'site' | 'reader' | 'live' | 'close' | import('../ai/canvasMenu').ShareAct
 /** Shortcuts main routes to the open canvas preview ('zoom': its page zoom changed, read it again). */
 /** `back`: Ctrl+W closed the preview's page; the page it was opened from takes its place, else the preview closes. */
-export type PreviewKey = 'find' | 'address' | 'close' | 'zoom' | 'back'
+/** `new`, `new-private`, `new-tor`: Ctrl+T (Ctrl+Shift+N) over the preview: its search popover asks what to open. */
+export type PreviewKey =
+  'find' | 'address' | 'close' | 'zoom' | 'back' | 'new' | 'new-private' | 'new-tor'
 
 export type UiCommand =
   | 'focus-address'
@@ -237,4 +239,7 @@ export type UiCommand =
   | 'find'
   | 'open-stack'
   | 'toggle-canvas'
+  /** Ctrl+Shift+N and the menus' private and Tor tabs: the search, set to open what is typed in that kind of tab */
+  | 'new-private'
+  | 'new-tor'
   | 'toggle-chat'

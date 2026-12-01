@@ -666,6 +666,30 @@
   display: none;
 }
 
+/* How far the hover sidebar (--slide, --slide-p) and the pointer's top bar (--slide-y, --slide-yp) are out. Set every
+   frame of their spring, only on the elements that read them (slide.ts), and not inherited: set on the root, they
+   restyled every element of the window each frame. A child that reads one takes it from its parent explicitly. */
+@property --slide {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --slide-p {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --slide-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --slide-yp {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
 /* the sidebar the pointer opened slides in from the left while the page area, at its own size, slides over
    with it (the page views follow from the main process): the one thing that changes is a translation */
 .app {
@@ -871,6 +895,7 @@
   background: color-mix(in srgb, var(--tab-surface) calc(var(--slide-p, 0) * 100%), transparent);
 }
 .hover-open .strip:not(.peeking) > * {
+  --slide-p: inherit;
   opacity: calc(1 - var(--slide-p, 0));
   pointer-events: none;
   transition: none;

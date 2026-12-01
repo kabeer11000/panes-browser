@@ -42,8 +42,8 @@ interface Deps {
   win: BrowserWindow
   /** The page on screen (the canvas preview's when it is open), or null. */
   target: () => Target | null
-  /** Open a new tab next to this one: an address, or words to search for. */
-  open: (input: string) => void
+  /** Open a new tab next to this one: an address, or words to search for; of the circled page's kind. */
+  open: (input: string, kind: TabKind) => void
   /** Open the chat panel with this in its box. */
   ask: (text: string) => void
   /** AI is on (else the bar has no Ask). */
@@ -321,7 +321,8 @@ export class CircleSearch {
       await new Promise((r) => setTimeout(r, 650))
     } else if (action === 'search') {
       this.close()
-      this.d.open(text.replace(/\s+/g, ' ').slice(0, 300))
+      // a Tor page's search stays in Tor, a private page's in a private tab
+      this.d.open(text.replace(/\s+/g, ' ').slice(0, 300), t.kind)
     } else if (action === 'ask') {
       this.close()
       this.d.ask(text)
@@ -329,7 +330,9 @@ export class CircleSearch {
       await js(`toast('Searching the picture...')`)
       const url = await lens(t.wc, image)
       this.close()
-      if (url) this.d.open(url)
+      // the picture went up through the page's own session (Tor's for a Tor page); its results open in a tab of
+      // that same kind, never the normal one, which would tie the upload to the normal profile's Google sign-in
+      if (url) this.d.open(url, t.kind)
     }
   }
 }

@@ -2,6 +2,7 @@
 // flag writes to `.current` (and what hangs off it) as render-time mutation. These checks never ran on this code
 // while it was inside the Canvas component, so turning them off here keeps the lint as it was.
 /* eslint-disable react-hooks/preserve-manual-memoization */
+import { isTabKind, type TabKind } from '@shared/tabkind'
 import {
   useCallback,
   useEffect,
@@ -97,27 +98,27 @@ export function useBoardIncoming({
 }): {
   privateNow: () => boolean
   putDownloadRef: RefObject<(args: unknown) => Promise<string>>
-  askNew: (sx?: number, sy?: number) => void
+  askNew: (sx?: number, sy?: number, from?: number, kind?: TabKind) => void
   putAt: (at: { x: number; y: number }, files: Incoming[], text: string) => Promise<number>
   incoming: (f: File) => Incoming
 } {
   const askNew = useCallback(
-    (sx?: number, sy?: number, from?: number): void => {
+    (sx?: number, sy?: number, from?: number, kind?: TabKind): void => {
       const r = root.current?.getBoundingClientRect()
       if (!r || phaseRef.current !== 'open') return
       const x = sx ?? r.width / 2
       const y = sy ?? r.height * 0.42
       const v = vp.get()
-      setNewAt({ sx: x, sy: y, wx: (x - v.x) / v.k, wy: (y - v.y) / v.k, from })
+      setNewAt({ sx: x, sy: y, wx: (x - v.x) / v.k, wy: (y - v.y) / v.k, from, kind })
     },
     [root, vp, phaseRef, setNewAt]
   )
   // Ctrl+T: with a page in the preview (closing as this comes), the new tab is opened from that page's tab
   useEffect(
     () =>
-      window.api.canvas.onNew(() => {
+      window.api.canvas.onNew((kind) => {
         const open = expandedNow.current
-        askNew(undefined, undefined, open !== null && open > 0 ? open : undefined)
+        askNew(undefined, undefined, open !== null && open > 0 ? open : undefined, kind)
       }),
     [askNew, expandedNow]
   )
@@ -152,7 +153,11 @@ export function useBoardIncoming({
   }, [root])
   // a blank tab made some other way (the sidebar's New tab): the board asks what goes in it
   useEffect(() => {
-    const ask = (): void => askNew()
+    // (the preview's Ctrl+T over a card with no page of its own says which kind was asked for)
+    const ask = (e: Event): void => {
+      const kind = (e as CustomEvent<{ kind?: unknown } | null>).detail?.kind
+      askNew(undefined, undefined, undefined, isTabKind(kind) ? kind : undefined)
+    }
     window.addEventListener('panes:canvas-new', ask)
     return () => window.removeEventListener('panes:canvas-new', ask)
   }, [askNew])

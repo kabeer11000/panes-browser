@@ -5,7 +5,9 @@ import {
   fitRegion,
   keepCapture,
   liveTier,
+  sameStreamRate,
   STREAM_FPS,
+  streamFps,
   tierScale,
   WHOLE_PAGE,
   type VideoRegion
@@ -18,12 +20,37 @@ import { useStrain } from './strain'
  * it moved, less once it has stayed put a while (each ask runs a script in the page). */
 const REGION_MS = 1000
 const REGION_SLOW_MS = 2500
-/** Unchanged answers in a row before the asking slows down. */
+/** And once it has stayed put a good while longer (a parked page's video rarely moves without a new video). */
+const REGION_IDLE_MS = 5000
+/** Unchanged answers in a row before the asking slows down, and before it slows down again. */
 const STEADY = 4
+const IDLE = 12
+/** The frame rate a stream drops to while the board moves: its video holds a still frame then anyway. */
+const MOVING_FPS = 1
 const SIDES = ['x', 'y', 'w', 'h'] as const
 
 function stop(s: MediaStream): void {
   for (const t of s.getTracks()) t.stop()
+}
+
+/**
+ * Change a running capture's frame rate without restarting it (a restart shows the card's picture for a moment). The
+ * size limits go along, since new constraints replace the old ones whole.
+ */
+function setRate(
+  v: HTMLVideoElement,
+  c: { width: number; height: number; fps: number } | null,
+  fps: number
+): void {
+  const track = v.srcObject instanceof MediaStream ? v.srcObject.getVideoTracks()[0] : undefined
+  if (!track || !c || track.readyState !== 'live') return
+  void track
+    .applyConstraints({
+      width: { max: c.width },
+      height: { max: c.height },
+      frameRate: { max: fps }
+    })
+    .catch(() => undefined)
 }
 
 /** The frame on screen in `v`, cut to what the card shows of it (`f`: fitRegion's answer), as a small JPEG. */
@@ -83,18 +110,26 @@ export function LiveTab({
   const [osr] = useState(() => !!window.api.isOffscreenTab?.(id))
   // a state, not a ref: the canvas is only there once the video's place is known, and the effect below waits for it
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
-  // while the board moves the video holds its frame (the stream keeps running, so it carries on at once), and the
-  // capture is not resized, restarted or started: that waits for the board to settle (boardMoving)
+  // while the board moves the video holds its frame and the capture drops to a frame a second (it keeps running,
+  // so it carries on at once at its own rate as the board settles), and it is not resized, restarted or started:
+  // that waits for the board to settle (boardMoving)
   const moving = useRef(false)
   const [boardMoving, setBoardMoving] = useState(false)
+  /** The running capture's size and frame rate, to put back after the board moved. */
+  const capture = useRef<{ width: number; height: number; fps: number } | null>(null)
   useEffect(
     () =>
       onBoardMotion((m) => {
         moving.current = m
         const v = video.current
         if (v?.srcObject && !osr) {
-          if (m) v.pause()
-          else void v.play().catch(() => undefined)
+          if (m) {
+            v.pause()
+            setRate(v, capture.current, MOVING_FPS)
+          } else {
+            setRate(v, capture.current, capture.current?.fps ?? STREAM_FPS)
+            void v.play().catch(() => undefined)
+          }
         }
         setBoardMoving(m)
       }),
@@ -143,7 +178,8 @@ export function LiveTab({
             !!r &&
             !!was &&
             SIDES.every((k) => Math.abs(r[k] - was[k]) < 0.002) &&
-            Math.abs((r.pageAspect ?? 0) - (was.pageAspect ?? 0)) < 0.002
+            Math.abs((r.pageAspect ?? 0) - (was.pageAspect ?? 0)) < 0.002 &&
+            sameStreamRate(r.fps, was.fps)
           steady = same ? steady + 1 : 0
           if (!same) {
             lastRegion.current = r
@@ -154,7 +190,10 @@ export function LiveTab({
         .finally(() => {
           if (dead) return
           window.clearTimeout(timer)
-          timer = window.setTimeout(ask, steady >= STEADY ? REGION_SLOW_MS : REGION_MS)
+          timer = window.setTimeout(
+            ask,
+            steady >= IDLE ? REGION_IDLE_MS : steady >= STEADY ? REGION_SLOW_MS : REGION_MS
+          )
         })
     }
     askNow.current = () => {
@@ -176,14 +215,13 @@ export function LiveTab({
   const [tier, setTier] = useState<0 | 1 | 2 | null>(null)
   const nextTier = liveTier(cardPx / Math.max(1, window.innerWidth), tier)
   // the size the card asks for now, and the one captured: changed only when it must (keepCapture), never mid-move
-  // as the computer strains, streams give up sharpness first, then frames (see liveBudget)
-  const budget = liveBudget(useStrain(), 1, STREAM_FPS)
+  // as the computer strains, streams give up sharpness first, then frames (see liveBudget); a large card unstrained
+  // follows a fast video's own rate (streamFps)
+  const strain = useStrain()
+  const shownTier = budgetTier(nextTier, liveBudget(strain, 1, STREAM_FPS).tierDrop)
+  const budget = liveBudget(strain, 1, streamFps(shownTier, region?.fps))
   const want = region
-    ? captureWidth(
-        cardPx,
-        (window.devicePixelRatio || 1) * tierScale(budgetTier(nextTier, budget.tierDrop)),
-        region.w
-      )
+    ? captureWidth(cardPx, (window.devicePixelRatio || 1) * tierScale(shownTier), region.w)
     : 0
   const [width, setWidth] = useState(0)
   const nextWidth = keepCapture(width, want)
@@ -251,11 +289,13 @@ export function LiveTab({
       } as unknown as MediaStreamConstraints)
       if (dead) return stop(s) // unmounted while it was being opened: no track is left running
       stream = s
+      capture.current = { width, height, fps }
       startedAt.current = performance.now()
       if (!whole) setFreshRegion(false)
       // the tab closed or its page went away: back to the picture
       s.getVideoTracks()[0]?.addEventListener('ended', () => setHasFrame(false))
       v.srcObject = s
+      if (moving.current) setRate(v, capture.current, MOVING_FPS) // opened as the board began to move
       void v.play().catch(() => undefined)
       // where the video is, asked now that the stream runs: it shows as soon as both are in, not at the next tick
       askNow.current()
@@ -266,6 +306,7 @@ export function LiveTab({
       const still = f && v.readyState >= 2 ? grabStill(v, f) : null
       if (still) onStillRef.current?.(id, still)
       if (stream) stop(stream)
+      capture.current = null
       v.srcObject = null
       startedAt.current = Infinity
       setHasFrame(false)

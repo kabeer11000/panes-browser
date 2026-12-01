@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { buildTorrc, parseBootstrap, snowflakeBridges, snowflakeProgram, torBundleFor } from './tor'
+import {
+  buildTorrc,
+  newIdentityAccepted,
+  newIdentityCommands,
+  parseBootstrap,
+  snowflakeBridges,
+  snowflakeProgram,
+  torBundleFor
+} from './tor'
 
 describe('snowflakeProgram', () => {
   test('reads the program from the bundle, refuses anything that is not a plain file name', () => {
@@ -57,6 +65,21 @@ describe('buildTorrc', () => {
     expect(t).toContain('UseBridges 1')
     expect(t).toContain('Bridge snowflake 192.0.2.3:80 AB')
   })
+  test('isolates circuits by site, and by SOCKS sign-in as before', () => {
+    const line = buildTorrc(base)
+      .split('\n')
+      .find((l) => l.startsWith('SocksPort'))
+    expect(line).toBe('SocksPort 127.0.0.1:9150 IsolateSOCKSAuth IsolateDestAddr IsolateDestPort')
+  })
+  test('no control port unless asked; when asked, on localhost with cookie authentication', () => {
+    expect(buildTorrc(base)).toContain('ControlPort 0')
+    const t = buildTorrc({ ...base, control: { port: 9151, cookieFile: 'C:\\t\\cookie' } })
+    expect(t).toContain('ControlPort 127.0.0.1:9151')
+    expect(t).not.toContain('ControlPort 0')
+    expect(t).toContain('CookieAuthentication 1')
+    expect(t).toContain('CookieAuthFile "C:/t/cookie"')
+    expect(t).not.toContain('HashedControlPassword')
+  })
   test('no bridges, no bridge mode', () => {
     expect(buildTorrc({ ...base, snowflake: { exec: 'x', bridges: [] } })).not.toContain(
       'UseBridges'
@@ -81,5 +104,19 @@ describe('snowflakeBridges', () => {
     ).toEqual(['snowflake 1.2.3.4:1 FP'])
     expect(snowflakeBridges(null)).toEqual([])
     expect(snowflakeBridges({ bridges: {} })).toEqual([])
+  })
+})
+
+describe('new identity over the control port', () => {
+  test('signs in with the cookie as hex, asks for new circuits, and closes', () => {
+    expect(newIdentityCommands(new Uint8Array([0, 15, 255]))).toBe(
+      'AUTHENTICATE 000fff\r\nSIGNAL NEWNYM\r\nQUIT\r\n'
+    )
+  })
+  test('accepted only when both the sign-in and the signal said 250', () => {
+    expect(newIdentityAccepted('250 OK\r\n250 OK\r\n250 closing connection\r\n')).toBe(true)
+    expect(newIdentityAccepted('515 Authentication failed\r\n')).toBe(false)
+    expect(newIdentityAccepted('250 OK\r\n552 Unrecognized signal\r\n')).toBe(false)
+    expect(newIdentityAccepted('')).toBe(false)
   })
 })

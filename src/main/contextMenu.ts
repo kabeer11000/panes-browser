@@ -13,7 +13,8 @@ interface Actions {
   /** `other`: the opposite of the linksInBackground setting (the menu's second link item). */
   openTab: (url: string, other?: boolean) => void
   linksInBackground: boolean
-  openPrivate: (url: string) => void
+  /** "Open link in private tab", or in a Tor page "Open link in new Tor tab" (shared/privacy.ts otherKindLinkItem). */
+  otherKind: { label: string; open: (url: string) => void }
   openSplit: (url: string) => void
   pip: () => void
   print: () => void
@@ -118,7 +119,7 @@ export function showContextMenu(
               click: () => a.openTab(p.linkURL, true)
             }
           ]),
-      { label: 'Open link in private tab', click: () => a.openPrivate(p.linkURL) },
+      { label: a.otherKind.label, click: () => a.otherKind.open(p.linkURL) },
       {
         label: a.onBoard ? 'Open link side by side' : 'Open link in split view',
         click: () => a.openSplit(p.linkURL)

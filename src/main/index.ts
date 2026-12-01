@@ -43,6 +43,8 @@ import { registerUiFx } from './uiFx'
 import { FindFloat } from './findFloat'
 import { loadAi } from './ai/sdk'
 import { rewriteClientHints } from './identity'
+import { torIdentity } from '@shared/identity'
+import { guardPrivateSession, kindSites } from './privateSessions'
 import { DownloadManager } from './downloads'
 import { BookmarkStore, HistoryStore } from './history'
 import { compactInWorker } from './historyCompactor'
@@ -56,10 +58,12 @@ import { KIND_THEME, WELCOME_THEME } from '@shared/tabkind'
 import { registerDock } from './dock'
 import { registerTabCard } from './tabcard'
 import { setChromeThemeSource } from './chromeTheme'
+import { remoteSuggestAllowed } from '@shared/privacy'
 import { PasswordStore, registerPasswordIpc } from './passwords'
 import { FormDataStore, registerFormData } from './formData'
 import {
   notifyInternalPages,
+  pushPageThemes,
   registerInternalIpc,
   registerInternalScheme,
   serveInternalPages
@@ -72,8 +76,10 @@ import { Reader } from './reader'
 import { continueReading, habits, pickBoards, type SmartNewTab } from '@shared/newtab'
 import { SitePanel } from './sitePanel'
 import { PrintDialog } from './print'
-import { SiteSettings, watchCertificates } from './sites'
+import { forgetCertificates, SiteSettings, watchCertificates } from './sites'
 import { SettingsStore } from './settings'
+import { registerPrefetch } from './prefetch'
+import { OfflineCopies } from './offlineCopies'
 import { SpaceStore } from './spaces'
 import { UpdateManager } from './updater'
 import { appVersion, noteLayerHealthy } from './layers'
@@ -91,7 +97,7 @@ import { TabManager } from './tabs'
 import { registerTouchpad } from './touchpad'
 import { NavGestures } from './gestures'
 import { askDevicesWith, installBluetoothPicker, installDevicePickers } from './devices'
-import { installCertBypass } from './certs'
+import { forgetCertExceptions, installCertBypass } from './certs'
 import { registerScreenTimeIpc, ScreenTimeService } from './screenTime'
 import { parseShareData, type ShareData } from '@shared/webShare'
 import { registerShare, SHARE_RELAY } from './share'
@@ -239,21 +245,29 @@ function createWindow(): void {
   privateSession.setUserAgent(plainUserAgent(), 'en-US,en;q=0.9')
   rewriteClientHints(privateSession, chromeUserAgent(), () => settings.get().privacySignal)
   serveInternalPages(privateSession)
+  guardPrivateSession(privateSession, 'private')
 
   // Tor tabs: another in-memory session, whose only way out is Tor's local proxy. Until Tor is up (and after it
   // stops) the proxy points nowhere, so a Tor tab can fail but can never go out directly.
   const tor = new TorManager()
   const torSession = session.fromPartition('tor')
-  torSession.setUserAgent(plainUserAgent(), 'en-US,en;q=0.9')
-  rewriteClientHints(torSession, chromeUserAgent(), () => settings.get().privacySignal)
+  // one identity for every Panes Tor user (shared/identity.ts torIdentity), from the very first request
+  const torId = torIdentity(process.versions.chrome)
+  torSession.setUserAgent(torId.userAgent, torId.acceptLanguage)
+  rewriteClientHints(torSession, chromeUserAgent(), () => settings.get().privacySignal, torId)
   serveInternalPages(torSession)
+  guardPrivateSession(torSession, 'tor')
   const DEAD_PROXY = 'socks5://127.0.0.1:1'
-  void torSession.setProxy({ proxyRules: DEAD_PROXY })
+  // `<-loopback>`: Chromium otherwise sends localhost and 127.0.0.1 straight past any proxy, so a Tor page could
+  // reach services on this computer (privateSessions.ts refuses the local network outright as well)
+  const NO_BYPASS = '<-loopback>'
+  void torSession.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: NO_BYPASS })
   tor.onChange((st) => {
     // Tor tabs waiting on Tor load only once the proxy is pointing at it.
     void torSession
       .setProxy({
-        proxyRules: st.state === 'ready' ? `socks5://127.0.0.1:${tor.socksPort}` : DEAD_PROXY
+        proxyRules: st.state === 'ready' ? `socks5://127.0.0.1:${tor.socksPort}` : DEAD_PROXY,
+        proxyBypassRules: NO_BYPASS
       })
       .then(() => tabs.torChanged())
   })
@@ -280,6 +294,8 @@ function createWindow(): void {
   passwordPopover.live = (wc) => tabs.isLiveShared(wc)
   const adblock = new Adblock(tabSession)
   adblock.attach(privateSession)
+  // a private tab's ad blocker exceptions are its own, in memory (main/privateSessions.ts)
+  adblock.listsFor = (s) => (s === privateSession ? kindSites.of('private') : null)
   adblock.configure(settings.get())
   // YouTube's in-page ad defences and options go wherever the blocker does (not into Tor tabs).
   const youtube = new YouTube(settings, adblock)
@@ -294,6 +310,7 @@ function createWindow(): void {
   }))
   settings.onChange((s) => {
     uiFx.refresh()
+    pushPageThemes() // the accent, worn by the open panes:// pages too
     if (s.debugPanes !== uiDebug) {
       uiDebug = s.debugPanes
       if (!uiDebug && win.webContents.isDevToolsOpened()) win.webContents.closeDevTools()
@@ -314,6 +331,14 @@ function createWindow(): void {
     tabSession.fetch(url, { signal: AbortSignal.timeout(10_000) })
   )
   session.defaultSession.protocol.handle('panes-icon', (req) => favicons.serve(req.url))
+  // a page failing for want of a network shows its saved copy (offlineCopies.ts); watching starts before any tab
+  // exists, and `tabs` is made just below (it is there before any page can fail)
+  const offline = new OfflineCopies({
+    win,
+    tabSession,
+    saved: () => tabs.savedPages(),
+    relayout: () => tabs.refresh()
+  })
   const tabs = new TabManager(win, tabSession, privateSession, {
     settings,
     favicons,
@@ -431,7 +456,7 @@ function createWindow(): void {
       if (!tabs.inCanvas()) win.webContents.send('ui:command', 'toggle-canvas')
     }
   })
-  canvas.onSaved = () => alarms.check()
+  canvas.onSaved = (spaceId) => alarms.check(spaceId)
   prepareMenus(win)
   registerBackdrop(win)
   win.once('ready-to-show', () => setTimeout(() => alarms.check(), 2000).unref())
@@ -470,7 +495,8 @@ function createWindow(): void {
     const space = spaces.get(spaces.activeId())
     const dark = nativeTheme.shouldUseDarkColors
     const accent = settings.get().accent
-    const kind = tabs.activeKind()
+    // the page in front, as the window itself goes by (boardKind): not the tab left active behind the board
+    const kind = tabs.boardKind()
     const theme = tabs.activeIsWelcome()
       ? WELCOME_THEME
       : kind !== 'normal'
@@ -509,8 +535,29 @@ function createWindow(): void {
   }
   // Private and Tor tabs ask the same questions, but what they are told is kept in memory only, each session
   // apart, and never reaches the normal profile's saved answers.
-  permissionManager.install(privateSession, new PermissionStore(false))
-  permissionManager.install(torSession, new PermissionStore(false))
+  const privatePerms = new PermissionStore(false)
+  const torPerms = new PermissionStore(false)
+  permissionManager.install(privateSession, privatePerms)
+  permissionManager.install(torSession, torPerms)
+  // The last private (or Tor) tab closed: what main keeps for that kind goes too (its session is cleared in
+  // tabs/lifecycle.ts kindDone): the answers its sites were given, the certificates let through or seen, the site
+  // panel's choices. Tor gets a new identity: the next Tor tab is not linkable to the ones before by its circuits.
+  tabs.onKindDone = (kind) => {
+    const s = kind === 'tor' ? torSession : privateSession
+    ;(kind === 'tor' ? torPerms : privatePerms).reset()
+    forgetCertExceptions(s)
+    forgetCertificates(s)
+    kindSites.reset(kind)
+    if (kind === 'tor') void tor.newIdentity()
+  }
+  // the kind of the page in front changed: open panes:// pages wear the new colours now (not just the next one opened)
+  tabs.onFrontKind = () => pushPageThemes()
+  // a Tor tab's page with no https: the person chose to go on over http: (main/tabs/events.ts refuseHttp)
+  ipcMain.handle('int:http-proceed', (e, url: unknown) =>
+    typeof url === 'string' && !!e.senderFrame?.url.startsWith('panes://error')
+      ? tabs.allowHttp(e.sender, url)
+      : false
+  )
   // USB, HID, serial and Bluetooth devices: Chrome's chooser, in every session tabs use
   askDevicesWith((c, wc) => permissionManager.confirm(c, wc))
   tabs.confirm = (c, wc) => permissionManager.confirm(c, wc)
@@ -575,12 +622,15 @@ function createWindow(): void {
       })
   })
   // tabs' pictures for the window's own pages (default session only: web pages cannot ask for them)
-  session.defaultSession.protocol.handle('panes-thumb', (req) => {
-    const m = /^panes-thumb:\/\/t\/(\d+)\//.exec(req.url)
-    const bytes = m ? tabs.thumbBytes(Number(m[1])) : null
+  // Read without blocking main (most pictures wait on disk, see tabPics.ts). `?w=<px>`: a small copy at most that wide,
+  // for previews that show a picture far smaller than it was taken.
+  session.defaultSession.protocol.handle('panes-thumb', async (req) => {
+    const bytes = await tabs.thumbFor(req.url)
     if (!bytes)
       return new Response(null, { status: 404, headers: { 'access-control-allow-origin': '*' } })
-    return new Response(new Uint8Array(bytes), {
+    // the Buffer as it is: Response copies its body anyway, so a copy here was a second one. The cast only narrows
+    // the backing store's type (a Buffer's is never a SharedArrayBuffer), as in favicons.ts
+    return new Response(bytes as Uint8Array<ArrayBuffer>, {
       headers: {
         'content-type': 'image/jpeg',
         // a new picture is a new address (its version), so one address never changes
@@ -606,7 +656,7 @@ function createWindow(): void {
     permissions: permissionManager,
     active: () => tabs.activeSite(),
     blocked: (id) => adblock.blockedOn(id),
-    muteSite: (key, muted) => tabs.setSiteMuted(key, muted),
+    muteSite: (key, muted, kind) => tabs.setSiteMuted(key, muted, kind),
     defaultZoom: (spaceId) => tabs.defaultZoom(spaceId),
     reload: () => tabs.reload(),
     changed: () => {
@@ -896,8 +946,10 @@ function createWindow(): void {
   ipcMain.on('tabs:forward', () => tabs.forward())
   ipcMain.on('tabs:reload', () => tabs.reload())
   ipcMain.on('tabs:stop', () => tabs.stop())
-  ipcMain.on('tabs:new-private', () => void tabs.newPrivateTab())
-  ipcMain.on('tabs:new-tor', () => tabs.newTorTab())
+  // what to open in it, when given (the search popover's private and Tor modes): never a blank tab to type into after
+  const kindInput = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 4000) : '')
+  ipcMain.on('tabs:new-private', (_e, input: unknown) => void tabs.newPrivateTab(kindInput(input)))
+  ipcMain.on('tabs:new-tor', (_e, input: unknown) => tabs.newTorTab(kindInput(input)))
   ipcMain.on('tor:reconnect', (e) => {
     if (e.sender === win.webContents) void tor.start(settings.get().torSnowflake)
   })
@@ -990,6 +1042,12 @@ function createWindow(): void {
   ipcMain.on('pip:native', (e, on: unknown, playing: unknown) =>
     tabs.nativePip(e.sender, on === true, playing === true)
   )
+  // connecting early to the page about to open: a link the pointer rests on, the address bar's pick (prefetch.ts)
+  registerPrefetch({
+    tabSession,
+    settings,
+    ui: () => (win.isDestroyed() ? null : win.webContents)
+  })
   // a page's frame asks, as it starts, whether to say Global Privacy Control (preload/frame.ts)
   ipcMain.on('privacy:signal', (e) => {
     e.returnValue = settings.get().privacySignal
@@ -1007,8 +1065,9 @@ function createWindow(): void {
   const printDialog = new PrintDialog({
     win,
     target: () => {
-      const wc = tabs.activeContents()
-      return wc ? { wc, persist: tabs.activeKind() === 'normal' } : null
+      // the page in front: on the board, the preview's page, not the tab left active behind it
+      const wc = tabs.frontContents()
+      return wc ? { wc, persist: tabs.boardKind() === 'normal' } : null
     }
   })
   tabs.onPrint = (system) => (system ? printDialog.openSystem() : printDialog.open())
@@ -1027,7 +1086,7 @@ function createWindow(): void {
   const circle = new CircleSearch({
     win,
     target: () => tabs.circleTarget(),
-    open: (input) => tabs.create(input),
+    open: (input, kind) => tabs.openAs(input, kind),
     ask: (text) => tabs.askAi(text),
     aiOn: () => settings.get().ai.enabled
   })
@@ -1078,7 +1137,9 @@ function createWindow(): void {
     }
   )
   // page views made later would otherwise cover these (the canvas preview's page over a waiting screen picker)
+  tabs.offlineCopyOf = offline.copyOf
   tabs.onViewAdded = () => {
+    offline.raise() // a saved copy standing in for an offline page stays over that page
     dock.raise()
     permissionManager.sync()
   }
@@ -1212,7 +1273,13 @@ function createWindow(): void {
     if (spaceId !== spaces.activeId()) tabs.switchSpace(spaceId)
     win.webContents.send('ui:command', 'toggle-canvas')
   })
-  ipcMain.handle('search:remote', (_e, q: string) => suggester.remote(String(q)))
+  // What is typed goes to the search engine only for a normal page: the palette says which kind it types for, and
+  // the page in front must be normal too, whatever the window says (the request leaves on the normal session).
+  ipcMain.handle('search:remote', (e, q: string, kind: unknown) =>
+    e.sender === win.webContents && remoteSuggestAllowed(kind, tabs.boardKind())
+      ? suggester.remote(String(q))
+      : []
+  )
   ipcMain.handle('search:semantic', (_e, q: unknown, exclude: unknown) =>
     suggester.semantic(
       String(q),

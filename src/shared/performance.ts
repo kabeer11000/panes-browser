@@ -13,6 +13,23 @@ export function resolveMode(mode: PerformanceMode, totalMemBytes: number): Runni
   return mode
 }
 
+/**
+ * Below this much memory Auto also runs Chromium in low-end-device mode; Efficient chosen by hand always does.
+ * Lower than AUTO_EFFICIENT_BELOW_GB on purpose: on desktop that mode cuts what video and moving pages lean on, not
+ * just memory. Each page's media buffer limit is much smaller (less read ahead, so high-bitrate video stalls sooner on
+ * an uneven network), idle players lose their decoders at once once a video has played (a stall when they resume),
+ * the renderer's decoded-image cache drops from 256 MB to 32 MB and its raster upload buffer from 32 MB to 8 MB
+ * (images decoded again and tiles late while scrolling or animating), and GPU raster is held to 4 samples. An 8 GB
+ * laptop (7.5 to 8 GB seen) has room for those; 6 GB and less is where the saving is worth them.
+ */
+export const AUTO_LOW_END_BELOW_GB = 7
+
+/** Whether Chromium runs in low-end-device mode (see AUTO_LOW_END_BELOW_GB); pass it to flagsFor. */
+export function lowEndMode(mode: PerformanceMode, totalMemBytes: number): boolean {
+  if (mode === 'auto') return totalMemBytes < AUTO_LOW_END_BELOW_GB * GB
+  return mode === 'efficient'
+}
+
 export const isPerformanceMode = (v: unknown): v is PerformanceMode =>
   v === 'auto' || v === 'balanced' || v === 'efficient'
 
@@ -30,9 +47,10 @@ const CACHE_BYTES = { balanced: 512 * 1024 ** 2, efficient: 256 * 1024 ** 2 } as
  * `process-per-site` alone halves the processes (12 to 5) and takes about 20% off private memory,
  * low-end-device mode about 9% more, and dropping the spare renderer a little more. Tabs on the same
  * site share a process in both modes (different sites never do): a little less separation between
- * same-site tabs, for a lot less memory. Efficient also runs in low-end mode.
+ * same-site tabs, for a lot less memory. Efficient also runs in low-end mode, unless `lowEnd` (see lowEndMode) says
+ * otherwise.
  */
-export function flagsFor(mode: RunningMode): ChromiumFlags {
+export function flagsFor(mode: RunningMode, lowEnd = mode === 'efficient'): ChromiumFlags {
   // FedCm: Google's sign-in tries the browser's own account chooser first, which embedded Chromium does not have
   // ("FedCM get() rejects with NetworkError"), and only falls back to the pop-up when the API is simply absent.
   const disableFeatures = ['SpareRendererForSitePerProcess', 'FedCm', 'FedCmAutoReauthn']
@@ -40,6 +58,6 @@ export function flagsFor(mode: RunningMode): ChromiumFlags {
     ['disk-cache-size', String(CACHE_BYTES[mode])],
     ['process-per-site']
   ]
-  if (mode === 'efficient') switches.push(['enable-low-end-device-mode'])
+  if (lowEnd) switches.push(['enable-low-end-device-mode'])
   return { switches, disableFeatures }
 }

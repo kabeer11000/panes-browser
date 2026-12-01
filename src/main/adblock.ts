@@ -10,7 +10,7 @@ import {
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { getDomain, getHostname } from 'tldts'
-import type { Engine } from 'adblock-rs'
+import type { CosmeticResources, Engine } from 'adblock-rs'
 import { adblockRs } from './nativeAdblock'
 import bundledResources from '../../resources/adblock-resources.json?asset'
 import buildEngine from './adblockWorker?nodeWorker'
@@ -26,10 +26,13 @@ import {
   sameSite,
   unpackEngines,
   type CatalogEntry,
-  type CosmeticStart
+  type CosmeticStart,
+  type Verdict
 } from '@shared/adblock'
+import { AnswerCache, verdictKey } from '@shared/adblockCache'
 import { siteListed } from '@shared/memory'
 import { siteKey } from '@shared/sitetheme'
+import { substitute, surrogateUrls } from '@shared/surrogates'
 import type { Settings } from '@shared/types'
 import { isYouTubeAdRequest, isYouTubeUrl } from '@shared/youtube'
 
@@ -44,6 +47,11 @@ interface Engines {
   all: Engine
   firstParty: Engine
 }
+
+type SiteLists = Pick<
+  Settings,
+  'adblockOffSites' | 'adblockCosmeticOffSites' | 'adblockAggressiveSites'
+>
 
 type Config = Pick<
   Settings,
@@ -78,12 +86,26 @@ export class Adblock {
   private blocked = new Map<number, { page: string; count: number }>()
   private file = join(app.getPath('userData'), 'adblock.dat')
   private sessions: Session[] = []
+  /**
+   * A session's own site exceptions (the private session's, in memory: main/privateSessions.ts), or null for the
+   * normal profile's, from the settings. A private tab's exception never reaches the settings, nor the other way round.
+   */
+  listsFor: ((session: Session | undefined) => SiteLists | null) | null = null
+  /**
+   * The engines' answers, for the questions asked again (shared/adblockCache.ts): a request's verdict (tens of
+   * microseconds of main each) and a frame's cosmetic resources (about a millisecond, while the frame waits). Both
+   * depend only on what their key holds and on the engines, and are dropped with them (see use).
+   */
+  private verdicts = new AnswerCache<Verdict>(2_000_000)
+  private cosmetics = new AnswerCache<CosmeticResources>(4_000_000)
+  /** The stand-ins for blocked ad scripts as data: URLs, from the engines' resources (see shared/surrogates.ts). */
+  private surrogates = new Map<string, string>()
 
   constructor(session: Session) {
     void fs.rm(join(app.getPath('userData'), 'adblock-engine.bin'), { force: true }) // the Ghostery engine's file
     ipcMain.on('adblock:start', (e) => {
       try {
-        e.returnValue = this.cosmeticStart(e.senderFrame)
+        e.returnValue = this.cosmeticStart(e.senderFrame, e.sender.session)
       } catch (err) {
         console.error('[adblock] start failed:', err)
         e.returnValue = null // the frame is blocked until it gets a value, whatever happens
@@ -124,11 +146,16 @@ export class Adblock {
   }
 
   /** Whether the blocker is at work on a page's site, and whether it may hide the page's elements there. */
-  siteState(pageUrl: string): { blocking: boolean; cosmetic: boolean } {
+  siteState(pageUrl: string, session?: Session): { blocking: boolean; cosmetic: boolean } {
+    const lists = this.lists(session)
     return {
-      blocking: this.config.adblock && !this.listed(pageUrl, this.config.adblockOffSites),
-      cosmetic: !this.listed(pageUrl, this.config.adblockCosmeticOffSites)
+      blocking: this.config.adblock && !this.listed(pageUrl, lists.adblockOffSites),
+      cosmetic: !this.listed(pageUrl, lists.adblockCosmeticOffSites)
     }
+  }
+
+  private lists(session: Session | undefined): SiteLists {
+    return this.listsFor?.(session) ?? this.config
   }
 
   // ---- engines ----
@@ -212,6 +239,9 @@ export class Adblock {
       }
     }
     this.engines = next
+    this.surrogates = surrogateUrls(parsed)
+    this.verdicts.clear()
+    this.cosmetics.clear()
   }
 
   // ---- requests ----
@@ -227,30 +257,53 @@ export class Adblock {
     const engines = this.engines
     if (!engines || !/^(https?|wss?):/.test(details.url)) return null
     const page = pageOf(details.webContentsId)
-    if (page && this.listed(page, this.config.adblockOffSites)) return null
+    const lists = this.lists(details.webContents?.session)
+    if (page && this.listed(page, lists.adblockOffSites)) return null
     const type = requestType(details.resourceType)
     if (type === 'document') return null
 
-    if (isYouTubeAdRequest(details.url)) {
-      this.count(details.webContentsId)
-      return { cancel: true }
-    }
+    if (isYouTubeAdRequest(details.url)) return this.block(details, type, { cancel: true })
 
     const source = sourceOf(details, type) || page || details.url
     // Brave blocks aggressively wherever YouTube is the one asking.
     const aggressive =
       this.config.adblockAggressive ||
-      (!!page && this.listed(page, this.config.adblockAggressiveSites)) ||
+      (!!page && this.listed(page, lists.adblockAggressiveSites)) ||
       isYouTubeUrl(source)
-    const verdict = decide(
-      { url: details.url, method: details.method, type },
-      sameSite(details.url, source),
-      aggressive,
-      (which) => engines[which].check(details.url, source, type, details.method, true)
-    )
+    const firstParty = sameSite(details.url, source)
+    const key = verdictKey(details.url, source, type, details.method, firstParty, aggressive)
+    let verdict = this.verdicts.get(key)
+    if (verdict === undefined) {
+      verdict = decide(
+        { url: details.url, method: details.method, type },
+        firstParty,
+        aggressive,
+        (which) => engines[which].check(details.url, source, type, details.method, true)
+      )
+      this.verdicts.set(key, verdict)
+    }
     if (!verdict) return null
-    if (verdict.blocked) this.count(details.webContentsId)
-    return verdict.response
+    return verdict.blocked ? this.block(details, type, verdict.response) : verdict.response
+  }
+
+  /**
+   * A request that is to be blocked. A failed request is the oldest way for a page to find an ad blocker (an ad
+   * script's `error` event, a probe that rejects), so a well-known ad script gets its stand-in instead, and a probe
+   * of one fetched as data goes through (see shared/surrogates.ts). A redirect the lists chose is kept.
+   */
+  private block(
+    details: OnBeforeRequestListenerDetails,
+    type: string,
+    response: Electron.CallbackResponse
+  ): Electron.CallbackResponse | null {
+    const sub = substitute(details.url, type, details.method)
+    if (sub === 'allow') return null
+    this.count(details.webContentsId)
+    if (sub && !response.redirectURL) {
+      const url = this.surrogates.get(sub.resource)
+      if (url) return { redirectURL: url }
+    }
+    return response
   }
 
   private count(id: number | undefined): void {
@@ -265,14 +318,19 @@ export class Adblock {
   // ---- pages ----
 
   /** What a frame's preload does at document start; null when the blocker has nothing to do there. */
-  private cosmeticStart(frame: WebFrameMain | null): CosmeticStart | null {
+  private cosmeticStart(frame: WebFrameMain | null, session?: Session): CosmeticStart | null {
     const engines = this.engines
     if (!engines || !frame || !this.config.adblock || !/^https?:/.test(frame.url)) return null
     // A frame follows the exceptions of the page it is in.
     const page = frame.top?.url || frame.url
-    if (this.listed(page, this.config.adblockOffSites)) return null
-    if (this.listed(page, this.config.adblockCosmeticOffSites)) return null
-    const r = engines.all.urlCosmeticResources(frame.url)
+    const lists = this.lists(session)
+    if (this.listed(page, lists.adblockOffSites)) return null
+    if (this.listed(page, lists.adblockCosmeticOffSites)) return null
+    let r = this.cosmetics.get(frame.url)
+    if (!r) {
+      r = engines.all.urlCosmeticResources(frame.url)
+      this.cosmetics.set(frame.url, r, r.injected_script.length)
+    }
     const host = getHostname(frame.url) ?? ''
     return {
       scriptlet: r.injected_script,
@@ -280,9 +338,7 @@ export class Adblock {
       procedural: r.procedural_actions,
       exceptions: r.exceptions,
       generic: !r.generichide,
-      standard: !(
-        this.config.adblockAggressive || this.listed(page, this.config.adblockAggressiveSites)
-      ),
+      standard: !(this.config.adblockAggressive || this.listed(page, lists.adblockAggressiveSites)),
       site: getDomain(host, { allowPrivateDomains: true }) ?? host
     }
   }

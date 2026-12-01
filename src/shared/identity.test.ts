@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { chromeMetadata, chromeVersion, windowsPlatformVersion } from './identity'
+import {
+  chromeMetadata,
+  chromeVersion,
+  fixedIdentityHeaders,
+  torIdentity,
+  windowsPlatformVersion
+} from './identity'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.169 Safari/537.36'
@@ -69,5 +75,58 @@ describe('wantsChromeIdentity', () => {
     ]) {
       expect(wantsChromeIdentity(u)).toBe(false)
     }
+  })
+})
+
+describe('torIdentity', () => {
+  test('the same for everyone on a Chromium version: no build, no real platform, no app tokens', () => {
+    const a = torIdentity('152.0.7977.169')
+    const b = torIdentity('152.0.7000.1')
+    expect(a).toEqual(b)
+    expect(a.userAgent).toBe(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36'
+    )
+    expect(a.userAgent).not.toMatch(/Electron|Panes/i)
+    expect(a.metadata.platform).toBe('Windows')
+    expect(a.metadata.platformVersion).toBe('10.0.0')
+    expect(a.metadata.fullVersionList[1].version).toBe('152.0.0.0')
+    expect(a.timezone).toBe('UTC')
+  })
+  test('navigator.languages and the Accept-Language header say the same languages', () => {
+    const id = torIdentity('152.0.1.2')
+    const h = fixedIdentityHeaders({}, id)
+    expect(id.acceptLanguage.split(',')).toEqual(['en-US', 'en'])
+    expect(h['Accept-Language'].split(',').map((l) => l.split(';')[0])).toEqual(['en-US', 'en'])
+  })
+})
+
+describe('fixedIdentityHeaders', () => {
+  const id = torIdentity('152.0.1.2')
+  test('replaces what Chromium filled in from the real machine, keeps everything else', () => {
+    const h = fixedIdentityHeaders(
+      {
+        'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/152.0.1.2 Electron/40 Panes/1',
+        'sec-ch-ua': '"Chromium";v="152"',
+        'sec-ch-ua-platform': '"macOS"',
+        'Sec-CH-UA-Platform-Version': '"15.1.0"',
+        'Accept-Language': 'de-DE,de;q=0.9',
+        Cookie: 'a=1'
+      },
+      id
+    )
+    expect(h['User-Agent']).toBe(id.userAgent)
+    expect(h['sec-ch-ua']).toBe('"Chromium";v="152", "Google Chrome";v="152", "Not?A_Brand";v="24"')
+    expect(h['sec-ch-ua-platform']).toBe('"Windows"')
+    expect(h['Sec-CH-UA-Platform-Version']).toBe('"10.0.0"')
+    expect(h['Accept-Language']).toBe('en-US,en;q=0.9')
+    expect(h.Cookie).toBe('a=1')
+  })
+  test('adds no high-entropy hint the site did not get before', () => {
+    const h = fixedIdentityHeaders({ 'sec-ch-ua': 'x' }, id)
+    expect(Object.keys(h).map((k) => k.toLowerCase())).toEqual([
+      'sec-ch-ua',
+      'user-agent',
+      'accept-language'
+    ])
   })
 })
