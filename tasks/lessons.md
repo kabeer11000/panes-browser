@@ -188,3 +188,5 @@ Before pushing after a GitHub release: `git fetch` and `git rebase origin/main`,
 My chained "rebase, test, push, release" command grepped the test summary and went on with 4 failures: the grep
 matched "4 fail" too. Gate on `bun test` itself (`bun test && git push ...`), never on a grep of its output. The
 workflow's own test step stops a broken release, but main on GitHub had failing tests until the fix.
+
+- Never pipe `git push` into `tail` in a release chain: the pipe hides a rejected push and the release still runs on the old commit. Chain `git push && gh workflow run ...` with no pipe, and wait for any running release to finish (it commits to main) before pushing.
