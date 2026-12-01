@@ -65,6 +65,19 @@ describe('SpatialIndex', () => {
 })
 
 describe('SlotPool', () => {
+  test('grows when every slot is pinned, keeping the slots in use', () => {
+    const p = new SlotPool<string>(2)
+    expect(p.take('a')?.slot).toBe(0)
+    expect(p.take('b')?.slot).toBe(1)
+    expect(p.take('c', () => true)).toBeNull()
+    p.grow(3)
+    expect(p.size).toBe(3)
+    expect(p.take('c', () => true)).toEqual({ slot: 2, evicted: null })
+    expect(p.get('a')).toBe(0)
+    expect(p.get('b')).toBe(1)
+    p.grow(2) // never shrinks
+    expect(p.size).toBe(3)
+  })
   test('hands out free slots, then evicts the least recently used', () => {
     const p = new SlotPool<string>(2)
     expect(p.take('a')!.evicted).toBeNull()

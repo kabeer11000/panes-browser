@@ -24,7 +24,8 @@ import {
   splitBox,
   splitEdge,
   splitMembers,
-  splitPick
+  splitPick,
+  previewPanes
 } from './split'
 
 type B = { x: number; y: number; w: number; h: number }
@@ -49,6 +50,21 @@ describe('split view on the board', () => {
     expect(splitMembers([], board)).toEqual([])
     const priv = syncTabs(board, [tab(1), tab(2), tab(3), tab(4), tab(5, true)]).state
     expect(splitMembers([1, 5], priv)).toEqual([])
+  })
+  test('the preview shows every pane of the split, a private or Tor one too (not only the joined cards)', () => {
+    // a normal tab and a Tor one side by side (5 is private on the board): no joined card, but two panes
+    const priv = syncTabs(board, [tab(1), tab(2), tab(3), tab(4), tab(5, true)]).state
+    expect(splitMembers([5, 1], priv)).toEqual([])
+    expect(previewPanes([5, 1], 5)).toEqual([5, 1])
+    expect(previewPanes([5, 1], 1)).toEqual([5, 1])
+    // three panes, one of them private: the joined card has two, the preview all three
+    expect(splitMembers([1, 5, 2], priv)).toEqual([1, 2])
+    expect(previewPanes([1, 5, 2], 2)).toEqual([1, 5, 2])
+    // a tab not in the split, no tab, or no split: no panes
+    expect(previewPanes([5, 1], 3)).toEqual([])
+    expect(previewPanes([5, 1], undefined)).toEqual([])
+    expect(previewPanes([1], 1)).toEqual([])
+    expect(previewPanes([], 1)).toEqual([])
   })
   test('in a section: it stays there, side by side in one row, and the section lays out round it', () => {
     const s = arrangeSplit(board, [3, 1])

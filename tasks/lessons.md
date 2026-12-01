@@ -218,3 +218,12 @@ window (`electron .`, `bun run dev`), plain-Node runs only with ELECTRON_RUN_AS_
 list electron.exe processes and stop the ones I started (by their port or command line), then delete their
 temp profiles.
 
+
+## Plain flows broke while perf tests passed (2026-12-01)
+
+After a long performance round, the user hit simple things: leaving a Tor page left the board's GL sections purple
+(the GL layer read its colours at the start of the theme's 180 ms ease and never again), and dropping a tab into a
+split next to a Tor page broke the split. Stress runs measured frames, not whether the plain flows still worked.
+Before calling a change done, walk the everyday flows it touches end to end (open/close a private and a Tor page on
+the board at every zoom, split with each kind, switch themes), not only the numbers. Anything that reads computed
+CSS once must also re-read when a transition ends.

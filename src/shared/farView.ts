@@ -174,8 +174,16 @@ export class SpatialIndex<T extends Rect & { id: number }> {
 export class SlotPool<K> {
   private slots = new Map<K, number>()
   private free: number[] = []
-  constructor(readonly size: number) {
-    for (let i = size - 1; i >= 0; i--) this.free.push(i)
+  constructor(private n: number) {
+    for (let i = n - 1; i >= 0; i--) this.free.push(i)
+  }
+  get size(): number {
+    return this.n
+  }
+  /** Room for `n` slots: the new ones free, the ones in use keep their numbers. */
+  grow(n: number): void {
+    for (let i = n - 1; i >= this.n; i--) this.free.push(i)
+    this.n = Math.max(this.n, n)
   }
   get(key: K): number | undefined {
     return this.slots.get(key)

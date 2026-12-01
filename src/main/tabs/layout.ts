@@ -316,7 +316,8 @@ export abstract class TabsLayout extends TabsNavigation {
   /**
    * The other panes of a split, live beside the preview's page (window coordinates at rest, like setLive). Each loads
    * if need be, is brought over the board and kept painting; one no longer listed goes back to hidden and throttled.
-   * Never private or Tor tabs.
+   * Of any kind: a split may mix normal, private and Tor tabs, and a pane left out stayed empty in the preview. (Only
+   * cards stream live on the board, never a private or Tor one: setStreaming.)
    */
   /** The other pages of the split shown in the canvas preview. */
   companionIds(): number[] {
@@ -327,7 +328,7 @@ export abstract class TabsLayout extends TabsNavigation {
     const next = new Map<number, Rect>()
     for (const { id, rect } of list) {
       const t = this.tabs.get(id)
-      if (!t || t.private || t.tor || id === this.liveId) continue
+      if (!t || id === this.liveId) continue
       next.set(id, rect)
     }
     for (const id of this.companions.keys()) {

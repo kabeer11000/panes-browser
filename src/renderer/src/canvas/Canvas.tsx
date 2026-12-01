@@ -11,7 +11,8 @@ import {
   type Viewport,
   boardIsEmpty
 } from '@shared/ai/canvas'
-import { type LayoutNode } from '@shared/layout'
+import { leaves, type LayoutNode } from '@shared/layout'
+import { previewPanes } from '@shared/ai/split'
 import { type CanvasPageContent } from '@shared/ai/canvasItems'
 import { openerOf } from '@shared/ai/connectors'
 import type { Rect } from '@shared/boardCull'
@@ -1053,6 +1054,15 @@ export const Canvas = memo(function Canvas({
     onFit: useStableCallback(fitAll)
   }
 
+  // the tab open in the preview, and the split it shows: the tabs' own, every pane of it (a private or Tor one too),
+  // not the board's joined card, which leaves those out
+  const expandedTab = expanded
+    ? isVirtual(expanded.id)
+      ? st?.items[String(expanded.id)]?.tab
+      : expanded.id
+    : undefined
+  const previewSplit = previewPanes(layout ? leaves(layout) : [], expandedTab)
+
   return (
     <ShareMenuContext.Provider value={shareMenu}>
       <div
@@ -1386,10 +1396,8 @@ export const Canvas = memo(function Canvas({
             from={expanded.from}
             // either side panel (the assistant or the shared space's chat) takes the right edge from the preview
             stage={dockOpen ? { w: Math.max(320, stage.w - dockShown), h: stage.h } : stage}
-            tab={isVirtual(expanded.id) ? st?.items[String(expanded.id)]?.tab : expanded.id}
-            page={byId.get(
-              (isVirtual(expanded.id) ? st?.items[String(expanded.id)]?.tab : expanded.id) ?? -1
-            )}
+            tab={expandedTab}
+            page={byId.get(expandedTab ?? -1)}
             url={st?.items[String(expanded.id)]?.url ?? byId.get(expanded.id)?.url}
             file={st?.items[String(expanded.id)]?.file}
             reduced={reduced}
@@ -1402,8 +1410,8 @@ export const Canvas = memo(function Canvas({
               return { x: b.x * v.k + v.x, y: b.y * v.k + v.y, w: b.w * v.k, h: b.h * v.k }
             }}
             split={
-              splitIds.includes(expanded.id)
-                ? splitIds.map((id) => ({ tab: id, snap: thumbs[id] }))
+              previewSplit.length > 0
+                ? previewSplit.map((id) => ({ tab: id, snap: thumbs[id] }))
                 : undefined
             }
             layout={layout}

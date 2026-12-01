@@ -58,6 +58,7 @@ flat out vec2 vFlags;
 flat out vec2 vUv;
 flat out float vId;
 flat out float vUnder;
+flat out vec2 vOrigin; // the box's top left, on a whole device pixel (where an exact-size picture's first texel goes)
 void main() {
   // hidden (its element shows it): nothing to draw, the quad outside the clip space
   if (aFlags.y > 7.5) {
@@ -71,6 +72,7 @@ void main() {
   float pad = max(aFlags.x > 0.5 ? uPad : 1.0, mod(aFlags.y, 4.0) > 1.5 ? uSelGeo.x + 1.0 : 0.0);
   pad = max(pad, aFlags.x > 0.5 ? uPad2 : 0.0);
   vUnder = aUnder * s;
+  vOrigin = floor(c - vHalf + 0.5);
   vec2 p = (aCorner * 2.0 - 1.0) * (vHalf + pad);
   // the title row under the box: the quad reaches down over it
   if (aCorner.y > 0.5) p.y += vUnder;
@@ -100,6 +102,8 @@ flat in vec2 vFlags;
 flat in vec2 vUv;
 flat in float vId;
 flat in float vUnder;
+flat in vec2 vOrigin;
+uniform vec2 uRes; // device px
 uniform sampler2DArray uT0;
 uniform sampler2DArray uT1;
 uniform sampler2DArray uT2;
@@ -149,6 +153,44 @@ float erf(float x) {
   float t = sqrt(1.0 - exp(-x2 * (1.27323954 + a * x2) / (1.0 + a * x2)));
   return x < 0.0 ? -t : t;
 }
+vec4 pic(vec2 uv);
+float slotSize() {
+  int u = int(vTex.x + 0.5);
+  if (u == 0) return float(textureSize(uT0, 0).x);
+  if (u == 1) return float(textureSize(uT1, 0).x);
+  if (u == 2) return float(textureSize(uT2, 0).x);
+  if (u == 3) return float(textureSize(uT3, 0).x);
+  if (u == 4) return float(textureSize(uT4, 0).x);
+  if (u == 5) return float(textureSize(uT5, 0).x);
+  return float(textureSize(uT6, 0).x);
+}
+vec4 picLod0(vec2 uv) {
+  int u = int(vTex.x + 0.5);
+  vec3 c = vec3(uv, vTex.y);
+  if (u == 0) return textureLod(uT0, c, 0.0);
+  if (u == 1) return textureLod(uT1, c, 0.0);
+  if (u == 2) return textureLod(uT2, c, 0.0);
+  if (u == 3) return textureLod(uT3, c, 0.0);
+  if (u == 4) return textureLod(uT4, c, 0.0);
+  if (u == 5) return textureLod(uT5, c, 0.0);
+  return textureLod(uT6, c, 0.0);
+}
+/*
+ * The box's picture at this pixel. A picture baked at the box's size on screen (to within a pixel) is drawn texel for
+ * pixel from the box's whole-pixel corner: a box at a fractional position otherwise samples between texels and every
+ * picture comes out half a pixel soft. Any other (scaled while zooming, or past XL) is filtered from its mips.
+ */
+vec4 boxPic() {
+  float S = slotSize();
+  vec2 baked = vUv * S;
+  vec2 want = vec2(2.0 * vHalf.x, 2.0 * vHalf.y + vUnder);
+  if (all(lessThan(abs(baked - want), vec2(1.0)))) {
+    vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) - vOrigin;
+    return picLod0(clamp(px, vec2(0.5), baked - 0.5) / S);
+  }
+  vec2 uv = vec2((vP.x + vHalf.x) / (2.0 * vHalf.x), (vP.y + vHalf.y) / (2.0 * vHalf.y + vUnder)) * vUv;
+  return pic(uv);
+}
 vec4 pic(vec2 uv) {
   int u = int(vTex.x + 0.5);
   vec3 c = vec3(uv, vTex.y);
@@ -166,8 +208,7 @@ void main() {
   // the box's own colour: its fill, or its picture
   vec4 c = vFill; // straight
   if (vTex.x > -0.5) {
-    vec2 uv = vec2((vP.x + vHalf.x) / (2.0 * vHalf.x), (vP.y + vHalf.y) / (2.0 * vHalf.y + vUnder)) * vUv;
-    vec4 t = pic(uv); // premultiplied, opaque where drawn
+    vec4 t = boxPic(); // premultiplied, opaque where drawn
     c = vec4(t.rgb + c.rgb * c.a * (1.0 - t.a), t.a + c.a * (1.0 - t.a));
     c.rgb = c.a > 0.0 ? c.rgb / c.a : c.rgb;
   }
@@ -198,8 +239,7 @@ void main() {
   if (asleep) col *= mix(uAsleep.y, 1.0, hot);
   // the words in the row under the box, over the lift's shadow, not faded with an asleep picture (as the element's title row is)
   if (vUnder > 0.0 && uWords > 0.5 && vP.y > vHalf.y && vP.y < vHalf.y + vUnder && abs(vP.x) < vHalf.x) {
-    vec2 uv = vec2((vP.x + vHalf.x) / (2.0 * vHalf.x), (vP.y + vHalf.y) / (2.0 * vHalf.y + vUnder)) * vUv;
-    vec4 t = pic(uv);
+    vec4 t = boxPic();
     col = t + col * (1.0 - t.a);
   }
   if (dimmed) col *= uDim;
@@ -269,6 +309,24 @@ export class SlotArray {
         mips[l]
       )
     }
+  }
+  /** A bigger array holding this one's slots at the same layers, copied on the GPU (every level), this one deleted. */
+  grownTo(count: number): SlotArray {
+    const gl = this.gl
+    const next = new SlotArray(gl, this.size, count)
+    const fb = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, next.tex)
+    for (let layer = 0; layer < this.count; layer++)
+      for (let l = 0; l < this.levels; l++) {
+        const s = Math.max(1, this.size >> l)
+        gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, l, layer)
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, layer, 0, 0, s, s)
+      }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    gl.deleteFramebuffer(fb)
+    this.dispose()
+    return next
   }
   dispose(): void {
     this.gl.deleteTexture(this.tex)
@@ -391,8 +449,11 @@ export class FarGl {
   array(unit: number, size: number, count: number): SlotArray {
     const have = this.arrays[unit]
     if (have && have.size === size && have.count === count) return have
-    have?.dispose()
-    const a = new SlotArray(this.gl, size, count)
+    // more slots of the same size: the pictures already in it are kept
+    const a =
+      have && have.size === size && have.count < count
+        ? have.grownTo(count)
+        : (have?.dispose(), new SlotArray(this.gl, size, count))
     this.arrays[unit] = a
     return a
   }

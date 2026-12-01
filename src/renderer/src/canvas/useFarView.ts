@@ -40,13 +40,17 @@ const SMALL_CHUNK = 2048
 const SMALL_UNITS = 4
 const MID = 96
 const MID_N = 512
+/** The most slots a tier grows to when the screen shows more cards of its size than it holds (see grow). */
+const MID_MAX = 2048
 const MID_UNIT = 5
 const LARGE = 256
 const LARGE_N = 128
+const LARGE_MAX = 512
 const LARGE_UNIT = 4
 /** Cards zoomed in: their picture at its size on screen up to XL a side (beyond, drawn from that, a little soft). */
 const XL = 512
 const XL_N = 48
+const XL_MAX = 160
 const XL_UNIT = 6
 /** The stylesheet's hover transition on a card's lift (`transition: box-shadow 0.22s ease`). */
 const HOVER_MS = 220
@@ -209,6 +213,9 @@ export function useFarView({
   const gl = useRef<FarGl | null>(null)
   const [ready, setReady] = useState(false)
   const look = useRef<Look | null>(null)
+  /** The cell look the pictures in the slots were baked with, and its generation (a bake under an older one is dropped). */
+  const bakedLook = useRef('')
+  const lookGen = useRef(0)
   const probe = useRef<HTMLDivElement | null>(null)
   const frameLooks = useRef(new Map<string, FrameLook>())
   /** Card facts as of the last build: the card, its model, GL-able, picture box. */
@@ -250,9 +257,9 @@ export function useFarView({
   /** The exact-size tiers: what each slot holds (content and size) and the part of the slot it fills. */
   const tiers = useRef(
     [
-      { unit: MID_UNIT, size: MID, n: MID_N },
-      { unit: LARGE_UNIT, size: LARGE, n: LARGE_N },
-      { unit: XL_UNIT, size: XL, n: XL_N }
+      { unit: MID_UNIT, size: MID, n: MID_N, max: MID_MAX },
+      { unit: LARGE_UNIT, size: LARGE, n: LARGE_N, max: LARGE_MAX },
+      { unit: XL_UNIT, size: XL, n: XL_N, max: XL_MAX }
     ].map((t) => ({
       ...t,
       pool: new SlotPool<string>(t.n),
@@ -344,6 +351,7 @@ export function useFarView({
     r.appendChild(p)
     probe.current = p
     look.current = readLook(p)
+    bakedLook.current = JSON.stringify([look.current.cell, look.current.radius])
     gl.current.setLook(look.current.far)
     // a new context holds no instances: the next build sends them whole
     builtFor.current = { shape: -1, frames: null }
@@ -360,13 +368,20 @@ export function useFarView({
   // the theme or the space's colour changed: read the look again, and the sections' looks
   useEffect(() => {
     if (!ready) return
+    const html = document.documentElement
     const again = (): void => {
       if (!probe.current || !gl.current) return
-      const before = JSON.stringify(look.current)
-      look.current = readLook(probe.current)
-      gl.current.setLook(look.current.far)
+      const L = readLook(probe.current)
+      look.current = L
+      gl.current.setLook(L.far)
       frameLooks.current.clear()
-      if (JSON.stringify(look.current) !== before) {
+      // While the window's colours ease between kinds (kindEase.ts) the values read here are in between: the frames,
+      // fills and shadows follow them frame by frame, but the pictures are baked again only once they have settled.
+      const easing = html.hasAttribute('data-kind-ease')
+      const cellKey = JSON.stringify([L.cell, L.radius])
+      if (!easing && cellKey !== bakedLook.current) {
+        bakedLook.current = cellKey
+        lookGen.current++
         // the ground under every picture changed: every slot again
         smallHas.current.clear()
         for (const t of tiers.current) t.has.clear()
@@ -378,13 +393,27 @@ export function useFarView({
       dirty.current = true
       schedule()
     }
-    const mo = new MutationObserver(again)
-    mo.observe(document.documentElement, {
+    // During the ease, read again every frame: a style change only marks its start, and the computed colours at that
+    // moment are still the old kind's (the board's sections stayed purple after leaving a Tor page).
+    let raf = 0
+    const follow = (): void => {
+      again()
+      raf = html.hasAttribute('data-kind-ease') ? requestAnimationFrame(follow) : 0
+    }
+    const mo = new MutationObserver(() => {
+      if (html.hasAttribute('data-kind-ease')) {
+        if (!raf) raf = requestAnimationFrame(follow)
+      } else again()
+    })
+    mo.observe(html, {
       attributes: true,
-      attributeFilter: ['data-scheme', 'style', 'class']
+      attributeFilter: ['data-scheme', 'style', 'class', 'data-kind-ease']
     })
     if (root.current) mo.observe(root.current, { attributes: true, attributeFilter: ['style'] })
-    return () => mo.disconnect()
+    return () => {
+      mo.disconnect()
+      cancelAnimationFrame(raf)
+    }
     // schedule only reads refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, root])
@@ -617,6 +646,8 @@ export function useFarView({
   const wantAt = useRef(0)
   const wantLater = useRef(0)
   const want = (): void => {
+    // nothing baked while the colours are between two kinds; the ease's end reads the look again and asks anew
+    if (document.documentElement.hasAttribute('data-kind-ease')) return
     const now = performance.now()
     if (now - wantAt.current < 100) {
       // asked again too soon: once, when the time is up
@@ -694,6 +725,7 @@ export function useFarView({
       const tier = area ? tierFor(area) : null
       const size = tier ? tier.size : SMALL
       const tagKey = t.large ? exact(f, view.k) : f.key
+      const gen = lookGen.current
       void bakeCell(
         {
           w: f.w,
@@ -711,7 +743,8 @@ export function useFarView({
             baking.current.delete(tag) // (held until here: queued, it must not be baked again)
             const gg = gl.current
             const drop = (): void => undefined // pixels: nothing to let go of
-            if (!gg || facts.current.get(t.id)?.key !== f.key) return drop()
+            if (!gg || facts.current.get(t.id)?.key !== f.key || lookGen.current !== gen)
+              return drop()
             const pool = tier ? tier.pool : smallPool.current
             const has = tier ? tier.has : smallHas.current
             const sk = `${t.id}|${tagKey}`
@@ -725,7 +758,15 @@ export function useFarView({
               const [id, rest] = split(k)
               return shown.has(id) && has.get(id) === rest
             }
-            const got = pool.take(sk, keep)
+            let got = pool.take(sk, keep)
+            // Every slot is in use on screen (a big screen at a middle zoom shows more cards of this size than the
+            // tier starts with): the tier grows, keeping what it holds. Without room the card stayed on its small
+            // picture, stretched and blocky, and its picture was made again and thrown away on every look.
+            if (!got && tier && tier.n < tier.max) {
+              tier.n = Math.min(tier.max, Math.ceil(tier.n * 1.5))
+              tier.pool.grow(tier.n)
+              got = pool.take(sk, keep)
+            }
             if (!got) return drop()
             if (got.evicted !== null) {
               const [id, rest] = split(got.evicted)
@@ -1165,6 +1206,24 @@ export function useFarView({
       small: smallHas.current.size,
       mid: tiers.current[0].has.size,
       large: tiers.current[1].has.size,
+      xl: tiers.current[2].has.size,
+      // cards in view big enough for an exact-size picture that do not have one (drawn from a smaller copy)
+      inexact: (() => {
+        const r = root.current
+        const v = vp.get()
+        if (!r) return 0
+        let n = 0
+        for (const b of index.current?.within({
+          x: -v.x / v.k,
+          y: -v.y / v.k,
+          w: r.clientWidth / v.k,
+          h: r.clientHeight / v.k
+        }) ?? []) {
+          const f = facts.current.get(b.id)
+          if (f?.able && b.w * v.k * dpr() > EXACT_FROM && !hasExact(b.id, f, v.k)) n++
+        }
+        return n
+      })(),
       baking: baking.current.size,
       uploads: uploads.current.length
     })

@@ -42,6 +42,16 @@ export function splitMembers(leaves: number[], s: CanvasState): number[] {
   return ids.length >= 2 ? ids : []
 }
 
+/**
+ * The panes the preview of `tab` shows: the tabs' own split when the tab is in one, every pane of it whatever its
+ * kind, else none. Not splitMembers: the board's joined card leaves private and Tor cards out (they stay in the
+ * Private section), and a preview going by it showed a split with one of those as a single page while main had it
+ * laid out in panes.
+ */
+export function previewPanes(leaves: number[], tab: number | undefined): number[] {
+  return tab !== undefined && leaves.length >= 2 && leaves.includes(tab) ? leaves : []
+}
+
 export { SPLIT_INSET }
 
 /**
