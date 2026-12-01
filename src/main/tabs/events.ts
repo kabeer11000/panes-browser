@@ -1,7 +1,6 @@
 import { tabPicWidth } from '@shared/tabPictures'
 import {
   dialog,
-  nativeTheme,
   shell,
   webFrameMain,
   WebContentsView,
@@ -10,6 +9,7 @@ import {
   type MouseWheelInputEvent,
   type WebContents
 } from 'electron'
+import { pageScheme } from '@shared/pageScheme'
 import { stageBackground } from '@shared/color'
 import { siteKey } from '@shared/sitetheme'
 import { muteAfterSiteChange } from '@shared/mute'
@@ -583,7 +583,8 @@ export abstract class TabsEvents extends TabsLayout {
     }
     const space = this.deps.spaces.get(tab.spaceId)
     if (!space) return null
-    const dark = space.mode === 'system' ? nativeTheme.shouldUseDarkColors : space.mode === 'dark'
+    // the system's own (not the window's dark for a private or Tor tab in front)
+    const dark = pageScheme(space.mode, this.deps.spaces.systemDark(), false) === 'dark'
     return { color: space.color, tint: space.tint, dark }
   }
 
@@ -872,11 +873,13 @@ export abstract class TabsEvents extends TabsLayout {
     const startedAt = Date.now()
     try {
       tab.dirty = false // before the capture: a change that lands while it runs marks it again
+      // the shape it is taken at, read now: not the one it has once encoded, nor none once an overlay parked it (a
+      // divider drag's picture lands after the pages stepped aside, see setOverlay)
+      const at = this.shownRect(id)
       const img = await tab.view.webContents.capturePage()
       if (img.isEmpty()) tab.dirty = true // nothing taken: the page still differs from its picture
       // a newer picture landed while this one was taken (the preview's, a load's): it is kept
       if (img.isEmpty() || !this.tabs.has(id) || tab.thumbAt > startedAt) return
-      const at = this.shownRect(id) // the shape it was taken at, not the one it has once encoded
       // encoded off main (main/jpegEncoder.ts); a newer picture may land meanwhile, and is kept
       const jpeg = await encodeJpeg(
         img,

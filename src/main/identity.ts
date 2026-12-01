@@ -1,4 +1,4 @@
-import { applyMotionTo } from './sitePrefs'
+import { applyMediaTo } from './sitePrefs'
 import { release } from 'os'
 import type { Session, WebContents } from 'electron'
 import {
@@ -125,7 +125,7 @@ export async function applyIdentity(
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
     await setIdentity(wc, ids, wantsChromeIdentity(firstUrl))
     await wc.debugger.sendCommand('Page.enable').catch(() => undefined)
-    applyMotionTo(wc) // before the first page: its stylesheets see the preference from the start
+    applyMediaTo(wc) // before the first page: its stylesheets see the preferences from the start
     await wc.debugger
       .sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: CHROME_OBJECT_SCRIPT })
       .catch(() => undefined)

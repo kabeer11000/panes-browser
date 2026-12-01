@@ -1,4 +1,6 @@
 import { app, webContents, type Session, type WebContents } from 'electron'
+import { pageMedia, pageScheme } from '@shared/pageScheme'
+import type { SpaceMode } from '@shared/types'
 
 /**
  * Interface settings that reach websites too:
@@ -11,7 +13,10 @@ import { app, webContents, type Session, type WebContents } from 'electron'
  *   page drives from script, frame by frame, is its own and is left alone.
  * - blur off: frosted-glass backgrounds (`backdrop-filter`) are turned off in every page, the costly kind of blur;
  *   other filters are left alone (a blur cannot be taken out of a filter list without the rest).
- * Not in Tor tabs (a preference no one else has is one more thing to tell them apart by), nor Panes' own pages.
+ * - light or dark: every page is told the space's own (shared/pageScheme.ts), never the dark the window wears while
+ *   a private or Tor tab is in front; a Tor page is always told light.
+ * Only the scheme reaches Tor tabs (a preference no one else has is one more thing to tell them apart by); none of it
+ * reaches Panes' own pages.
  */
 export interface SitePrefs {
   /** Panes' own animations are on. */
@@ -20,6 +25,9 @@ export interface SitePrefs {
   siteMotion: boolean
   /** Websites may blur behind (backdrop-filter). */
   blur: boolean
+  /** The active space's mode, and whether the system is dark (for a space that follows it). */
+  mode: SpaceMode
+  systemDark: boolean
 }
 
 const NO_BLUR_CSS =
@@ -29,24 +37,62 @@ const NO_MOTION_CSS =
   ' animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;' +
   ' transition-delay: 0s !important; scroll-behavior: auto !important; }'
 
-let state: () => SitePrefs = () => ({ motion: true, siteMotion: true, blur: true })
+let state: () => SitePrefs = () => ({
+  motion: true,
+  siteMotion: true,
+  blur: true,
+  mode: 'system',
+  systemDark: false
+})
 let sessions: ReadonlySet<Session> = new Set()
+let torSession: Session | null = null
+/** The media features last sent to each page (their key): a refresh sends a page only what changed for it. */
+const sentMedia = new WeakMap<WebContents, string>()
+/** Pages outside the tabs' sessions that are told as a normal tab is (the saved copy standing in for a tab's page). */
+const alsoNormal = new WeakSet<WebContents>()
+
+/**
+ * A page that stands in for a normal tab's (main/savedPages.ts) is told the same as one: without it, it followed the
+ * window's dark for a private or Tor tab in front, and flipped on the way back. Applied as its document is ready
+ * (before it is shown); its debugger is attached then if it is not already.
+ */
+export function followAsNormalTab(wc: WebContents): void {
+  alsoNormal.add(wc)
+}
 /** The stylesheet put into each page now, and its key (to take it out again). */
 const inserted = new WeakMap<WebContents, { css: string; key: string }>()
 
 const ours = (wc: WebContents): boolean =>
   !wc.isDestroyed() && sessions.has(wc.session) && !wc.getURL().startsWith('panes://')
 
-/** The reduced-motion preference into a tab, now (call once its debugger is attached). */
-export function applyMotionTo(wc: WebContents): void {
-  if (!ours(wc) || !wc.debugger.isAttached()) return
+/**
+ * The light-or-dark and reduced-motion preferences into a tab (call once its debugger is attached), if they differ
+ * from what it was last told: a theme change sends nothing to the pages it does not change.
+ */
+export function applyMediaTo(wc: WebContents): void {
+  if (wc.isDestroyed()) return
+  const extra = alsoNormal.has(wc)
+  if (extra && !wc.debugger.isAttached()) {
+    try {
+      wc.debugger.attach('1.3')
+    } catch {
+      return // another client holds it
+    }
+  }
+  if (!wc.debugger.isAttached()) return
+  const tor = torSession !== null && wc.session === torSession
+  if (!tor && !extra && !ours(wc)) return
+  if (tor && wc.getURL().startsWith('panes://')) return
   const p = state()
-  const reduce = !p.motion || !p.siteMotion
+  const media = pageMedia(
+    pageScheme(p.mode, p.systemDark, tor),
+    tor ? null : !p.motion || !p.siteMotion
+  )
+  if (sentMedia.get(wc) === media.key) return
+  sentMedia.set(wc, media.key)
   void wc.debugger
-    .sendCommand('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : '' }]
-    })
-    .catch(() => undefined)
+    .sendCommand('Emulation.setEmulatedMedia', { features: media.features })
+    .catch(() => sentMedia.delete(wc)) // not taken: tried again with the next change or page
 }
 
 function cssFor(p: SitePrefs): string {
@@ -72,23 +118,29 @@ function applyCssTo(wc: WebContents): void {
 }
 
 /**
- * Follow the settings in the pages of `tabSessions` (normal and private tabs; not Tor's). Returns refresh, for a
- * change of any of them.
+ * Follow the settings in the pages of `tabSessions` (normal and private tabs), and the light-or-dark one in Tor's.
+ * Returns refresh, for a change of any of them.
  */
 export function registerSitePrefs(
   tabSessions: Session[],
+  tor: Session,
   prefs: () => SitePrefs
 ): { refresh: () => void } {
   state = prefs
   sessions = new Set(tabSessions)
+  torSession = tor
   const watch = (wc: WebContents): void => {
-    // a new document has none of what was put into the last one
+    // a new document has none of what was put into the last one (the media features are told again too, in case a
+    // new renderer took over: a page told already gets nothing new)
     wc.on('did-start-navigation', (_e, _url, inPlace, isMainFrame) => {
-      if (isMainFrame && !inPlace) inserted.delete(wc)
+      if (isMainFrame && !inPlace) {
+        inserted.delete(wc)
+        sentMedia.delete(wc)
+      }
     })
     wc.on('dom-ready', () => {
       applyCssTo(wc)
-      applyMotionTo(wc)
+      applyMediaTo(wc)
     })
   }
   webContents.getAllWebContents().forEach(watch)
@@ -97,7 +149,7 @@ export function registerSitePrefs(
     refresh: () => {
       for (const wc of webContents.getAllWebContents()) {
         applyCssTo(wc)
-        applyMotionTo(wc)
+        applyMediaTo(wc)
       }
     }
   }

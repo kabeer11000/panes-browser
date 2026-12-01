@@ -1,4 +1,5 @@
 import { nativeTheme } from 'electron'
+import { pageScheme } from '@shared/pageScheme'
 import { isBrowseWith } from '@shared/browse'
 import { APPEARANCE_LIMITS, SPACE_COLORS, type AppearanceKey } from '@shared/settings'
 import { defaultSpaceIcon, isSpaceIcon, type SpaceIcon } from '@shared/spaceicons'
@@ -84,6 +85,12 @@ export class SpaceStore {
       this.store.save()
     }
     this.applyTheme()
+    // the computer's own light or dark, while Electron follows it: pages of a space that follows the system follow it
+    nativeTheme.on('updated', () => {
+      if (nativeTheme.themeSource !== 'system') return
+      this.sysDark = nativeTheme.shouldUseDarkColors
+      this.pageThemeChanged()
+    })
   }
 
   /**
@@ -91,7 +98,43 @@ export class SpaceStore {
    * and prefers-color-scheme in the UI and in pages) agrees with the interface. 'system' follows the OS live.
    */
   private applyTheme(): void {
-    nativeTheme.themeSource = this.override ?? this.get(this.activeId())?.mode ?? 'system'
+    nativeTheme.themeSource = this.override ?? this.pageMode()
+    // following the system again (the override lifted, or a space that follows it): read it now. A change made while
+    // the override hid it raised no event once the override went (dark to dark), and pages kept the old scheme.
+    if (nativeTheme.themeSource === 'system') this.sysDark = nativeTheme.shouldUseDarkColors
+    this.pageThemeChanged()
+  }
+
+  /** The active space's own mode: what web pages follow (shared/pageScheme.ts), never the private or Tor override. */
+  pageMode(): SpaceMode {
+    return this.get(this.activeId())?.mode ?? 'system'
+  }
+
+  /**
+   * Whether the computer is dark, as last seen while Electron followed it (the override, or a space's own light or
+   * dark, hide it meanwhile: a change made then is seen when it follows the system again).
+   */
+  systemDark(): boolean {
+    return this.sysDark
+  }
+
+  /** Whether web pages (normal and private tabs) are told dark now (shared/pageScheme.ts). */
+  pageDark(): boolean {
+    return pageScheme(this.pageMode(), this.sysDark, false) === 'dark'
+  }
+  private sysDark = nativeTheme.themeSource === 'system' && nativeTheme.shouldUseDarkColors
+  private lastPageTheme = ''
+  /**
+   * What pages wear changed (a space switched, its mode or colours edited, the system's light or dark): set by
+   * index.ts. Not the window going dark for a private or Tor tab in front, which pages never follow.
+   */
+  onPageTheme: (() => void) | null = null
+  private pageThemeChanged(): void {
+    const sp = this.get(this.activeId())
+    const now = `${sp?.id}|${this.pageMode()}|${this.sysDark}|${sp?.color}|${sp?.color2}|${sp?.tint}`
+    if (now === this.lastPageTheme) return
+    this.lastPageTheme = now
+    this.onPageTheme?.()
   }
 
   /** A private or Tor tab on screen makes the whole window dark, whatever the space says; null gives it back. */

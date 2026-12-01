@@ -1,10 +1,4 @@
-import {
-  clipboard,
-  nativeTheme,
-  screen,
-  type MenuItemConstructorOptions,
-  type WebContents
-} from 'electron'
+import { clipboard, screen, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { popupMenu } from '../menuFloat'
 import {
   GROUP_COLORS,
@@ -435,7 +429,7 @@ export abstract class TabsCanvas extends TabsEvents {
   // ---- dark websites ----
 
   /**
-   * Pages already follow a dark space through prefers-color-scheme (Electron's theme matches the space).
+   * Pages already follow a dark space through prefers-color-scheme (main/sitePrefs.ts, the space's own mode).
    * This also asks Chromium to darken the pages that have no dark theme of their own, which it leaves
    * alone on pages that do. Needs the DevTools protocol; cheap, and only attached while it is wanted.
    */
@@ -464,10 +458,12 @@ export abstract class TabsCanvas extends TabsEvents {
    * for the scheme already, and Chromium's darkening would wipe out their light-on-dark surfaces and buttons.
    */
   applyDarkening(): void {
-    const on = this.deps.settings.get().darkenSites && nativeTheme.shouldUseDarkColors
+    // as the pages are told (the space's light or dark), not the window's dark for a private or Tor tab in front:
+    // normal tabs were darkened behind a Tor tab and lightened again on the way back. Never a Tor tab (told light).
+    const on = this.deps.settings.get().darkenSites && this.deps.spaces.pageDark()
     for (const t of this.tabs.values()) {
       const own = liveContents(t)?.getURL().startsWith('panes://') ?? false
-      this.setDarkening(t, on && !own)
+      this.setDarkening(t, on && !own && !t.tor)
     }
   }
 
@@ -699,6 +695,8 @@ export abstract class TabsCanvas extends TabsEvents {
       (g) => g.spaceId === tab.spaceId && g.id !== tab.groupId
     )
     const items: MenuItemConstructorOptions[] = [
+      ...this.newTabItems(),
+      { type: 'separator' },
       {
         label: tab.pinned ? 'Unpin tab' : 'Pin tab',
         click: () => this.setPinned(id, !tab.pinned)
@@ -774,6 +772,20 @@ export abstract class TabsCanvas extends TabsEvents {
     popupMenu(this.win, items, { callback: () => resolve(null) })
   }
 
+  /** New tab, private and Tor: the same three wherever a menu offers them (the app menu, a tab's menu). */
+  protected newTabItems(): MenuItemConstructorOptions[] {
+    return [
+      { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => this.newTabOrCard() },
+      // the search, set to that kind: what is typed opens in it (no blank tab, no second popover)
+      {
+        label: 'New private tab',
+        accelerator: 'CmdOrCtrl+Shift+N',
+        click: () => this.newTabOrCard('private')
+      },
+      { label: 'New Tor tab', click: () => this.newTabOrCard('tor') }
+    ]
+  }
+
   /** The browser's own pages and actions, for layouts with no sidebar footer to hold them. */
   appMenu(x: number, y: number): void {
     const page = (label: string, to: InternalPage): MenuItemConstructorOptions => ({
@@ -783,14 +795,7 @@ export abstract class TabsCanvas extends TabsEvents {
     popupMenu(
       this.win,
       [
-        { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => this.newTabOrCard() },
-        // the search, set to that kind: what is typed opens in it (no blank tab, no second popover)
-        { label: 'New Tor tab', click: () => this.newTabOrCard('tor') },
-        {
-          label: 'New private tab',
-          accelerator: 'CmdOrCtrl+Shift+N',
-          click: () => this.newTabOrCard('private')
-        },
+        ...this.newTabItems(),
         {
           label: 'Reopen closed tab',
           accelerator: 'CmdOrCtrl+Shift+T',

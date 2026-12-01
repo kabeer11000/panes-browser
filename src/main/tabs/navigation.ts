@@ -3,7 +3,6 @@ import {
   ClipboardItem,
   dialog,
   nativeImage,
-  nativeTheme,
   type Input,
   type WebContents,
   type WebFrameMain
@@ -94,10 +93,11 @@ export abstract class TabsNavigation extends TabsLifecycle {
 
   switchSpace(id: number): void {
     if (id === this.activeSpaceId || !this.deps.spaces.get(id)) return
-    const dark = nativeTheme.shouldUseDarkColors
+    // what pages are told, not the window's (dark the whole time while a private or Tor tab is in front)
+    const dark = this.deps.spaces.pageDark()
     this.enterSpace(id)
     // Going from a dark space to a light one (or back) repaints every page: do not show that happening.
-    if (nativeTheme.shouldUseDarkColors !== dark) this.settle(170)
+    if (this.deps.spaces.pageDark() !== dark) this.settle(170)
     if (this.activeId === null) this.create()
     else this.activate(this.activeId)
   }

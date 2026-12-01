@@ -2,7 +2,6 @@ import {
   app,
   BrowserWindow,
   Notification,
-  nativeTheme,
   WebContentsView,
   type MenuItemConstructorOptions,
   type Session,
@@ -422,13 +421,18 @@ export abstract class TabsBase {
     ]
     for (const t of timers) t.unref()
     win.once('closed', () => timers.forEach(clearInterval))
-    nativeTheme.on('updated', () => {
-      this.applyDarkening()
-      this.edgesSoon(400) // a page that follows the system's dark mode repaints in other colours
-    })
     this.taskbar = new TaskbarAttention(win)
     // Coming back to the window is looking at the tabs on screen: what waited in them is seen.
     win.on('focus', () => this.refresh())
+  }
+
+  /**
+   * What web pages are told (light or dark) changed: a space switched, its mode picked, the system's (index.ts, from
+   * SpaceStore). Not the window going dark for a private or Tor tab: pages never follow that.
+   */
+  pageThemeChanged(): void {
+    this.applyDarkening()
+    this.edgesSoon(400) // a page that follows dark mode repaints in other colours
   }
 
   // ---- queries ----

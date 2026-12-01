@@ -10,7 +10,8 @@ import {
   webContents,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
-  type Session
+  type Session,
+  type WebContents
 } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { join, normalize } from 'path'
@@ -30,7 +31,6 @@ import type { TabDump } from '@shared/dumps'
 import type { OpenItem } from '@shared/types'
 import type { TorStatus } from '@shared/tor'
 import type { PageTheme } from '@shared/pageTheme'
-import { currentChromeTheme } from './chromeTheme'
 import { appVersion, rolledBackVersion } from './layers'
 import type { DownloadManager } from './downloads'
 import type { Importer } from './importer'
@@ -135,18 +135,27 @@ function isShellPage(url: string): boolean {
   }
 }
 
-/** The colours panes:// pages wear now (set once registerInternalIpc has the spaces). */
-let pageThemeNow: (() => PageTheme) | null = null
+/**
+ * The colours a panes:// page wears, worked out for that page (index.ts): a page in a tab wears its tab's (its space's
+ * light or dark, or its private or Tor kind's), never the window's of the moment; a page in Panes' own windows wears
+ * the window's. Its mode is always light or dark, never 'system': the page's own prefers-color-scheme follows the
+ * window, which goes dark for a private or Tor tab in front.
+ */
+let pageThemeNow: ((wc: WebContents | null) => PageTheme) | null = null
+export function setPageThemeSource(fn: (wc: WebContents | null) => PageTheme): void {
+  pageThemeNow = fn
+}
+const pageThemeOf = (wc: WebContents | null): PageTheme =>
+  pageThemeNow?.(wc) ?? { mode: 'system', vars: {} }
 
 /**
- * The window's colours changed (the kind of page in front, mainly): every open settings-shell page wears the new ones
- * at once. Each read them only as it loaded, so a page opened while a Tor tab was in front stayed purple.
+ * Colours changed (a space, its mode, the system's, the accent, the kind of page in front): every open
+ * settings-shell page is told its own again (a page whose colours did not change sets the same values).
  */
 export function pushPageThemes(): void {
-  const t = pageThemeNow?.()
-  if (!t) return
+  if (!pageThemeNow) return
   for (const wc of webContents.getAllWebContents())
-    if (!wc.isDestroyed() && isShellPage(wc.getURL())) wc.send('int:theme', t)
+    if (!wc.isDestroyed() && isShellPage(wc.getURL())) wc.send('int:theme', pageThemeOf(wc))
 }
 
 /** Tell every open panes:// page that something it shows changed, so it reads it again instead of polling. */
@@ -240,21 +249,16 @@ export function registerInternalIpc(d: Deps): void {
   handle('int:download-previews', (ids: unknown) =>
     d.downloads.previewsFor(Array.isArray(ids) ? ids.filter(Number.isInteger) : [])
   )
-  // panes:// pages follow the active space: its light or dark mode, and its colour for highlights
-  const pageTheme = (): PageTheme => ({
-    mode: d.spaces.list().find((sp) => sp.id === d.spaces.activeId())?.mode ?? 'system',
-    // the same colours the window and its popovers wear (accent, readable tint), worked out once in chromeVars
-    vars: currentChromeTheme()?.vars ?? {}
-  })
-  pageThemeNow = pageTheme
-  handle('int:settings-get', () => {
-    const t = pageTheme()
+  // (the page asking: its colours are its tab's, see setPageThemeSource)
+  ipcMain.handle('int:settings-get', (e) => {
+    if (!e.senderFrame?.url.startsWith('panes://')) throw new Error('forbidden')
+    const t = pageThemeOf(e.sender)
     return { ...d.settings.get(), scheme: t.mode, chromeVars: t.vars }
   })
   // the same, synchronously, for the preload to put on <html> before the page first paints (shared/pageTheme.ts).
   // Only the settings-shell pages: reader, error and welcome keep their own colours.
   ipcMain.on('int:theme-sync', (e) => {
-    e.returnValue = isShellPage(e.senderFrame?.url ?? '') ? pageTheme() : null
+    e.returnValue = isShellPage(e.senderFrame?.url ?? '') ? pageThemeOf(e.sender) : null
   })
   handle('int:perms-list', () => d.permissions.list())
   handle('int:perm-set', (origin: unknown, kind: unknown, decision: unknown) => {

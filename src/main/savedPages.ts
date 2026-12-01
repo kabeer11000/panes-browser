@@ -5,6 +5,7 @@ import { rename, rm, stat } from 'fs/promises'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { prunePlan, SAVED_FRESH_MS, SAVED_MAX_BYTES, type SavedPage } from '@shared/savedPages'
+import { followAsNormalTab } from './sitePrefs'
 import { JsonStore } from './store'
 
 /**
@@ -91,6 +92,7 @@ export class SavedPages {
       webPreferences: { session: this.session(), sandbox: true }
     })
     const wc = view.webContents
+    followAsNormalTab(wc) // the space's light or dark, as the tab it stands in for (not the window's)
     wc.on('will-navigate', (e) => e.preventDefault()) // a link in it waits for the live page
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.setBackgroundColor('#ffffff')

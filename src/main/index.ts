@@ -59,6 +59,7 @@ import { KIND_THEME, WELCOME_THEME } from '@shared/tabkind'
 import { registerDock } from './dock'
 import { registerTabCard } from './tabcard'
 import { setChromeThemeSource } from './chromeTheme'
+import type { TabKind } from '@shared/tabkind'
 import { remoteSuggestAllowed } from '@shared/privacy'
 import { PasswordStore, registerPasswordIpc } from './passwords'
 import { FormDataStore, registerFormData } from './formData'
@@ -66,6 +67,7 @@ import {
   notifyInternalPages,
   pushPageThemes,
   registerInternalIpc,
+  setPageThemeSource,
   registerInternalScheme,
   serveInternalPages
 } from './internal'
@@ -311,13 +313,16 @@ function createWindow(): void {
     // efficient mode turns Panes' own animations off, as it does frosted glass
     motion: (settings.get().animations ?? true) && runningMode() !== 'efficient'
   }))
-  // animations off and blur off reach websites too (not Tor's: main/sitePrefs.ts)
-  const sitePrefs = registerSitePrefs([tabSession, privateSession], () => ({
+  // animations off and blur off reach websites too (not Tor's), and every page is told the space's light or dark, never
+  // the dark the window wears for a private or Tor tab (main/sitePrefs.ts). `spaces` is made below, before any page.
+  const sitePrefs = registerSitePrefs([tabSession, privateSession], torSession, () => ({
     // efficient mode: sites told to calm their motion and their blur turned off (stopping their animations outright
     // stays its own choice: it can change how a site behaves)
     motion: (settings.get().animations ?? true) && runningMode() !== 'efficient',
     siteMotion: settings.get().websiteAnimations ?? true,
-    blur: (settings.get().websiteBlur ?? true) && runningMode() !== 'efficient'
+    blur: (settings.get().websiteBlur ?? true) && runningMode() !== 'efficient',
+    mode: spaces.pageMode(),
+    systemDark: spaces.systemDark()
   }))
   settings.onChange((s) => {
     uiFx.refresh()
@@ -503,21 +508,44 @@ function createWindow(): void {
     })
   })
   // Popover views (site panel, permission and password cards) wear the window's colours too.
-  setChromeThemeSource(() => {
-    const space = spaces.get(spaces.activeId())
-    const dark = nativeTheme.shouldUseDarkColors
+  /** The colours of one kind of page: a private or Tor kind's, else the active space's. */
+  const kindColours = (kind: TabKind, dark: boolean, welcome = false): Record<string, string> => {
     const accent = settings.get().accent
-    // the page in front, as the window itself goes by (boardKind): not the tab left active behind the board
-    const kind = tabs.boardKind()
-    const theme = tabs.activeIsWelcome()
+    const theme = welcome
       ? WELCOME_THEME
       : kind !== 'normal'
         ? KIND_THEME[kind]
-        : (space ?? { color: accent, color2: null, tint: 0 })
+        : (spaces.get(spaces.activeId()) ?? { color: accent, color2: null, tint: 0 })
+    return chromeVars(theme, dark, accent, DEFAULT_SETTINGS.accent)
+  }
+  setChromeThemeSource(() => {
+    const dark = nativeTheme.shouldUseDarkColors
+    // the page in front, as the window itself goes by (boardKind): not the tab left active behind the board
     return {
       scheme: dark ? 'dark' : 'light',
-      vars: chromeVars(theme, dark, accent, DEFAULT_SETTINGS.accent)
+      vars: kindColours(tabs.boardKind(), dark, tabs.activeIsWelcome())
     }
+  })
+  // panes:// pages: one in a tab wears its tab's colours (a private or Tor tab's, dark; else the space's own light or
+  // dark), so it never changes behind the window's back; one in Panes' own windows wears the window's
+  setPageThemeSource((wc) => {
+    const kind: TabKind | null =
+      wc?.session === torSession
+        ? 'tor'
+        : wc?.session === privateSession
+          ? 'private'
+          : wc?.session === tabSession
+            ? 'normal'
+            : null
+    if (kind === null) {
+      const dark = nativeTheme.shouldUseDarkColors
+      return {
+        mode: dark ? 'dark' : 'light',
+        vars: kindColours(tabs.boardKind(), dark, tabs.activeIsWelcome())
+      }
+    }
+    const dark = kind !== 'normal' || spaces.pageDark()
+    return { mode: dark ? 'dark' : 'light', vars: kindColours(kind, dark) }
   })
   const permissionManager = new PermissionManager({
     win,
@@ -564,6 +592,13 @@ function createWindow(): void {
   }
   // the kind of the page in front changed: open panes:// pages wear the new colours now (not just the next one opened)
   tabs.onFrontKind = () => pushPageThemes()
+  // what web pages follow changed (a space switched, its mode picked, the system's): each page told only if its own
+  // changed (sitePrefs), sites' darkening and the pages' edge colours follow, and the panes:// pages' colours
+  spaces.onPageTheme = () => {
+    sitePrefs.refresh()
+    tabs.pageThemeChanged()
+    pushPageThemes()
+  }
   // a Tor tab's page with no https: the person chose to go on over http: (main/tabs/events.ts refuseHttp)
   ipcMain.handle('int:http-proceed', (e, url: unknown) =>
     typeof url === 'string' && !!e.senderFrame?.url.startsWith('panes://error')
@@ -1254,7 +1289,11 @@ function createWindow(): void {
   win.webContents.on('did-start-loading', () => tabs.setTourOpen(false))
   win.webContents.on('render-process-gone', () => tabs.setTourOpen(false))
   ipcMain.handle('ui:overlay', (_e, open: boolean, snapshot?: unknown, sharp?: boolean) =>
-    tabs.setOverlay(open, snapshot === 'changed' ? 'changed' : snapshot !== false, sharp === true)
+    tabs.setOverlay(
+      open,
+      snapshot === 'changed' || snapshot === 'after' ? snapshot : snapshot !== false,
+      sharp === true
+    )
   )
   ipcMain.on('ui:overlay-live', (e, on: unknown) => {
     if (e.sender === win.webContents) tabs.setOverlayLive(on === true)
