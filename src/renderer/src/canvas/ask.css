@@ -463,8 +463,10 @@
   align-items: center;
   gap: 6px;
 }
+/* pointed at: a tint over its own glass, not instead of it (the tint alone is nearly clear, and the lip all but
+   vanished under the pointer) */
 .cv-dock-handle:hover {
-  background: var(--surface-hover);
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
 }
 /* a preview covers the board's right edge (its live page is drawn over everything): the preview's own Ask stands in */
 .cv.reading .cv-dock-handle {

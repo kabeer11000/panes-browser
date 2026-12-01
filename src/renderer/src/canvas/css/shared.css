@@ -674,14 +674,21 @@
 /* ---- a shared space's chat (SpaceChat.tsx) ---- */
 /* tucked away: a lip on the right edge with who wrote last and what is unread, above Ask's when both are there */
 .cv-chat-lip {
-  top: calc(50% - 46px);
+  /* sits on Ask's lip by its own bottom edge, a gap between: placed by its middle, it ran into Ask's lip as it grew
+     (faces, an unread count) */
+  top: auto;
+  bottom: calc(50% + 27px);
+  translate: none;
   flex-direction: column;
   gap: 7px;
   padding: 10px 7px 10px 9px;
   color: var(--fg-dim);
 }
+/* the only lip (no Ask): in the middle of the edge */
 .cv:not(:has(.cv-dock-handle:not(.cv-chat-lip))) :is(.cv-chat-lip, .cv-chat-peek) {
   top: 50%;
+  bottom: auto;
+  translate: 0 -50%;
 }
 .cv-chat-lip.unread {
   color: var(--fg);
@@ -714,9 +721,11 @@
 .cv-chat-peek {
   position: absolute;
   right: 52px;
-  top: calc(50% - 46px);
+  /* level with the lip's bottom edge, as the lip sits */
+  top: auto;
+  bottom: calc(50% + 27px);
   z-index: 11;
-  translate: 0 -50%;
+  translate: none;
   display: flex;
   align-items: flex-start;
   gap: 10px;
