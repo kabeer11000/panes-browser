@@ -198,6 +198,9 @@ async function main(): Promise<void> {
     writeFileSync(join(outDir, name), delta)
     deltas.push({ from, file: name })
     console.log(`delta from ${label}: ${(delta.length / 1024).toFixed(0)} KB`)
+    // zstd's tables (over 1 GB) live outside the JS heap and go only when their owners are collected, which the
+    // heap alone never asks for: without this the next delta ran out of memory with the last one's still held
+    Bun.gc(true)
   }
   rmSync(join(outDir, '.bases'), { recursive: true, force: true }) // the published bases, downloaded for this
 
