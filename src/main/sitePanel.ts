@@ -85,20 +85,52 @@ export class SitePanel {
   /** Open under the given button, or close if it is already open. */
   toggle(anchor: Rect): void {
     if (this.visible) return this.hide()
+    // clicked again while it was still getting ready to show the first time: that click closes it
+    if (this.wanted) return this.hide()
     // The click that closed it by taking focus away is this same click: it means "close", not "reopen".
     if (Date.now() - this.blurredAt < 300) return
     this.anchor = anchor
     const view = this.ensureView()
     this.place() // after the view exists: it has no size until placed
     this.d.win.contentView.addChildView(view) // on top of the page views
+    this.lastUsedAt = Date.now()
+    // The first time, the view is still loading: shown now, its card drew in the default (light) colours and only
+    // then took the window's, a white flash. It is shown once it has loaded and drawn in the window's colours.
+    if (view.webContents.isLoading()) {
+      this.wanted = true
+      view.setVisible(false)
+      view.webContents.once('did-finish-load', () => void this.showWhenPainted(view))
+      return
+    }
+    this.reveal(view)
+  }
+
+  /** Asked for while loading (see toggle): paint it in the window's colours, wait for that frame, then show it. */
+  private wanted = false
+  private async showWhenPainted(view: WebContentsView): Promise<void> {
+    const wc = view.webContents
+    if (wc.isDestroyed()) return
+    paintView(wc)
+    await wc
+      .executeJavaScript(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))'
+      )
+      .catch(() => undefined)
+    // closed meanwhile (Esc, another click), or let go of
+    if (!this.wanted || this.view !== view || wc.isDestroyed()) return
+    this.reveal(view)
+  }
+
+  private reveal(view: WebContentsView): void {
+    this.wanted = false
     paintView(view.webContents)
     view.setVisible(true)
     view.webContents.focus()
     if (!view.webContents.isLoading()) view.webContents.send('panel:show')
-    this.lastUsedAt = Date.now()
   }
 
   hide(): void {
+    this.wanted = false
     if (this.visible) this.lastUsedAt = Date.now()
     this.picking = false
     this.view?.setVisible(false)
