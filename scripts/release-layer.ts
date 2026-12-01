@@ -88,8 +88,10 @@ function makeDelta(base: Buffer, next: Buffer): Buffer {
       // Match tables big enough for a 130 MB dictionary: with level 19's own (smaller) tables most of the old layer
       // could not be found again, and a release that changed 3 MB of files made a 17.6 MB delta. With these the same
       // release is 32 KB (beta.143 to beta.144, measured). The decoder is unchanged: what a Panes reads is the same.
-      [constants.ZSTD_c_hashLog]: 26,
-      [constants.ZSTD_c_chainLog]: 27
+      // Half the size they were (26 and 27): those cost about 384 MB more for a delta 1% smaller (beta.233's layer
+      // against itself: 18,237 bytes against 18,419), and the release machine's memory ran out between them.
+      [constants.ZSTD_c_hashLog]: 25,
+      [constants.ZSTD_c_chainLog]: 26
     },
     dictionary: base
   } as Parameters<typeof zstdCompressSync>[1])
