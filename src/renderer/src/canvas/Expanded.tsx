@@ -55,6 +55,8 @@ export type { ExpandSource } from './ExpandedTypes'
 // Another card's preview put in place of this one (Canvas mounts a new one): the page live in it stays on screen
 // until the next one's page is ready to take its place, so the hide waits a tick for the next preview to take over.
 let hideTimer = 0
+/** How long the header keeps a strip tab's name after the pointer leaves it (the gap to the next tab takes less). */
+const POINT_LEAVE_MS = 120
 function hideLiveSoon(): void {
   window.clearTimeout(hideTimer)
   hideTimer = window.setTimeout(() => window.api.canvas.liveHide(), 0)
@@ -98,6 +100,7 @@ export function Expanded({
   recent,
   onSwitch,
   swapped = false,
+  fresh = false,
   swapFrom,
   page,
   startLive = false,
@@ -132,6 +135,8 @@ export function Expanded({
   const hideLive = useCallback((): void => {
     window.api.canvas.liveHide()
   }, [])
+  /** A split's other panes were put up live beside this page (see placeCompanions). */
+  const companionsShown = useRef(false)
   // a card that opens live is live from its first frame (its header, its page's picture), never the reader first
   const [live, setLiveState] = useState<'off' | 'loading' | 'on'>(() =>
     startLive ||
@@ -159,10 +164,22 @@ export function Expanded({
   /** The now-playing island's list is open over the page. */
   const [islandOpen, setIslandOpen] = useState(false)
   // a tab in the strip pointed at: its name stands in the header's title meanwhile (no tooltip over the strip)
-  const [pointed, setPointed] = useState<Pick<
+  const [pointed, setPointedNow] = useState<Pick<
     CardModel,
     'id' | 'title' | 'site' | 'favicon'
   > | null>(null)
+  // Leaving a tab waits a moment before this page's title comes back: crossing the gap between two tabs showed it for
+  // a frame (tab, this page, next tab), a flicker. Pointing at a tab is shown at once.
+  const pointLeave = useRef(0)
+  const setPointed = useCallback(
+    (p: Pick<CardModel, 'id' | 'title' | 'site' | 'favicon'> | null): void => {
+      window.clearTimeout(pointLeave.current)
+      if (p) setPointedNow(p)
+      else pointLeave.current = window.setTimeout(() => setPointedNow(null), POINT_LEAVE_MS)
+    },
+    []
+  )
+  useEffect(() => () => window.clearTimeout(pointLeave.current), [])
   // a divider being dragged: the pages step aside for their pictures, as in the tab view
   const [splitHold, setSplitHold] = useState(false)
   // dragging a pane's head, or a strip tab onto the page: the tab view's own drag, its targets in this preview
@@ -572,10 +589,16 @@ export function Expanded({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // the outgoing preview's page stays on screen until this one's is ready (see hideLiveSoon): taken over here. A card
-  // that shows no page hides it once its own body has been drawn.
+  // that shows no page hides it once its own body has been drawn. A new tab's preview hides it now: it stood for the
+  // page the person just asked to leave, and stayed up (parked, then unparked here) until the new tab painted.
+  // Before the aside effect below, so the old page is gone before anything could bring it back.
   useEffect(() => {
     if (!swapped) return
     keepLive()
+    if (fresh) {
+      hideLive()
+      return
+    }
     if (liveRef.current !== 'off') return
     const r = requestAnimationFrame(() => hideLive())
     return () => cancelAnimationFrame(r)
@@ -583,7 +606,9 @@ export function Expanded({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => () => hideLiveSoon(), [])
+  // A split's page goes at once: its other panes go with this preview (placeCompanions' cleanup), and keeping this
+  // pane up alone until the next page paints left half a split on screen beside an empty slot.
+  useEffect(() => () => (companionsShown.current ? hideLive() : hideLiveSoon()), [hideLive])
   // main sends page shortcuts (Ctrl+F, Ctrl+L, Ctrl+D, zoom, back) to this card's page while it is open
   useEffect(() => {
     window.api.canvas.preview?.(true, tab ?? null)
@@ -806,7 +831,7 @@ export function Expanded({
       if (swapped) hideLive()
       return
     }
-    const hold = swapped && firstLive.current ? (m.snap ? 450 : 2500) : 0
+    const hold = swapped && !fresh && firstLive.current ? (m.snap ? 450 : 2500) : 0
     firstLive.current = false
     const id = await window.api.canvas.liveOpen({
       tab: to ?? tabRef.current ?? tab,
@@ -1030,6 +1055,7 @@ export function Expanded({
     const list = Object.entries(splitRects.current ?? {})
       .filter(([id]) => Number(id) !== own)
       .map(([id, rect]) => ({ id: Number(id), rect }))
+    if (list.length > 0) companionsShown.current = true
     window.api.canvas.liveCompanions?.(list)
   }, [])
   useLayoutEffect(() => {

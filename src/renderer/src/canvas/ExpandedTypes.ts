@@ -57,6 +57,11 @@ export interface ExpandedProps extends ExpandSource {
   onSwitch?: (id: number) => void
   /** It replaced another card's preview in place: no opening flight, the page fades in where the last one was. */
   swapped?: boolean
+  /**
+   * The swap is to a new tab (Ctrl+T over the preview): the page it replaced goes at once instead of staying up until
+   * this one paints (a new tab is a new page, never the old one shown a moment longer).
+   */
+  fresh?: boolean
   /** The card it replaced, where the recent tabs' highlight slides from. */
   swapFrom?: number
   /** Now playing in every space (the island, first in the header's tab strip). */

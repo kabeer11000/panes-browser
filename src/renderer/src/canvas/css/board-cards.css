@@ -1170,11 +1170,29 @@
     transform: scaleY(1);
   }
 }
+/* No motion (reduced motion, or Panes' animations off: their one 0.001ms run ends on the bars' full height, three
+   equal bars): uneven and still, so it still reads as sound */
 @media (prefers-reduced-motion: reduce) {
   .cv-eq i {
     animation: none;
-    transform: scaleY(0.7);
+    transform: scaleY(0.55);
   }
+  .cv-eq i:nth-child(2) {
+    transform: scaleY(1);
+  }
+  .cv-eq i:nth-child(3) {
+    transform: scaleY(0.75);
+  }
+}
+:root[data-motion='off'] .cv-eq i {
+  animation: none;
+  transform: scaleY(0.55);
+}
+:root[data-motion='off'] .cv-eq i:nth-child(2) {
+  transform: scaleY(1);
+}
+:root[data-motion='off'] .cv-eq i:nth-child(3) {
+  transform: scaleY(0.75);
 }
 
 .cv-toast {

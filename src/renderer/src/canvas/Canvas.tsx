@@ -237,6 +237,8 @@ export const Canvas = memo(function Canvas({
     live?: boolean
     /** It replaced this card's preview in place (no opening flight): the card it came from. */
     swap?: number
+    /** A new tab from the preview (Ctrl+T): the page it replaced is not kept on screen until this one paints. */
+    fresh?: boolean
   } | null>(null)
   const expandedRef = useRef(false)
   const expandRef = useRef<(id: number, live?: boolean) => void>(() => undefined)
@@ -1389,6 +1391,7 @@ export const Canvas = memo(function Canvas({
           <Expanded
             key={expanded.id}
             swapped={expanded.swap !== undefined}
+            fresh={expanded.fresh}
             startLive={expanded.live}
             onLive={onPreviewLive}
             onAsk={aiAvailable ? askInDock : undefined}

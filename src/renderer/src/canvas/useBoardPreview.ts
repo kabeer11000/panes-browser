@@ -18,7 +18,7 @@ import {
   type Viewport
 } from '@shared/ai/canvas'
 import type { PlayingTab, TabInfo } from '@shared/types'
-import { keptBoardRow, mruRow, RECENT_ON_BOARD } from '@shared/ai/previewBar'
+import { keptBoardRow, mruRow, offeredPage, RECENT_ON_BOARD } from '@shared/ai/previewBar'
 import { landAfterClose } from '@shared/closeNext'
 import { leaves, type LayoutNode } from '@shared/layout'
 import type { CardModel } from './model'
@@ -53,7 +53,7 @@ export function useBoardPreview({
   st: CanvasState | null
   boardSeats: number[]
   setBoardSeats: Dispatch<SetStateAction<number[]>>
-  expanded: { id: number; from: ExpandSource['from']; live?: boolean; swap?: number } | null
+  expanded: { id: number; from: ExpandSource['from']; live?: boolean; swap?: number; fresh?: boolean } | null
   strip: number[]
   setStrip: Dispatch<SetStateAction<number[]>>
   island: PlayingTab[]
@@ -65,7 +65,7 @@ export function useBoardPreview({
   reveal: (b: Box) => Viewport
   setSel: (s: Set<string>) => void
   setExpanded: Dispatch<
-    SetStateAction<{ id: number; from: ExpandSource['from']; live?: boolean; swap?: number } | null>
+    SetStateAction<{ id: number; from: ExpandSource['from']; live?: boolean; swap?: number; fresh?: boolean } | null>
   >
   byId: Map<number, TabInfo>
   byIdRef: RefObject<Map<number, TabInfo>>
@@ -107,9 +107,7 @@ export function useBoardPreview({
   // (sets, made once per change of the tabs or cards: a scan of both per call ran for every tab, every render)
   const pageIds = useMemo(
     () =>
-      new Set(
-        tabs.filter((t) => !!t.title.trim() && !!t.url && t.url !== 'about:blank').map((t) => t.id)
-      ),
+      new Set(tabs.filter(offeredPage).map((t) => t.id)),
     [tabs]
   )
   const cards = st?.cards
@@ -159,6 +157,8 @@ export function useBoardPreview({
       id: next,
       live,
       swap: cur ?? undefined,
+      // a new tab: the page it replaces goes at once, not kept up until this one paints
+      fresh: still || undefined,
       from: {
         x: card.x * v.k + v.x,
         y: card.y * v.k + v.y,

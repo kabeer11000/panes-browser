@@ -3,6 +3,7 @@ import {
   pageCaps,
   keptBoardRow,
   mruRow,
+  offeredPage,
   RECENT_ON_BOARD,
   recentOthers,
   restRect,
@@ -200,5 +201,27 @@ describe('keptBoardRow', () => {
       { id: 7, usedAt: 0, openedAt: 99 }
     ]
     expect(keptBoardRow([1, 2], tabs, () => true)).toEqual([7, 1, 2])
+  })
+})
+
+describe('offeredPage', () => {
+  const tab = { url: 'https://example.com/', title: 'Example', tor: false, loading: false }
+  test('a page with an address and a name', () => {
+    expect(offeredPage(tab)).toBe(true)
+  })
+  test('no address, or a blank one: never', () => {
+    expect(offeredPage({ ...tab, url: '' })).toBe(false)
+    expect(offeredPage({ ...tab, url: 'about:blank' })).toBe(false)
+    expect(offeredPage({ ...tab, url: 'about:blank', tor: true, loading: true })).toBe(false)
+  })
+  test('no name yet: left out (a download that never became a page)', () => {
+    expect(offeredPage({ ...tab, title: '' })).toBe(false)
+    expect(offeredPage({ ...tab, title: '   ', loading: true })).toBe(false)
+  })
+  test('a Tor tab waiting for Tor is offered before it has a name', () => {
+    expect(offeredPage({ ...tab, title: '', tor: true, loading: true })).toBe(true)
+  })
+  test('a Tor tab done loading with no name is left out like any other', () => {
+    expect(offeredPage({ ...tab, title: '', tor: true, loading: false })).toBe(false)
   })
 })

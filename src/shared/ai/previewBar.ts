@@ -128,6 +128,22 @@ export function mruRow(
   return out.slice(0, n)
 }
 
+/**
+ * Whether a tab is a page the recent tabs may offer: it has an address and a name. A tab that never got past its first
+ * load (one opened only for a download) has neither and is left out, or it showed as an empty "?". A Tor tab waiting
+ * for Tor has its address but no name until Tor is up: it is offered meanwhile (named by its site), or a Tor tab
+ * opened from the preview was nowhere to be found until its page loaded.
+ */
+export function offeredPage(t: {
+  url: string
+  title: string
+  tor: boolean
+  loading: boolean
+}): boolean {
+  if (!t.url || t.url === 'about:blank') return false
+  return !!t.title.trim() || (t.tor && t.loading)
+}
+
 /** The board's row (no page open), held still the same way. */
 export function keptBoardRow(
   row: readonly number[],
