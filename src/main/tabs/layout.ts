@@ -11,7 +11,7 @@ import { forgetPlaying } from '@shared/nowPlaying'
 import { isOffscreen } from '../offscreenPage'
 import { encodeJpeg } from '../jpegEncoder'
 import { VIDEO_RECT_SCRIPT, videoRegion, type VideoRegion } from '@shared/ai/tabStream'
-import type { Rect } from '@shared/types'
+import type { OverlaySnapshot, Rect } from '@shared/types'
 import type { TabKind } from '@shared/tabkind'
 import { displayHost } from '@shared/url'
 import {
@@ -659,12 +659,16 @@ export abstract class TabsLayout extends TabsNavigation {
    * picture is missing, the wrong size or out of date, and waits less (CHANGED_SNAPSHOT_MS): the picture is seen for
    * a moment, and an old one showed an old scroll position, soft from being stretched.
    */
-  async setOverlay(
-    open: boolean,
-    snapshot: boolean | 'changed' = true,
-    sharp = false
-  ): Promise<void> {
-    if (open && snapshot) {
+  async setOverlay(open: boolean, snapshot: OverlaySnapshot = true, sharp = false): Promise<void> {
+    if (open && snapshot === 'after') {
+      // started while the pages are still up (snapshot() takes none once they are parked) and not waited for: the
+      // capture reads the page's own surface, which parking does not change, and lands a moment after the pages went
+      for (const id of this.visibleIds()) {
+        const t = this.tabs.get(id)
+        if (t && (!t.thumb || (sharp && !t.thumbSharp) || !this.thumbFits(id, t) || t.dirty))
+          void this.snapshot(id, sharp)
+      }
+    } else if (open && snapshot) {
       // The overlay shows the page as it was a moment ago, so a page on screen that changed since its last picture
       // (input, a load, sound, media playing) is taken again now, however recent that picture: an unchanged page
       // keeps it. The wait is capped (SNAPSHOT_TIMEOUT_MS); a capture that runs over updates the picture after.

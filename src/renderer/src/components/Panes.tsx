@@ -155,6 +155,9 @@ export function Panes({
   const resizeTimer = useRef<number | undefined>(undefined)
   const [live, setLive] = useState<LiveRatios | null>(null)
   const [resizing, setResizing] = useState(false)
+  // Each page's size as a divider drag began: its picture keeps it for the drag (pinned top-left, clipped by the pane),
+  // as the page itself would look before it lays itself out again, instead of being stretched to every new width.
+  const [stillSizes, setStillSizes] = useState<Map<number, { w: number; h: number }> | null>(null)
   const dragRef = useRef<{ div: DividerFrame; ratios: number[] } | null>(null)
 
   // Divider drags are applied locally and committed on release.
@@ -277,6 +280,7 @@ export function Panes({
     dragRef.current = null
     window.api.setRatios(d.div.path, d.ratios)
     setResizing(false)
+    setStillSizes(null)
     if (onHoldRef.current) onHoldRef.current(false)
     else void releaseOverlay('divider')
   }
@@ -298,9 +302,17 @@ export function Panes({
     window.addEventListener('pointerup', fns.end)
     window.addEventListener('pointercancel', fns.end)
     window.addEventListener('blur', fns.end)
+    const sizes = new Map<number, { w: number; h: number }>()
+    for (const el of containerRef.current?.querySelectorAll<HTMLElement>(
+      '.pane-body[data-tab-id]'
+    ) ?? []) {
+      sizes.set(Number(el.dataset.tabId), { w: el.offsetWidth, h: el.offsetHeight })
+    }
+    setStillSizes(sizes)
     setResizing(true)
     if (onHoldRef.current) onHoldRef.current(true)
-    else void holdOverlay('divider', false)
+    // the pages step aside at once (a quick drag must not run onto one); fresh pictures are taken as they go
+    else void holdOverlay('divider', 'after')
   }
   useEffect(() => () => endRef.current(), [])
 
@@ -330,6 +342,7 @@ export function Panes({
                   headLeaving={id === head.leaving && id !== head.shown}
                   dragging={id === dragId}
                   thumb={thumbs[id]}
+                  still={stillSizes?.get(id)}
                   onHeaderPointerDown={onHeaderPointerDown}
                   newTabPhoto={newTabPhoto}
                   newTabPhotoId={newTabPhotoId}
@@ -383,6 +396,8 @@ interface PaneProps {
   headLeaving: boolean
   dragging: boolean
   thumb: string | undefined
+  /** A divider is being dragged: the picture keeps this size (the page's as the drag began). */
+  still: { w: number; h: number } | undefined
   onHeaderPointerDown: (e: PointerEvent, id: number) => void
   newTabPhoto: boolean
   newTabPhotoId: number | null
@@ -399,6 +414,7 @@ function Pane({
   headLeaving,
   dragging,
   thumb,
+  still,
   onHeaderPointerDown,
   newTabPhoto,
   newTabPhotoId,
@@ -465,7 +481,15 @@ function Pane({
             kind={kindOf(tab)}
           />
         )}
-        {thumb && tab.url && <img className="pane-frozen" src={thumb} alt="" draggable={false} />}
+        {thumb && tab.url && (
+          <img
+            className="pane-frozen"
+            src={thumb}
+            alt=""
+            draggable={false}
+            style={still ? { width: still.w, height: still.h } : undefined}
+          />
+        )}
         {/* under a popover that leaves it in view, the page goes on live over its picture */}
         {liveUnder && tab.url && <TabStream tab={tab.id} className="pane-stream" />}
         {/* A tab that has never been on screen has no snapshot: show who it is while its page loads. */}

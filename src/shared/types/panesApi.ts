@@ -35,6 +35,9 @@ import type {
   TabHoverAnchor
 } from './windows'
 
+/** What an overlay does about the pages' pictures as they step aside (see PanesApi.setOverlay). */
+export type OverlaySnapshot = boolean | 'changed' | 'after'
+
 export interface PanesApi {
   /** Whether a tab's page is drawn off screen into this window (Settings, Draw pages inside the window). */
   isOffscreenTab?(tabId: number): boolean
@@ -424,8 +427,10 @@ export interface PanesApi {
   /**
    * Hide the native page view (so renderer overlays can show); snapshots the pages on screen first. 'changed' takes a
    * picture only of a page that changed since its last one, with a short wait (Search, which leaves the page in view).
+   * 'after' starts the pictures as the pages step aside but does not wait for them (a divider drag: the pages must be
+   * out of the pointer's way at once, and the fresh pictures land a moment later).
    */
-  setOverlay(open: boolean, snapshot?: boolean | 'changed', sharp?: boolean): Promise<void>
+  setOverlay(open: boolean, snapshot?: OverlaySnapshot, sharp?: boolean): Promise<void>
   /**
    * What is over the pages leaves them in view (the search popover, a card): they wait in the window's corner, still
    * painting, so the interface can stream them under it instead of showing pictures (PaneStream).
