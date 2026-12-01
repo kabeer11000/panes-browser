@@ -761,8 +761,9 @@ export abstract class TabsLayout extends TabsNavigation {
         continue
       }
       const normal = shown.includes(id)
-        ? (this.rects[id] ?? (id === single && hold ? hold.rect : null))
+        ? (this.rects[id] ?? (id === single ? (hold?.rect ?? this.singleRect) : null))
         : null
+      if (id === single && this.rects[id]) this.singleRect = this.rects[id]
       // HTML5 fullscreen (video etc.) takes the whole window for that tab only.
       const placed =
         this.fullscreenId !== null
@@ -851,7 +852,8 @@ export abstract class TabsLayout extends TabsNavigation {
         if (show && rect) {
           offline.setBounds(rect)
           offline.setBorderRadius(this.fullscreenId === id ? 0 : VIEW_RADIUS)
-          if (slides) this.slid.set(offline, { ...rect, x: rect.x - this.slideX, y: rect.y - this.slideY })
+          if (slides)
+            this.slid.set(offline, { ...rect, x: rect.x - this.slideX, y: rect.y - this.slideY })
         }
       }
       // A full-screen page has no window edge to be rounded against.

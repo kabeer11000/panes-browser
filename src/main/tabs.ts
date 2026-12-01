@@ -34,6 +34,10 @@ import {
 } from './tabs/common'
 import { TabsCanvas } from './tabs/canvas'
 import { kindSites } from './privateSessions'
+import { hasOpenConnection } from './openConnections'
+
+/** A page found holding a live connection is not asked again (nor frozen) for this long. */
+const CONNECTED_RECHECK_MS = 3 * 60_000
 
 export class TabManager extends TabsCanvas {
   // ---- memory saver ----
@@ -205,28 +209,43 @@ export class TabManager extends TabsCanvas {
       const t = this.tabs.get(id)!
       const wc = liveContents(t)
       t.rest = 'frozen'
+      // A page holding a live connection (a chat, a dashboard) stays running, as Chrome keeps it: frozen, it cannot
+      // answer its server's heartbeats and the server drops it, so coming back meant a reconnect and a stale page.
+      const now = Date.now()
+      const connected =
+        t.connectedAt !== undefined && now - t.connectedAt < CONNECTED_RECHECK_MS
+          ? Promise.resolve(true)
+          : wc
+            ? hasOpenConnection(wc)
+            : Promise.resolve(false)
       // what plays (a silent video: a sounding page is never frozen) is paused first, and plays on when it wakes
-      const pause =
+      const pause = (): Promise<void> =>
         t.media && wc && !t.private && !t.tor
           ? inFrames(wc, FREEZE_PAUSE_SCRIPT).then((n) => {
               if (n.some((x) => typeof x === 'number' && x > 0)) t.frozePaused = true
             })
           : Promise.resolve()
       frozen.push(
-        // woken meanwhile (shown, the island): it stays running
-        pause.then(() =>
-          t.rest === 'frozen'
-            ? send(t, 'Page.setWebLifecycleState', { state: 'frozen' })
-            : undefined
-        )
+        connected.then(async (live) => {
+          if (live) {
+            if (t.connectedAt === undefined || now - t.connectedAt >= CONNECTED_RECHECK_MS)
+              t.connectedAt = now
+            if (t.rest === 'frozen') t.rest = 'purged' // asked again once the answer is old
+            return
+          }
+          await pause()
+          // woken meanwhile (shown, the island): it stays running
+          if (t.rest === 'frozen') await send(t, 'Page.setWebLifecycleState', { state: 'frozen' })
+        })
       )
     }
     // a process all of whose pages are now frozen gives its memory back to Windows (main/trim.ts): shown again, the
     // tab carries on as it was, no reload
-    const trim = pidsToTrim(restFacts, freeze)
-    if (trim.length > 0)
+    if (freeze.length > 0)
       void Promise.all(frozen).then(() => {
-        for (const pid of trim) trimProcess(pid)
+        // only the pages actually frozen: one keeping its connection runs on
+        const done = freeze.filter((id) => this.tabs.get(id)?.rest === 'frozen')
+        for (const pid of pidsToTrim(restFacts, done)) trimProcess(pid)
       })
   }
 

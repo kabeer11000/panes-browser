@@ -52,6 +52,9 @@ const XL = 512
 const XL_N = 48
 const XL_MAX = 160
 const XL_UNIT = 6
+/** Slots a texture array is made with to hold `layer`: a power of two from 32, at most `cap`. */
+export const slotsFor = (layer: number, cap: number): number =>
+  Math.min(cap, Math.max(32, 2 ** Math.ceil(Math.log2(layer + 1))))
 /** The stylesheet's hover transition on a card's lift (`transition: box-shadow 0.22s ease`). */
 const HOVER_MS = 220
 /** A card on screen wider than this many device px is drawn from a picture at its size on screen. */
@@ -340,6 +343,42 @@ export function useFarView({
       gl.current = null
       return
     }
+    // the shaders compile on the driver's threads (FarGl.ready): the layer starts once they are done, a frame or a
+    // few later, the board drawing its cards as elements meanwhile instead of holding its first frames
+    let p: HTMLDivElement | null = null
+    let wait = 0
+    const start = (): void => {
+      wait = 0
+      const g = gl.current
+      if (!g) return
+      try {
+        if (!g.ready()) {
+          wait = requestAnimationFrame(start)
+          return
+        }
+      } catch {
+        g.dispose()
+        gl.current = null
+        return // the shaders would not build: the board stays all elements
+      }
+      p = begin()
+    }
+    start()
+    return () => {
+      cancelAnimationFrame(wait)
+      p?.remove()
+      gl.current?.dispose()
+      gl.current = null
+      setReady(false)
+    }
+    // begin only reads refs (and sets state)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node, root])
+
+  /** The layer's first set-up once its program is linked: the stylesheet's look read, then it is ready to draw. */
+  const begin = (): HTMLDivElement | null => {
+    const r = root.current
+    if (!r || !gl.current) return null
     // hidden copies of a card and a section, for what the stylesheet makes of them
     const p = document.createElement('div')
     p.className = 'cv-probe'
@@ -357,13 +396,8 @@ export function useFarView({
     builtFor.current = { shape: -1, frames: null }
     dirty.current = true
     setReady(true)
-    return () => {
-      p.remove()
-      gl.current?.dispose()
-      gl.current = null
-      setReady(false)
-    }
-  }, [node, root])
+    return p
+  }
 
   // the theme or the space's colour changed: read the look again, and the sections' looks
   useEffect(() => {
@@ -779,8 +813,12 @@ export function useFarView({
               tier?.area.delete(got.evicted)
             }
             const unit = tier ? tier.unit : Math.floor(got.slot / SMALL_CHUNK)
-            const arr = gg.array(unit, size, tier ? tier.n : SMALL_CHUNK)
-            arr.put(tier ? got.slot : got.slot % SMALL_CHUNK, mips)
+            const layer = tier ? got.slot : got.slot % SMALL_CHUNK
+            // The texture holds the slots in use so far, doubling as they fill (the pools hand out the lowest slot
+            // first): made at full size at once, the textures cost the board's first second about a second of the
+            // driver clearing memory a board of fifty cards never uses.
+            const arr = gg.array(unit, size, slotsFor(layer, tier ? tier.n : SMALL_CHUNK))
+            arr.put(layer, mips)
             drop() // in the texture now
             if (tier && area) tier.area.set(sk, area)
             if (!pending.current.length) pendingSince.current = performance.now()
@@ -1273,6 +1311,8 @@ export function useFarView({
       farBridge.dragEnd = null
       farBridge.refresh = null
     }
+    // the bridge's functions only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, root, vp, refresh, setVis])
 
   return { canvas: setNode, ready }

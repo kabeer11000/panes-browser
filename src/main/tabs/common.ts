@@ -234,6 +234,8 @@ export interface Tab {
   quiet: boolean
   /** Freezing paused media in the page, played again when it wakes (see FREEZE_PAUSE_SCRIPT). */
   frozePaused: boolean
+  /** When the page was last found holding a live connection (hasOpenConnection): not frozen, not asked again soon. */
+  connectedAt?: number
   lastSoundAt: number
   /** Whether the page currently has Chromium's automatic dark mode forced on. */
   darkened: boolean

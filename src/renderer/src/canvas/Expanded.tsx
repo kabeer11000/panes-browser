@@ -35,6 +35,7 @@ import { siteOf } from '@shared/screenTime'
 import { menuTook } from './useDismiss'
 import { EdgeSwipe, SWIPE_ZONES } from '@shared/edgeSwipe'
 import { Spring, reducedMotion } from '@renderer/motion'
+import { SPRINGS, type SpringName } from '@shared/spring'
 import './preview.css'
 import { cardTarget, coverCard, deferred, panesAtRest, slotBox, type Flight } from './ExpandedParts'
 import type { ExpandedProps as Props } from './ExpandedTypes'
@@ -522,11 +523,23 @@ export function Expanded({
     },
     []
   )
+  /**
+   * The speed a flight starts at: the spring's own rate (2 pi / response), so a critically damped spring moves as
+   * 1 - e^(-wt), all ease-out, most of the way in the first few frames. From rest it otherwise eased in too, and
+   * opening and closing felt slow to start.
+   */
+  const kick = (name: SpringName): number => (2 * Math.PI) / SPRINGS[name].response
   const open = (velocity?: number): void => {
     const s = spring()
-    void s.to(1, { spring: fxLow() ? 'previewOut' : 'preview', velocity }).then(() => {
-      if (!closing.current && s.value >= 1) settle()
-    })
+    const name: SpringName = fxLow() ? 'previewOut' : 'preview'
+    void s
+      .to(1, {
+        spring: name,
+        velocity: velocity ?? (Math.abs(s.velocity) < 0.5 ? kick(name) : undefined)
+      })
+      .then(() => {
+        if (!closing.current && s.value >= 1) settle()
+      })
   }
   // Put away mid-close by the next preview (Ctrl+T, an address and Enter typed at once: the new tab's preview comes
   // while this one still flies back). Its flight is stopped as it goes, which ends the close: that must not close the
@@ -633,7 +646,13 @@ export function Expanded({
       flight.current = back
     }
     const s = spring()
-    void s.to(0, { spring: 'previewOut' }).then(() => finishClose.current())
+    // from rest it starts at full speed; caught mid-flight it keeps the speed it has (no jolt)
+    void s
+      .to(0, {
+        spring: 'previewOut',
+        velocity: Math.abs(s.velocity) < 0.5 ? -kick('previewOut') : undefined
+      })
+      .then(() => finishClose.current())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hideLive, reduced, onClose, cardBox, from, grabShot])
   const closeRef = useRef(close)

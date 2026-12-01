@@ -253,12 +253,11 @@ void main() {
   outColor = col;
 }`
 
+/** A shader handed to the driver; its status is asked only once the program is linked (see FarGl.ready). */
 function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!
   gl.shaderSource(s, src)
   gl.compileShader(s)
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
-    throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
   return s
 }
 
@@ -336,8 +335,11 @@ export class SlotArray {
 export class FarGl {
   readonly gl: WebGL2RenderingContext
   private prog: WebGLProgram
-  private vao: WebGLVertexArrayObject
-  private inst: WebGLBuffer
+  private shaders: WebGLShader[]
+  private parallel: KHR_parallel_shader_compile | null
+  private linked = false
+  private vao!: WebGLVertexArrayObject
+  private inst!: WebGLBuffer
   private count = 0
   private data = new Float32Array(0)
   private u: Record<string, WebGLUniformLocation | null> = {}
@@ -383,13 +385,31 @@ export class FarGl {
       e.preventDefault()
       this.lost = true
     })
+    // Compiled and linked on the driver's own threads (KHR_parallel_shader_compile): asking for the status, or for a
+    // uniform, before it is done waits for it right here, and that held the board's first frames for about a second.
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile')
     const p = gl.createProgram()!
-    gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VS))
-    gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, FS))
+    this.shaders = [compile(gl, gl.VERTEX_SHADER, VS), compile(gl, gl.FRAGMENT_SHADER, FS)]
+    for (const sh of this.shaders) gl.attachShader(p, sh)
     gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS))
-      throw new Error(gl.getProgramInfoLog(p) ?? 'link')
     this.prog = p
+    this.setupBuffers()
+  }
+
+  /**
+   * Whether the program is linked and the layer can draw: false while the driver still compiles it (without the
+   * extension, it waits for it now). Throws when it failed to compile or link.
+   */
+  ready(): boolean {
+    if (this.linked) return true
+    const gl = this.gl
+    const p = this.prog
+    if (this.parallel && !gl.getProgramParameter(p, this.parallel.COMPLETION_STATUS_KHR))
+      return false
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const logs = this.shaders.map((sh) => gl.getShaderInfoLog(sh)).filter(Boolean)
+      throw new Error([gl.getProgramInfoLog(p), ...logs].filter(Boolean).join(' / ') || 'link')
+    }
     for (const n of [
       'uView',
       'uDpr',
@@ -418,6 +438,13 @@ export class FarGl {
       'uT6'
     ])
       this.u[n] = gl.getUniformLocation(p, n)
+    this.linked = true
+    return true
+  }
+
+  /** The quad's corners and the instance buffer, laid out once (they do not need the program). */
+  private setupBuffers(): void {
+    const gl = this.gl
     this.vao = gl.createVertexArray()!
     gl.bindVertexArray(this.vao)
     const corner = gl.createBuffer()!
@@ -445,10 +472,10 @@ export class FarGl {
     gl.bindVertexArray(null)
   }
 
-  /** A texture array for `unit`, made on first use. */
+  /** A texture array for `unit` with at least `count` slots, made on first use and grown as asked. */
   array(unit: number, size: number, count: number): SlotArray {
     const have = this.arrays[unit]
-    if (have && have.size === size && have.count === count) return have
+    if (have && have.size === size && have.count >= count) return have
     // more slots of the same size: the pictures already in it are kept
     const a =
       have && have.size === size && have.count < count
@@ -533,7 +560,7 @@ export class FarGl {
   }
 
   draw(view: { x: number; y: number; k: number }, dpr: number): void {
-    if (this.lost) return
+    if (this.lost || !this.linked) return
     const gl = this.gl
     gl.viewport(0, 0, this.canvas.width, this.canvas.height)
     gl.clearColor(0, 0, 0, 0)

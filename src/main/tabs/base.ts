@@ -286,6 +286,12 @@ export abstract class TabsBase {
    * placed by the window), so the switch never shows an empty frame or a picture in between. At most HOLD_MAX_MS.
    */
   protected hold: { id: number; rect: Rect; timer: NodeJS.Timeout } | null = null
+  /**
+   * Where the single page on screen was last placed. A tab switched to has no place of its own until the window
+   * answers with it (a frame or more later), yet a single page always fills this same slot: it goes there at once
+   * instead of staying hidden, with the outgoing page already gone and its picture showing meanwhile.
+   */
+  protected singleRect: Rect | null = null
   protected overlay = false
   /** Canvas mode is open: every page view is hidden for real (not just parked), so none paints or composites. */
   protected canvasMode = false

@@ -45,14 +45,30 @@ export const picLook = (src: string): PicLook | undefined => looks.peek(src)
 const EDGE_ROWS = 3
 const EDGE_SAMPLES = 64
 
+/**
+ * The picture's bytes, for decoding off the main thread. createImageBitmap from an <img> decodes it again on the main
+ * thread, synchronously: a board's worth of page pictures held the window for seconds as a space opened. From the
+ * bytes (a Blob) Chromium decodes on its own threads. Null when they cannot be fetched (another site's picture, a data
+ * address the page's CSP does not let it fetch): the <img> is used then.
+ */
+async function bytesOf(src: string): Promise<Blob | null> {
+  if (!src.startsWith('panes-thumb:') && !src.startsWith('blob:')) return null
+  try {
+    const r = await fetch(src)
+    return r.ok ? await r.blob() : null
+  } catch {
+    return null
+  }
+}
+
 /** The page's own colour at the picture's bottom edge: what fills a card under a page flatter than it. */
-async function edgeOf(img: HTMLImageElement): Promise<string | null> {
+async function edgeOf(img: HTMLImageElement, bytes: Blob | null): Promise<string | null> {
   const w = img.naturalWidth
   const h = img.naturalHeight
   const rows = Math.min(h, EDGE_ROWS)
   try {
     // sampled, not blended: each sample is a pixel of the page, so the most common one is its background
-    const bmp = await createImageBitmap(img, 0, h - rows, w, rows, {
+    const bmp = await createImageBitmap(bytes ?? img, 0, h - rows, w, rows, {
       resizeWidth: EDGE_SAMPLES,
       resizeHeight: rows,
       resizeQuality: 'pixelated'
@@ -125,7 +141,7 @@ async function encode(bmp: ImageBitmap): Promise<Blob | null> {
   return c.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
 }
 
-async function shrink(src: string, img: HTMLImageElement): Promise<void> {
+async function shrink(src: string, img: HTMLImageElement, bytes: Blob | null): Promise<void> {
   if (small.has(src)) return
   const w = img.naturalWidth
   const h = img.naturalHeight
@@ -137,7 +153,7 @@ async function shrink(src: string, img: HTMLImageElement): Promise<void> {
   const sh = Math.max(1, Math.round((h * sw) / w))
   try {
     // decoded and shrunk off the main thread; encoded in the worker
-    const bmp = await createImageBitmap(img, {
+    const bmp = await createImageBitmap(bytes ?? img, {
       resizeWidth: sw,
       resizeHeight: sh,
       resizeQuality: 'medium'
@@ -168,9 +184,11 @@ export function prepare(src: string): Promise<void> {
         await img.decode()
         full.set(src, img, Math.max(1, img.naturalWidth * img.naturalHeight))
       }
-      if (!looks.has(src) && img.naturalWidth > 0 && img.naturalHeight > 0)
-        looks.set(src, { ar: img.naturalWidth / img.naturalHeight, edge: await edgeOf(img) })
-      await shrink(src, img)
+      const needLook = !looks.has(src) && img.naturalWidth > 0 && img.naturalHeight > 0
+      const bytes = needLook || !small.has(src) ? await bytesOf(src) : null
+      if (needLook)
+        looks.set(src, { ar: img.naturalWidth / img.naturalHeight, edge: await edgeOf(img, bytes) })
+      await shrink(src, img, bytes)
       const smallUrl = small.peek(src)
       const look = looks.peek(src)
       if (smallUrl && look) looks.set(smallUrl, look)

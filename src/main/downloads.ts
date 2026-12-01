@@ -58,6 +58,9 @@ const THUMB = 160
 const SHOWN = 8 // downloads the bin can show: only these are given pictures
 const PAGE_SHOWN = 40 // and the most the downloads page asks for at a time
 const NOTE_MS = 2500 // how long a passing word ("Opening...") stands in for a row's status
+const PREVIEW_AFTER_START_MS = 8000 // no file pictures made before this long after the start (see nextPreview)
+const PREVIEW_GAP_MS = 150 // and this long between two
+const startedAt = Date.now()
 
 /**
  * A small picture of a finished file. An image is shrunk; anything else is asked for from the system's own
@@ -66,7 +69,9 @@ const NOTE_MS = 2500 // how long a passing word ("Opening...") stands in for a r
  */
 async function previewFor(path: string): Promise<string | null> {
   try {
-    if (IMAGE_EXT.has(extname(path).toLowerCase())) {
+    // Pictures too go through the system's thumbnails where there are any (made off main): decoding a downloaded
+    // photo here held main for most of a second as the window opened, for the bin's last few downloads.
+    if (IMAGE_EXT.has(extname(path).toLowerCase()) && process.platform === 'linux') {
       const img = nativeImage.createFromPath(path)
       if (!img.isEmpty()) return img.resize({ width: THUMB }).toDataURL()
     } else if (process.platform !== 'linux') {
@@ -205,12 +210,36 @@ export class DownloadManager {
       if (!d || d.state !== 'completed' || this.previews.has(id) || this.asked.has(id)) continue
       if (!existsSync(d.savePath)) continue
       this.asked.add(id)
-      void previewFor(d.savePath).then((preview) => {
-        if (!preview) return
-        this.previews.set(id, preview)
-        this.changed()
-      })
+      this.previewQueue.push({ id, path: d.savePath })
     }
+    this.nextPreview()
+  }
+
+  /**
+   * Pictures are made one at a time, a pause between them, and none in the first seconds of a start: the system's
+   * thumbnails (a PDF's first page, a document's) are made on main, and the bin's eight at once as the window opened
+   * held it for most of a second.
+   */
+  private previewQueue: Array<{ id: number; path: string }> = []
+  private previewBusy = false
+  private nextPreview(): void {
+    if (this.previewBusy) return
+    const next = this.previewQueue.shift()
+    if (!next) return
+    this.previewBusy = true
+    const wait = Math.max(PREVIEW_GAP_MS, PREVIEW_AFTER_START_MS - (Date.now() - startedAt))
+    setTimeout(() => {
+      void previewFor(next.path)
+        .then((preview) => {
+          if (!preview) return
+          this.previews.set(next.id, preview)
+          this.changed()
+        })
+        .finally(() => {
+          this.previewBusy = false
+          this.nextPreview()
+        })
+    }, wait)
   }
 
   /** The pictures there are so far for these downloads (those not made yet are started, and asked for again later). */
