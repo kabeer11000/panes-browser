@@ -12,22 +12,35 @@ import { reducedMotion } from '@renderer/motion'
  * The elements whose styles read the zoom in canvas.css. --vk (the zoom itself): the bars over a selection, which keep
  * their size on screen. --hs (the label scale): labels, handles and outlines, and it only changes below 62% zoom.
  * Each is set on these elements directly, so a frame of a zoom restyles a handful and not every card under the root.
- * Add a selector here when a new rule reads either property.
+ * Add a class here when a new rule reads either property.
  */
-const VK_READERS = '.cv-sbar, .cv-blabel-in, .cv-rcursor'
+const VK_READERS = ['cv-sbar', 'cv-blabel-in', 'cv-rcursor']
 const HS_READERS = [
-  '.cv-badges',
-  '.cv-count',
-  '.cv-frame',
-  '.cv-frame-head',
-  '.cv-guides',
-  '.cv-splithead'
-].join(', ')
+  'cv-badges',
+  'cv-count',
+  'cv-frame',
+  'cv-frame-head',
+  'cv-guides',
+  'cv-splithead'
+]
 /**
  * --gs (1 / zoom): the selection's outline and grips, the same size on screen at every zoom. Only what is selected or
  * under the pointer draws them, a handful of elements, so they follow every frame of a zoom (selection.css).
  */
-const GS_READERS = '.cv-grips, .cv-gbox, .cv-kend, .cv-handle'
+const GS_READERS = ['cv-grips', 'cv-gbox', 'cv-kend', 'cv-handle']
+
+/**
+ * A custom property on every element under `root` with one of `classes`. Through live class collections, not
+ * querySelectorAll: Chromium keeps those and walks the board again only after it changed, where querySelectorAll
+ * matched every element of a board of 100 cards on each frame of a zoom (3 s of the window's time in a run of zooms
+ * over loading pages).
+ */
+function setOn(root: HTMLElement, classes: readonly string[], prop: string, value: string): void {
+  for (const c of classes) {
+    const list = root.getElementsByClassName(c)
+    for (let i = 0; i < list.length; i++) (list[i] as HTMLElement).style.setProperty(prop, value)
+  }
+}
 
 const hsOf = (k: number): string => String(labelScale(k))
 /** --hs as last written on a board's readers (see easeLabels); none yet on a board just shown. */
@@ -37,7 +50,7 @@ let hsRaf = 0
  * --fhs, a section header's scale: it grows as the board shrinks below 95%, without a cap, so the name keeps about the
  * same size on screen at any zoom and nothing switches (a separate name took over below 22% before, a jump).
  */
-const FHS_READERS = '.cv-frame-head'
+const FHS_READERS = ['cv-frame-head']
 const fhsOf = (k: number): string => String(Math.max(1, 0.95 / k))
 
 /**
@@ -46,13 +59,10 @@ const fhsOf = (k: number): string => String(Math.max(1, 0.95 / k))
  * scale is not among them: see easeLabels.
  */
 function zoomVars(root: HTMLElement, k: number): void {
-  const vk = String(k)
-  for (const el of root.querySelectorAll<HTMLElement>(VK_READERS)) el.style.setProperty('--vk', vk)
+  setOn(root, VK_READERS, '--vk', String(k))
   const gs = String(1 / k)
-  for (const el of root.querySelectorAll<HTMLElement>(GS_READERS)) el.style.setProperty('--gs', gs)
-  const fhs = fhsOf(k)
-  for (const el of root.querySelectorAll<HTMLElement>(FHS_READERS))
-    el.style.setProperty('--fhs', fhs)
+  setOn(root, GS_READERS, '--gs', gs)
+  setOn(root, FHS_READERS, '--fhs', fhsOf(k))
   // a board just shown: its labels at their scale from its first frame
   if (!shownHs.has(root)) {
     root.style.setProperty('--hs', hsOf(k))
@@ -63,8 +73,7 @@ function zoomVars(root: HTMLElement, k: number): void {
 
 const setLabels = (root: HTMLElement, hs: number): void => {
   shownHs.set(root, hs)
-  const v = String(hs)
-  for (const el of root.querySelectorAll<HTMLElement>(HS_READERS)) el.style.setProperty('--hs', v)
+  setOn(root, HS_READERS, '--hs', String(hs))
 }
 
 /**
