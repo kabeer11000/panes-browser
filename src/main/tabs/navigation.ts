@@ -43,6 +43,7 @@ import {
   type LayoutNode
 } from '@shared/layout'
 import type { Rect, SpacePatch } from '@shared/types'
+import { homedir } from 'os'
 import { resolveInput } from '@shared/url'
 import type { SpaceStore } from '../spaces'
 import {
@@ -405,7 +406,7 @@ export abstract class TabsNavigation extends TabsLifecycle {
   /** Load an address or search in a given tab (the canvas preview's address field), without switching to it. */
   navigateTab(id: number, input: string): boolean {
     const tab = this.tabs.get(id)
-    const url = resolveInput(input, this.deps.settings.searchUrl())
+    const url = resolveInput(input, this.deps.settings.searchUrl(), homedir())
     if (!tab || !url) return false
     tab.hasUrl = true
     this.leave(tab, () => this.go(tab, url))
@@ -423,7 +424,7 @@ export abstract class TabsNavigation extends TabsLifecycle {
   }
 
   navigate(input: string): void {
-    const url = resolveInput(input, this.deps.settings.searchUrl())
+    const url = resolveInput(input, this.deps.settings.searchUrl(), homedir())
     if (!url || this.inviteHandler?.(url)) return
     const tab = this.current()
     if (!tab) {

@@ -20,6 +20,7 @@ import { leaves, removeTab, remapLayout } from '@shared/layout'
 import { landAfterClose } from '@shared/closeNext'
 import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
+import { homedir } from 'os'
 import { resolveInput } from '@shared/url'
 import {
   HOLD_AFTER_READY_MS,
@@ -356,7 +357,7 @@ export abstract class TabsLifecycle extends TabsBase {
     /** The tab it is opened from (see TabInfo.opener): known from its first update, as its card is placed by it. */
     opener?: number
   ): number {
-    const url = opened ? '' : resolveInput(input, this.deps.settings.searchUrl())
+    const url = opened ? '' : resolveInput(input, this.deps.settings.searchUrl(), homedir())
     const unloaded = !!(url && lazy)
 
     const id = this.nextId++
@@ -720,7 +721,7 @@ export abstract class TabsLifecycle extends TabsBase {
         if (tab.torTarget === null) continue
         const target = tab.torTarget
         tab.torTarget = null
-        const url = resolveInput(target, this.deps.settings.searchUrl())
+        const url = resolveInput(target, this.deps.settings.searchUrl(), homedir())
         if (!url) continue
         tab.hasUrl = true
         this.go(tab, url)

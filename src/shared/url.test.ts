@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { displayHost, resolveInput, splitUrl } from './url'
+import { displayHost, filePathUrl, resolveInput, splitUrl } from './url'
 
 const search = (q: string): string => 'https://duckduckgo.com/?q=' + encodeURIComponent(q)
 
@@ -56,5 +56,46 @@ describe('splitUrl', () => {
   test('internal and unparseable addresses are shown whole', () => {
     expect(splitUrl('panes://settings')).toEqual({ host: 'panes://settings', rest: '' })
     expect(splitUrl('not a url')).toEqual({ host: 'not a url', rest: '' })
+  })
+})
+
+describe('file paths open as file: addresses', () => {
+  test('Windows drive paths, either slash, with spaces and quotes', () => {
+    expect(resolveInput('C:\\Users\\me\\Pictures\\a b.png')).toBe(
+      'file:///C:/Users/me/Pictures/a%20b.png'
+    )
+    expect(resolveInput('c:/Users/me/x.pdf')).toBe('file:///C:/Users/me/x.pdf')
+    expect(resolveInput('"D:\\work\\report final.docx"')).toBe(
+      'file:///D:/work/report%20final.docx'
+    )
+    expect(resolveInput('C:\\')).toBe('file:///C:/')
+  })
+  test('the long scratchpad path from the report opens directly', () => {
+    expect(
+      resolveInput('C:\\Users\\User\\AppData\\Local\\Temp\\claude\\x\\scratchpad\\icon-compare.png')
+    ).toBe('file:///C:/Users/User/AppData/Local/Temp/claude/x/scratchpad/icon-compare.png')
+  })
+  test('network shares', () => {
+    expect(resolveInput('\\\\server\\share\\a.txt')).toBe('file://server/share/a.txt')
+  })
+  test('macOS and Linux paths', () => {
+    expect(resolveInput('/home/me/notes.txt')).toBe('file:///home/me/notes.txt')
+    expect(resolveInput('/Users/me/My Files/a.html')).toBe('file:///Users/me/My%20Files/a.html')
+    expect(resolveInput('/')).not.toStartWith('file:')
+  })
+  test('~/ needs the home folder, and uses it', () => {
+    expect(resolveInput('~/a.txt', undefined, '/home/me')).toBe('file:///home/me/a.txt')
+    expect(resolveInput('~\\a.txt', undefined, 'C:\\Users\\me')).toBe('file:///C:/Users/me/a.txt')
+    expect(resolveInput('~/a.txt')).toBe(search('~/a.txt'))
+  })
+  test('#, % and ? in a file name stay part of it', () => {
+    expect(filePathUrl('/tmp/c#1 100%?.txt')).toBe('file:///tmp/c%231%20100%25%3F.txt')
+  })
+  test('not paths: addresses, protocol-relative, searches', () => {
+    expect(filePathUrl('example.com/a')).toBeNull()
+    expect(filePathUrl('//cdn.example.com/x.js')).toBeNull()
+    expect(filePathUrl('c: drive is full')).toBeNull()
+    expect(filePathUrl('file:///C:/a.png')).toBeNull()
+    expect(resolveInput('file:///C:/a.png')).toBe('file:///C:/a.png')
   })
 })
