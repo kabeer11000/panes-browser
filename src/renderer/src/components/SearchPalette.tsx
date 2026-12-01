@@ -244,6 +244,14 @@ export function SearchPalette({
     setChipAsked(kind)
     setChip(kind ?? 'normal')
   }
+  // Private and Tor are offered only for a new tab (Ctrl+T, a blank tab, or a mode already asked for): editing an open
+  // page's address never turns into a tab of another kind (its Shift/Alt+Enter, its hint, its "New private/Tor tab"
+  // rows). From there it opened a tab off to one side, nowhere near what was being edited.
+  const kindsOffered = newTab || (kind !== undefined && kind !== 'normal') || !active?.url
+  const hidden = useMemo(
+    () => (kindsOffered ? hide : [...(hide ?? []), 'new-private', 'new-tor']),
+    [hide, kindsOffered]
+  )
   // a private or Tor mode starts empty: the page in front's address is no start for a page of another kind
   const startText = kind && kind !== 'normal' ? '' : (initial ?? active?.url ?? '')
   const [shown, setShown] = useState(startText) // what the input displays, completion included
@@ -375,7 +383,7 @@ export function SearchPalette({
         engineName,
         now: openedAt,
         ai,
-        hide,
+        hide: hidden,
         completion: privateMode ? null : filling
       }),
     [
@@ -389,7 +397,7 @@ export function SearchPalette({
       engineName,
       openedAt,
       ai,
-      hide,
+      hidden,
       privateMode
     ]
   )
@@ -592,7 +600,12 @@ export function SearchPalette({
       pick(current >= last ? 0 : current + 1)
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       pick(current <= 0 ? last : current - 1)
-    } else if (e.key === 'Enter' && chip === 'normal' && enterKind(chip, e) !== 'normal') {
+    } else if (
+      e.key === 'Enter' &&
+      kindsOffered &&
+      chip === 'normal' &&
+      enterKind(chip, e) !== 'normal'
+    ) {
       // Shift+Enter: what is in the field, in a private tab; Alt+Enter: in a Tor tab
       openAs(enterKind(chip, e) as Exclude<TabKind, 'normal'>, shown.trim())
     } else if (e.key === 'Backspace' && chip !== 'normal' && !e.currentTarget.value && !e.repeat) {
@@ -724,7 +737,7 @@ export function SearchPalette({
             onKeyDown={onKeyDown}
           />
           {/* the other kinds, one key away: said quietly once something is typed */}
-          {chip === 'normal' && effective && !typedInvite && (
+          {kindsOffered && chip === 'normal' && effective && !typedInvite && (
             <span className="pal-kindhint" aria-hidden="true">
               <kbd>Shift+Enter</kbd> private <kbd>Alt+Enter</kbd> Tor
             </span>
