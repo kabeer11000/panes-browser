@@ -81,6 +81,8 @@ import { useBoardExport } from './useBoardExport'
 import { useBoardMenu } from './useBoardMenu'
 import { useBoardRenderBits } from './useBoardRenderBits'
 import { BoardLayer } from './BoardLayer'
+import { useFarView } from './useFarView'
+import { farBridge } from './farBridge'
 
 const openSettings = (): void => window.api.openInternal('settings')
 
@@ -212,7 +214,6 @@ export const Canvas = memo(function Canvas({
   const [wordsOff, setWordsOff] = useState(false)
   // the small copies the cards show zoomed far out, made ahead while nothing else is going on: crossing that zoom
   // then only changes how sharp the pictures are (Pic.tsx)
-  useEffect(() => warmPics(Object.values(thumbs)), [thumbs])
   const [ghostId, setGhostId] = useState<number | null>(activeId)
   const [fresh, setFresh] = useState<Set<number>>(new Set())
   const [chips, setChips] = useState<Set<number>>(new Set())
@@ -349,8 +350,11 @@ export const Canvas = memo(function Canvas({
       headingRef
     })
 
-  // ---- visibility (only cards near the screen are mounted) ----
-  const { saveSoon, updateVisible, zoomText } = useBoardVisibility({
+  // ---- visibility (only cards near the screen are mounted; the GPU layer draws the rest, see useFarView) ----
+  const wantDomRef = useRef<(id: number) => boolean>(() => true)
+  const refreshVisRef = useRef<() => void>(() => undefined)
+  const { saveSoon, updateVisible, refresh, zoomText } = useBoardVisibility({
+    wantDom: wantDomRef,
     stRef,
     size,
     setVis,
@@ -669,6 +673,28 @@ export const Canvas = memo(function Canvas({
     expandRef,
     modelForRef
   })
+  // ---- the GPU layer under the board: sections' fills and the cards that are not elements ----
+  useLayoutEffect(() => {
+    refreshVisRef.current = refresh
+  }, [refresh])
+  const farQuick = useMemo(() => ({ on: !!quick, hits: quickHits }), [quick, quickHits])
+  const far = useFarView({
+    root,
+    layer,
+    vp,
+    st,
+    vis,
+    sel,
+    modelForRef,
+    refresh: refreshVisRef,
+    setVis,
+    wantDom: wantDomRef,
+    quick: farQuick,
+    fresh
+  })
+  // without the GPU layer, the cards' small copies are made ahead (pics.ts); with it, the layer decodes its own and
+  // an element (a card in use) asks for its picture when it mounts
+  useEffect(() => (far.ready ? undefined : warmPics(Object.values(thumbs))), [thumbs, far.ready])
 
   // ---- how a card is placed: note, document or live page (never makes a tab by itself) ----
   const { byIdRef, placeAs } = useBoardPlace({
@@ -1034,6 +1060,7 @@ export const Canvas = memo(function Canvas({
           (tool === 'text' ? ' tool-text' : tool !== 'select' && tool !== 'hand' ? ' draw' : '') +
           (dim ? ' dim' : '') +
           (expanded ? ' reading' : '') +
+          (far.ready ? ' gl' : '') +
           // (the preview at rest puts the board behind it away by hand: data-covered, see Expanded and preview.css)
           (dockOpen ? ' docked' : '')
         }
@@ -1102,7 +1129,13 @@ export const Canvas = memo(function Canvas({
             return
           }
           const el = t.closest<HTMLElement>('[data-cid]')
+          // a card the GPU layer draws has no element under the pointer yet (zoomed far out)
+          const drawn =
+            el || t.closest(`[data-nid],[data-fhead],${CHROME},button,input,textarea,a`)
+              ? null
+              : (farBridge.cardAt?.(e.clientX, e.clientY) ?? null)
           if (el && !t.closest('.cv-expand,button')) expand(Number(el.dataset.cid))
+          else if (drawn !== null) expand(drawn)
           else if (
             !el &&
             toolRef.current === 'select' &&
@@ -1123,6 +1156,7 @@ export const Canvas = memo(function Canvas({
         }}
       >
         <div ref={grid} className="cv-grid" aria-hidden="true" />
+        <canvas ref={far.canvas} className="cv-gl" aria-hidden="true" />
         <BoardLayer
           layer={layer}
           presence={presence}

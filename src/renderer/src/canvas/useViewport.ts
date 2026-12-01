@@ -161,6 +161,8 @@ export function useViewport(
   stop: () => void
   /** Put the board on its own layer now: a movement is about to start (fingers down on the touchpad). */
   warm: () => void
+  /** Be told the view in the same frame as every write of the board's transform; returns the unsubscribe. */
+  onPaint: (f: (v: Viewport) => void) => () => void
 } {
   const root = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
@@ -233,10 +235,17 @@ export function useViewport(
     idle.current = window.setTimeout(() => r.classList.remove('moving'), 800)
   }, [])
 
+  /** Told in the same frame as every write of the board's transform (the GPU layer draws then, see useFarView). */
+  const painters = useRef(new Set<(v: Viewport) => void>())
+  const onPaint = useCallback((f: (v: Viewport) => void): (() => void) => {
+    painters.current.add(f)
+    return () => painters.current.delete(f)
+  }, [])
   const paint = useCallback((): void => {
     const v = view.current
     const l = layer.current
     if (l) l.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.k})`
+    for (const f of painters.current) f(v)
     const r = root.current
     warm() // the board is on its own layer only while it moves
     boardMoved()
@@ -445,8 +454,9 @@ export function useViewport(
       fling,
       pinchLift,
       stop,
-      warm
+      warm,
+      onPaint
     }),
-    [set, panBy, zoomAt, wheelPan, wheelZoom, animateTo, fling, pinchLift, stop, warm]
+    [set, panBy, zoomAt, wheelPan, wheelZoom, animateTo, fling, pinchLift, stop, warm, onPaint]
   )
 }

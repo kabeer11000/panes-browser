@@ -11,6 +11,8 @@ import {
   type SetStateAction
 } from 'react'
 import {
+  CARD_H,
+  CARD_W,
   fitFrames,
   resetCardSize,
   fitVideoCards,
@@ -21,6 +23,7 @@ import {
 } from '@shared/ai/canvas'
 import { pruneConnectors } from '@shared/ai/connectors'
 import { glide, owned, rebase, settleMs } from './lift'
+import { farBridge } from './farBridge'
 import { springAnimate } from '@renderer/motion'
 import { SPRINGS, springCurve } from '@shared/spring'
 import { staggerDelay } from '@shared/boardPhysics'
@@ -287,7 +290,17 @@ export function useBoardEdits({
       const fid = el.dataset.fid ?? frameOfCard.get(Number(el.dataset.cid))
       return fid ? (turn.get(fid) ?? 0) : 0
     }
-    const moves: Array<{ el: HTMLElement; key: string; dx: number; dy: number; order: number }> = []
+    const moves: Array<{
+      el: HTMLElement | null
+      key: string
+      dx: number
+      dy: number
+      order: number
+      /** The GPU layer draws it (a section's fill, a card that is not an element): it glides there too. */
+      gl: boolean
+    }> = []
+    /** Cards whose element draws its own picture now (not the GPU layer's, see useFarView). */
+    const shownCards = new Set<string>()
     const born: HTMLElement[] = []
     // What is out of sight where it starts and where it lands is not animated: it moves unseen, and each animated
     // card is a layer of its own for the compositor to raster (Tidy moving 120 cards held frames of 100+ ms).
@@ -342,16 +355,52 @@ export function useBoardEdits({
         const w = el.offsetWidth
         const h = el.offsetHeight
         if (!seen(to.x, to.y, w, h) && !seen(from.x, from.y, w, h)) return
-        moves.push({ el, key, dx, dy, order: turnOf(el) * 1e7 + to.y * 1e3 + to.x / 1e3 })
+        // its picture drawn by the GPU layer (useFarView): the layer glides that, the element its words and buttons
+        const drawn = el.hasAttribute('data-pic')
+        if (el.dataset.cid && !drawn) shownCards.add(key)
+        moves.push({
+          el,
+          key,
+          dx,
+          dy,
+          order: turnOf(el) * 1e7 + to.y * 1e3 + to.x / 1e3,
+          // a section's fill, or a card whose picture the layer draws
+          gl: !!el.dataset.fid || drawn
+        })
       })
+    // the cards the GPU layer draws have no element: they glide there alone, in the same order and time
+    if (farBridge.glide) {
+      for (const c of st.cards) {
+        const key = `c${c.id}`
+        if (shownCards.has(key) || moves.some((m) => m.key === key)) continue
+        const from = p.before.get(key)
+        const to = after.get(key)
+        if (!from || !to) continue
+        const dx = from.x - to.x
+        const dy = from.y - to.y
+        if (dx === 0 && dy === 0) continue
+        const w = c.w ?? CARD_W
+        const h = c.h ?? CARD_H
+        if (!seen(to.x, to.y, w, h) && !seen(from.x, from.y, w, h)) continue
+        const t = c.frame ? (turn.get(c.frame) ?? 0) : 0
+        moves.push({ el: null, key, dx, dy, order: t * 1e7 + to.y * 1e3 + to.x / 1e3, gl: true })
+      }
+    }
     // a group moves without overshoot (smooth); staggered, the later ones are quicker so all land together
     const natural = settleMs(SPRINGS.smooth)
     if (p.stagger) moves.sort((a, b) => a.order - b.order)
     const last = p.stagger ? staggerDelay(moves.length - 1) : 0
+    const glMoves: Array<{ key: string; dx: number; dy: number; delay: number; dur: number }> = []
+    const fxScale = lowFx() ? 0.8 : 1
     moves.forEach((m, i) => {
       const delay = p.stagger ? staggerDelay(i) : 0
-      glide(m.el, m.key, m.dx, m.dy, { delay, dur: natural + last - delay })
+      const dur = natural + last - delay
+      if (m.el) glide(m.el, m.key, m.dx, m.dy, { delay, dur })
+      // the same time as glide() gives the element (its efficient-mode scale and floor)
+      if (m.gl)
+        glMoves.push({ key: m.key, dx: m.dx, dy: m.dy, delay, dur: Math.max(80, dur * fxScale) })
     })
+    if (glMoves.length) farBridge.glide?.(glMoves)
     // something new on the board grows into place, a little bouncy
     born.forEach((el, i) => {
       const delay = p.stagger ? staggerDelay(i) : 0

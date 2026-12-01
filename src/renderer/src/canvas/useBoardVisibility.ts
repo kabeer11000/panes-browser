@@ -51,7 +51,8 @@ export function useBoardVisibility({
   setLod,
   setWordsOff,
   moveRef,
-  prepareRef
+  prepareRef,
+  wantDom
 }: {
   stRef: RefObject<CanvasState | null>
   size: () => { w: number; h: number }
@@ -76,9 +77,13 @@ export function useBoardVisibility({
   moveRef: RefObject<(v: Viewport) => void>
   /** Set here: called with where a motion will come to rest (Camera.restingView), to mount the cards on its way. */
   prepareRef: RefObject<(rest: Viewport) => void>
+  /** Whether a card in view should be an element (the GPU layer draws the others, see useFarView). */
+  wantDom: RefObject<(id: number) => boolean>
 }): {
   saveSoon: () => void
   updateVisible: (v: Viewport) => void
+  /** Work the mounted cards out again now (what wantDom says changed). */
+  refresh: () => void
   zoomText: RefObject<HTMLSpanElement | null>
 } {
   /** Where the board was when the mounted cards were last worked out (see updateVisible). */
@@ -121,7 +126,8 @@ export function useBoardVisibility({
           c.x < view.x + view.w &&
           c.x + cw > view.x &&
           c.y < view.y + view.h &&
-          c.y + ch > view.y
+          c.y + ch > view.y &&
+          wantDom.current(c.id)
         )
           next.add(c.id)
       }
@@ -236,7 +242,9 @@ export function useBoardVisibility({
       if (!s || !now || w === 0 || !boardMoving()) return
       const path = sweptView(worldView(now, w, h, MARGIN), worldView(rest, w, h, MARGIN))
       const asked = visAsked.current
-      const add = cardsIn(s.cards, path, CARD_W, CARD_H).filter((id) => !asked.has(id))
+      const add = cardsIn(s.cards, path, CARD_W, CARD_H).filter(
+        (id) => !asked.has(id) && wantDom.current(id)
+      )
       if (add.length === 0) return
       const want = new Set([...asked, ...add])
       visAskedAt.current = performance.now()
@@ -295,5 +303,11 @@ export function useBoardVisibility({
   useEffect(() => {
     moveRef.current = onMove
   }, [onMove, moveRef])
-  return { saveSoon, updateVisible, zoomText }
+  const refresh = useCallback((): void => {
+    const v = lastView.current
+    if (!v) return
+    visAt.current = null // worked out again, not skipped as near
+    updateVisibleRef.current(v)
+  }, [lastView])
+  return { saveSoon, updateVisible, refresh, zoomText }
 }

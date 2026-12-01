@@ -10,6 +10,7 @@ import {
   type SetStateAction
 } from 'react'
 import { flushSync } from 'react-dom'
+import { farBridge } from './farBridge'
 import {
   addFrame,
   addNote,
@@ -702,6 +703,7 @@ export function useBoardGestures({
       g.ldx = dx
       g.ldy = dy
       moveHeld(e.timeStamp, e.clientX, e.clientY, dx, dy, v.k)
+      farBridge.dragMove?.(dx, dy)
       // the section they would join lights up (not the one they are already in, nor Private)
       const w = world(e.clientX, e.clientY)
       const f = frameAt(s, w.x, w.y)
@@ -897,6 +899,16 @@ export function useBoardGestures({
           setSel(new Set([key]))
           g.cards = isMirror(Number(g.id)) ? [] : [Number(g.id)]
         } else if (g.what !== 'card' && !selRef.current.has(key)) setSel(new Set([key]))
+        // cards the GPU layer draws have no element to move: the layer carries them with the pointer (useFarView);
+        // without it, they become elements first
+        const carried =
+          g.what === 'frame'
+            ? s.cards.filter((c) => c.frame === g.id).map((c) => c.id)
+            : g.what === 'card' || g.what === 'note'
+              ? g.cards.map(Number)
+              : []
+        if (farBridge.dragStart) farBridge.dragStart(carried.map((id) => `c${id}`))
+        else farBridge.mountNow?.(carried)
         const want: string[] = []
         if (g.what === 'card') for (const id of g.cards) want.push(`[data-cid="${id}"]`)
         if (asGroup) want.push('[data-splitbox]')
@@ -949,6 +961,7 @@ export function useBoardGestures({
       g.ldy = dy
       // the held things go exactly with the pointer; their connectors follow on the same frame (lift.ts)
       moveHeld(e.timeStamp, e.clientX, e.clientY, dx, dy, v.k)
+      farBridge.dragMove?.(dx, dy)
       if (
         g.what === 'card' &&
         g.cards.length === 1 &&
@@ -1027,6 +1040,7 @@ export function useBoardGestures({
       el.classList.remove('dragging')
       if (!g.moved) return
       late.drawGuides(null)
+      farBridge.dragEnd?.()
       showDrop(g, null)
       drop()
       const dx = g.ldx
@@ -1150,6 +1164,7 @@ export function useBoardGestures({
         return
       }
       late.drawGuides(null)
+      farBridge.dragEnd?.()
       const dx = g.ldx
       const dy = g.ldy
       const w = world(e.clientX, e.clientY)

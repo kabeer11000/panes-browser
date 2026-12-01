@@ -1,5 +1,36 @@
 # Panes todo
 
+## Board at 5000 tabs: locked 60 fps, no aliasing, no LOD pop (2026-12-01)
+
+Goal (user): a locked 60 fps in the dev build while tabs keep arriving (10 every 5-10 s up to 5000) and the board is
+zoomed fully in and out, panned slow and fast, hovered and opened. No artifacting, no delayed updates, LOD changes
+must not pop. RAM and CPU count too. Tests run offscreen (PANES_OFFSCREEN=1) and are reproducible scripts.
+
+Measured (dev build, offscreen, `scripts/perf-board-stress.ts`):
+- 260 tabs: zoom out to min 13.8 fps, pan slow at min 12.5 fps, notches out 14.6 fps (231 cards mounted, 10% of
+  all frames dropped). Earlier, ~850 mounted cards: 1-5 fps for every gesture.
+- Cost is native, not our JS: Chromium's layerization (PaintArtifactCompositor::Update) up to 283 ms a frame, with
+  one composited layer per card (556 layers for ~400 cards); GPU process 100-250% CPU while zooming out.
+- At rest, every tab update re-renders the whole board (BoardLayer, useBoardOpen, useBoardEdits, fitVideoCards).
+
+Plan (each step measured before/after with the stress script):
+- [x] `scripts/perf-board-stress.ts`: own offscreen copy, fresh temp profile (deleted after), local pages, phases
+      with fps/drops, UI main-thread time, CPU and RAM per process kind
+- [ ] `scripts/perf-board-features.ts`: search, sharing and the rest at 5000 tabs
+- [x] The GPU layer (useFarView, farGl, farCells + worker): every tab card drawn by WebGL at every zoom, picture and
+      words, from texture arrays baked at the card's size on screen (mipmapped, anisotropic); sections' fills; hover
+      lift, asleep look, multi-selection outline, quick-find dimming, layout glides and drags. Elements only for
+      cards in use (hovered, one selected, dragged, open) and kinds it cannot draw (answers, videos, badges, live)
+- [x] Layers: 556 composited layers on a 300-card board -> 18
+- [x] First load: pictures decoded straight to bitmaps (CSP connect-src now allows panes-thumb/panes-icon), shrunk
+      on the browser's threads, composed in two workers: 300 cards pictured in ~4.5 s after the board shows (was 15)
+- [ ] Re-run stress at 5000 tabs; worst phase >= 58 fps, no frame over 33 ms
+- [ ] Open: the dragged card's DOM title sits ~2 px off the GL one; pinching with 300 selected ~43 fps; a single
+      1.8 s DXGI Present stall once after reload in the offscreen copy (check in a visible window)
+
+Review (300 tabs, dev build, offscreen copy): zoom in/out 60 fps with no dropped frames (was 13-24); pans 60; rests
+after zooming 57-60 with at most one long frame; GL vs DOM pixel diff mean 0.3-0.7 of 255 at every zoom.
+
 ## panes:// pages: no header, responsive, no navigation flash, edge fades (2026-11-30)
 
 Decided: drop both the fade-in bar and the big title; theme applied synchronously from the preload; fades at the top

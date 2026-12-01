@@ -190,3 +190,21 @@ matched "4 fail" too. Gate on `bun test` itself (`bun test && git push ...`), ne
 workflow's own test step stops a broken release, but main on GitHub had failing tests until the fix.
 
 - Never pipe `git push` into `tail` in a release chain: the pipe hides a rejected push and the release still runs on the old commit. Chain `git push && gh workflow run ...` with no pipe, and wait for any running release to finish (it commits to main) before pushing.
+
+## A second dev copy rebuilds out/ and kills the first (2026-12-01)
+
+Starting a second `bun run dev` (even on another renderer port) rebuilt out/main and the first copy's electron-vite
+restarted its Electron: the user's preview window died mid-test. For a test copy beside a running one, start only an
+Electron on the running dev server's build: `ELECTRON_RENDERER_URL=http://localhost:5173 electron . --remote-debugging-port=N`
+(scripts/perf-board-stress.ts `--dev-url`). Offscreen copies (`PANES_OFFSCREEN=1`) keep painting and never cover
+the user's screen; covered or minimised windows report `hidden` and stop processing input.
+
+## WebGL layer pitfalls found by measuring (2026-12-01)
+
+- A worker's `transferToImageBitmap` is GPU-backed in another context: `texSubImage3D` from it read the pixels back
+  (3 s for a board). Send pixels (`ImageData` buffers) from workers instead.
+- The window's CSP had no `connect-src`: `fetch(panes-thumb:)` failed silently and every picture fell back to the
+  slow DOM pipeline. Check fallbacks are not the path actually taken (log the first failure).
+- An A/B screenshot diff of exactly 0 meant both shots took the same path, not a perfect match.
+- Chromium re-rasterizes every element's pictures at each smaller scale while zooming out (20 fps with a few dozen
+  full-size page pictures); zooming in is free. Measure both directions.
