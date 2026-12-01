@@ -102,11 +102,17 @@ function makeDelta(base: Buffer, next: Buffer): Buffer {
   return delta
 }
 
-/** The layers of the last few published releases on this shell, as bases for deltas. */
-async function publishedBases(
-  shell: string,
-  version: string
-): Promise<{ name: string; bytes: Buffer }[]> {
+/**
+ * A layer to make a delta from, read only when its delta is made: holding every base's 140 MB at once beside zstd's
+ * own tables (over 1 GB for a 512 MB window) ran out of memory once the layer passed 128 MB.
+ */
+interface Base {
+  name: string
+  load: () => Buffer
+}
+
+/** The layers of the last few published releases on this shell, as bases for deltas (kept on disk until used). */
+async function publishedBases(shell: string, version: string): Promise<Base[]> {
   const tags = (
     JSON.parse(await gh('release', 'list', '--limit', '20', '--json', 'tagName,isDraft')) as {
       tagName: string
@@ -118,7 +124,7 @@ async function publishedBases(
     .map((r) => r.tagName)
   const tmp = join(outDir, '.bases')
   mkdirSync(tmp, { recursive: true })
-  const bases: { name: string; bytes: Buffer }[] = []
+  const bases: Base[] = []
   for (const tag of tags) {
     if (bases.length >= DELTA_FROM_LAST) break
     const dir = join(tmp, tag)
@@ -138,12 +144,17 @@ async function publishedBases(
       console.warn(`release-layer: ${tag} lists ${m.full.file} but does not hold it; not a base`)
       continue
     }
-    const bytes = gunzipSync(readFileSync(join(dir, m.full.file)))
-    if (sha256(bytes) !== m.full.sha256)
-      fail(`the published layer of ${tag} does not match its manifest`)
-    bases.push({ name: String(m.build), bytes })
+    const file = join(dir, m.full.file)
+    bases.push({
+      name: String(m.build),
+      load: () => {
+        const bytes = gunzipSync(readFileSync(file))
+        if (sha256(bytes) !== m.full.sha256)
+          fail(`the published layer of ${tag} does not match its manifest`)
+        return bytes
+      }
+    })
   }
-  rmSync(tmp, { recursive: true, force: true })
   return bases
 }
 
@@ -170,24 +181,25 @@ async function main(): Promise<void> {
   writeFileSync(join(outDir, fullName), gz)
   const layerHash = sha256(layer)
 
-  const bases = localBases.length
-    ? localBases.map((p) => {
-        const bytes = readFileSync(p)
-        return { name: sha256(bytes).slice(0, 12), bytes }
-      })
+  const bases: Base[] = localBases.length
+    ? localBases.map((p) => ({ name: '', load: () => readFileSync(p) }))
     : publish
       ? await publishedBases(shell, version)
       : []
   const deltas: LayerManifest['deltas'] = []
+  // one base in memory at a time: each is let go before the next is read
   for (const base of bases) {
-    const from = sha256(base.bytes)
+    const bytes = base.load()
+    const from = sha256(bytes)
     if (from === layerHash || deltas.some((d) => d.from === from)) continue
-    const name = `app-${base.name}-${build}${TAG}.delta.zst`
-    const delta = makeDelta(base.bytes, layer)
+    const label = base.name || from.slice(0, 12)
+    const name = `app-${label}-${build}${TAG}.delta.zst`
+    const delta = makeDelta(bytes, layer)
     writeFileSync(join(outDir, name), delta)
     deltas.push({ from, file: name })
-    console.log(`delta from ${base.name}: ${(delta.length / 1024).toFixed(0)} KB`)
+    console.log(`delta from ${label}: ${(delta.length / 1024).toFixed(0)} KB`)
   }
+  rmSync(join(outDir, '.bases'), { recursive: true, force: true }) // the published bases, downloaded for this
 
   const notes = publish
     ? (JSON.parse(await gh('release', 'view', `v${version}`, '--json', 'body')) as { body: string })
