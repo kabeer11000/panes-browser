@@ -1,7 +1,6 @@
 import { is } from '@electron-toolkit/utils'
 import {
   app,
-  desktopCapturer,
   ipcMain,
   shell,
   systemPreferences,
@@ -11,7 +10,6 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MediaAccessPermissionRequest,
-  type NativeImage,
   type FilesystemPermissionRequest,
   type OpenExternalPermissionRequest,
   type Session,
@@ -59,6 +57,7 @@ import type {
 import { JsonStore } from './store'
 import { paintView } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
+import { listDesktopSources } from './desktopSources'
 
 /** Where Windows keeps the switch that lets apps use the camera and the microphone. */
 const SETTINGS_URL = {
@@ -95,37 +94,22 @@ const SOURCE_ATTEMPTS = 3
 const SOURCE_RETRY_MS = 400
 const THUMB = { width: 320, height: 180 }
 
-/** A small JPEG of a picture: a PNG of every window, encoded on the main thread, is what made the picker slow. */
-const jpeg = (img: NativeImage): string =>
-  img.isEmpty() ? '' : `data:image/jpeg;base64,${img.toJPEG(60).toString('base64')}`
-
 /**
  * One listing for the share picker: every screen and window by name only (a 0x0 size captures nothing, so it is
  * immediate), or the screens with small pictures. Null when the system could not list them this time.
  */
-async function listPass(pass: SharePass): Promise<ScreenSource[] | null> {
-  const found = await desktopCapturer
-    .getSources({
-      types: pass === 'names' ? ['screen', 'window'] : ['screen'],
-      thumbnailSize: pass === 'names' ? { width: 0, height: 0 } : THUMB,
-      fetchWindowIcons: false
-    })
-    .catch(() => null)
-  return (
-    found?.map((s) => ({
-      id: s.id,
-      name: s.name,
-      kind: s.id.startsWith('screen:') ? ('screen' as const) : ('window' as const),
-      thumb: pass === 'names' ? '' : jpeg(s.thumbnail),
-      icon: ''
-    })) ?? null
+const listPass = (pass: SharePass): Promise<ScreenSource[] | null> =>
+  listDesktopSources(
+    pass === 'names'
+      ? { types: ['screen', 'window'], thumb: { width: 0, height: 0 } }
+      : { types: ['screen'], thumb: THUMB }
   )
-}
 
 /**
  * The last screens and windows listed, with their pictures: a picker opened again shows these at once and corrects
- * them as its first listing comes in. Never listed ahead of time: on Windows a listing holds Panes' main thread for
- * half a second or more (every page, the board and touchpad scrolling stop with it), so it happens only for a share.
+ * them as its first listing comes in. Never listed ahead of time: a listing is a helper process starting (about a
+ * second of CPU; in-process, where there is no helper, it holds Panes' main thread for half a second or more), so it
+ * happens only for a share.
  */
 let known: ScreenSource[] = []
 const kindsOf = (pass: SharePass): ScreenSource['kind'][] =>

@@ -12,6 +12,8 @@ import {
   STATE_NAME,
   type LayerState
 } from '@shared/layers'
+import { requestFromArgv } from '@shared/sourceHelper'
+import { announceSourceHelper, runSourceHelper } from './sourceHelper'
 
 /**
  * The first code Panes runs (package.json `main`). It starts the newest app layer staged on this computer (see
@@ -22,16 +24,34 @@ import {
  * never updated by a layer: it changes only with an installer, and LOADER_VERSION says when a layer depends on it.
  */
 
-// The data folder an override names (tests, side-by-side copies) applies to everything, the layers included, and has to
-// be set before anything reads it.
-if (process.env['PANES_USERDATA']) app.setPath('userData', process.env['PANES_USERDATA'])
+/** Set when Panes was started as its own screen-listing helper (see shared/sourceHelper.ts). */
+const sourceRequest = requestFromArgv(process.argv)
 
-// Compiled code is kept on disk (Node's compile cache), so the main bundle, a layer's included, is not parsed and
-// compiled again on every start. Keyed by each file's content: a new layer simply compiles once more.
-try {
-  nodeModule.enableCompileCache?.(join(app.getPath('userData'), 'code-cache'))
-} catch {
-  // an older Node, or the folder cannot be written: start as before
+/** The data folder, the compile cache and the app itself: everything a normal start does. */
+function boot(): void {
+  // The data folder an override names (tests, side-by-side copies) applies to everything, the layers included, and has
+  // to be set before anything reads it.
+  if (process.env['PANES_USERDATA']) app.setPath('userData', process.env['PANES_USERDATA'])
+
+  // Compiled code is kept on disk (Node's compile cache), so the main bundle, a layer's included, is not parsed and
+  // compiled again on every start. Keyed by each file's content: a new layer simply compiles once more.
+  try {
+    nodeModule.enableCompileCache?.(join(app.getPath('userData'), 'code-cache'))
+  } catch {
+    // an older Node, or the folder cannot be written: start as before
+  }
+
+  // Only one Panes runs. A second one (a link or file handed to Panes as the default browser) finds out here, before
+  // any of the app's code loads, passes its arguments to the running one ('second-instance', index.ts) and exits:
+  // loading the app first made every link opened from another app wait about half a second. index.ts asks again in
+  // singleInstance.ts (for loaders older than this), which in the process holding the lock just says yes.
+  if (!app.requestSingleInstanceLock()) {
+    app.exit(0)
+    return
+  }
+  // The app (a layer may be newer than this loader) learns that it may start the helper.
+  announceSourceHelper()
+  start()
 }
 
 /** The build number the installed app was released as (0 for a development build). */
@@ -109,9 +129,6 @@ function start(): void {
   require(join(__dirname, 'index.js'))
 }
 
-// Only one Panes runs. A second one (a link or file handed to Panes as the default browser) finds out here, before
-// any of the app's code loads, passes its arguments to the running one ('second-instance', index.ts) and exits:
-// loading the app first made every link opened from another app wait about half a second. index.ts asks again in
-// singleInstance.ts (for loaders older than this), which in the process holding the lock just says yes.
-if (app.requestSingleInstanceLock()) start()
-else app.exit(0)
+// The helper is decided first: it must never take the lock, read the user's data folder or load the app.
+if (sourceRequest !== undefined) runSourceHelper(sourceRequest)
+else boot()
