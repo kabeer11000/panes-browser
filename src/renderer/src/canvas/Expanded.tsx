@@ -19,7 +19,7 @@ import {
   StopIcon
 } from '@renderer/components/icons'
 import { FindBar } from '@renderer/components/FindBar'
-import { anchorOver, askSearchKind } from './askSearch'
+import { anchorAt, anchorOver, askSearchKind } from './askSearch'
 import { kindOf, type TabKind } from '@shared/tabkind'
 import { setPreviewKind } from '@renderer/kindEase'
 import { TorProgress } from '@renderer/components/TorProgress'
@@ -872,11 +872,15 @@ export function Expanded({
     asking.current = true
     grabShot()
     flushSync(() => setAddressOpen(true))
+    // In the middle of the preview, over its page, as the board's own Ctrl+T: hung off the page's address it read as
+    // changing this page's address, not opening a new one.
+    const box = (panel.current ?? titleEl.current).getBoundingClientRect()
     const got = await askSearchKind(
-      anchorOver(titleEl.current),
+      anchorAt(box.left + box.width / 2, box.top + box.height * 0.32, 640),
       '',
       from,
-      asked ?? kindOf(focusPage)
+      asked ?? kindOf(focusPage),
+      true
     )
     asking.current = false
     if (got) {
@@ -1260,9 +1264,14 @@ export function Expanded({
                 headSite && <span>{headSite}</span>
               )}
             </div>
+            {/* a recent tab pointed at shows its address here, but the star is this page's: it steps out of sight (its
+                place kept, so nothing beside it moves) until the pointer leaves or that tab is switched to */}
             {live !== 'off' && caps.bookmark && page && (
               <button
                 type="button"
+                disabled={!!pointed}
+                aria-hidden={pointed ? true : undefined}
+                style={pointed ? { visibility: 'hidden' } : undefined}
                 className={'cv-hbtn' + (page.bookmarked ? ' on' : '')}
                 aria-label={page.bookmarked ? 'Remove bookmark' : 'Bookmark this page'}
                 aria-pressed={page.bookmarked}

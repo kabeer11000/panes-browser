@@ -15,6 +15,8 @@ export interface CanvasSearchRequest {
   tab?: number
   /** Opened in private or Tor mode (Ctrl+Shift+N): what is typed opens in a tab of that kind. */
   kind?: TabKind
+  /** For a new tab (Ctrl+T), not this page's address: the field says so. */
+  newTab?: boolean
 }
 
 /** What was picked, and the kind of tab it is for: 'normal', or private or Tor (the mode's chip, Shift or Alt+Enter). */
@@ -30,7 +32,8 @@ export function askSearchKind(
   anchor: Anchor,
   initial = '',
   tab?: number,
-  kind?: TabKind
+  kind?: TabKind,
+  newTab = false
 ): Promise<CanvasSearchPick | null> {
   const req = ++seq
   return new Promise((resolve) => {
@@ -43,7 +46,7 @@ export function askSearchKind(
     window.addEventListener('panes:canvas-search-result', done)
     window.dispatchEvent(
       new CustomEvent<CanvasSearchRequest>('panes:canvas-search', {
-        detail: { req, anchor, initial, tab, kind }
+        detail: { req, anchor, initial, tab, kind, newTab }
       })
     )
   })

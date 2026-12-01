@@ -437,7 +437,8 @@ export function useBoardConnectors({
       anchorAt((r?.left ?? 0) + newAt.sx, (r?.top ?? 0) + newAt.sy),
       '',
       undefined,
-      newAt.kind
+      newAt.kind,
+      true
     ).then((got) => {
       if (!current) return
       if (!got) return setNewAt(null)

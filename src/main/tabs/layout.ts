@@ -138,13 +138,17 @@ export abstract class TabsLayout extends TabsNavigation {
     if (this.inPreview(id) && this.fullscreenId === null) this.send('canvas:preview-key', 'close')
   }
 
-  /** A toast from this tab was clicked: bring the window up and show the tab, in whatever space it is in. */
+  /**
+   * A toast from this tab was clicked: bring the window up and show the tab, in whatever space it is in. Through show:
+   * on the board (or over its preview) the tab opens in the preview, as the board's own notification list opens it;
+   * made only the active tab, it stayed behind the board and the click seemed to open nothing, or the wrong page.
+   */
   protected showFromNotification(id: number): void {
     if (this.win.isDestroyed() || !this.tabs.has(id)) return
     if (this.win.isMinimized()) this.win.restore()
     this.win.show()
     this.win.focus()
-    this.activate(id)
+    this.show(id)
   }
 
   /**

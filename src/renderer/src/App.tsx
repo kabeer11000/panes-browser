@@ -1335,6 +1335,7 @@ function App(): React.JSX.Element {
                   initial={cvSearch.initial}
                   thumbs={thumbs}
                   kind={cvSearch.kind}
+                  newTab={cvSearch.newTab}
                   onPick={(text) => answerCvSearch(cvSearch.req, text)}
                   // private or Tor: the board opens it in its preview (never a blank tab, never a second popover)
                   onKind={(text, k) => answerCvSearch(cvSearch.req, text, k)}

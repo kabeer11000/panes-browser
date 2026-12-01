@@ -86,6 +86,8 @@ interface Props {
   thumbs?: Record<number, string>
   /** Opened in private or Tor mode (Ctrl+Shift+N, the menus): what is typed opens in a tab of that kind. */
   kind?: TabKind
+  /** Asked for a new tab (Ctrl+T on the board or over its preview): the field says so, not "this page's address". */
+  newTab?: boolean
   /**
    * Open what was typed in a private or Tor tab (the mode's chip, Shift+Enter, Alt+Enter). Missing: a new tab of that
    * kind, made active (the tab view); the board hands it to its own preview instead.
@@ -221,6 +223,7 @@ export function SearchPalette({
   onPickTab,
   thumbs,
   kind,
+  newTab = false,
   onKind
 }: Props): React.JSX.Element {
   const [openedAt] = useState(() => Date.now())
@@ -704,8 +707,10 @@ export function SearchPalette({
             defaultValue={startText}
             placeholder={
               chip === 'normal'
-                ? 'Search or enter address'
-                : `Search or enter address, in a ${chip === 'tor' ? 'Tor' : 'private'} tab`
+                ? newTab
+                  ? 'New tab: search or enter address'
+                  : 'Search or enter address'
+                : `${newTab ? 'New tab: s' : 'S'}earch or enter address, in a ${chip === 'tor' ? 'Tor' : 'private'} tab`
             }
             spellCheck={false}
             onChange={(e) => {
