@@ -227,3 +227,15 @@ split next to a Tor page broke the split. Stress runs measured frames, not wheth
 Before calling a change done, walk the everyday flows it touches end to end (open/close a private and a Tor page on
 the board at every zoom, split with each kind, switch themes), not only the numbers. Anything that reads computed
 CSS once must also re-read when a transition ends.
+
+## Commit as the configured git user (2026-12-02)
+
+I committed as Kabeer (the name in recent history) with `-c user.name/email`, overriding the repo's configured
+identity (Ossaid). Commit with the configured `git config user.name/email` as is; never pass another person's
+identity. Only change identity when the user asks.
+
+## A piped build step can fail silently (2026-12-02)
+
+`time electron-vite build | tail -5 && electron-builder ...` ran the packager after a failed build (a pipeline exits
+with tail's status), and a dmg holding a month-old `out/` was uploaded. Never pipe a step whose failure must stop the
+next one; check `out/` timestamps before packaging.
