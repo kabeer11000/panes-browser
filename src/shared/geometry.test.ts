@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { innerRect, mapRect, mostlyOnScreen, onScreen } from './geometry'
+import { innerRect, mapRect, mostlyOnScreen, onScreen, resized } from './geometry'
 
 describe('innerRect', () => {
   test('whole pixels stay as they are', () => {
@@ -69,5 +69,20 @@ describe('mostlyOnScreen', () => {
   test('a page set aside at the far corner with a sliver inside, or parked off screen', () => {
     expect(mostlyOnScreen({ x: 797, y: 597, width: 800, height: 600 }, 800, 600)).toBe(false)
     expect(mostlyOnScreen({ x: -20000, y: 0, width: 800, height: 600 }, 800, 600)).toBe(false)
+  })
+})
+
+describe('resized', () => {
+  test('the same size, wherever it is, is not a new size', () => {
+    expect(
+      resized({ x: 0, y: 0, width: 640, height: 480 }, { x: 9, y: 9, width: 640, height: 480 })
+    ).toBe(false)
+  })
+  test('another width or height is', () => {
+    expect(resized({ width: 1280, height: 480 }, { width: 640, height: 480 })).toBe(true)
+    expect(resized({ width: 640, height: 400 }, { width: 640, height: 480 })).toBe(true)
+  })
+  test('nothing known yet counts as a new size', () => {
+    expect(resized(null, { width: 640, height: 480 })).toBe(true)
   })
 })

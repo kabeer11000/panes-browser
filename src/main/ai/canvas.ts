@@ -546,6 +546,25 @@ export function registerCanvas(d: {
       ? out
       : null
   }
+  /** A split's other panes as the window sent them (at most 4, each a tab and a rect); null when it sent none. */
+  const companionsOf = (
+    list: unknown
+  ): Array<{
+    id: number
+    rect: { x: number; y: number; width: number; height: number }
+  }> | null => {
+    if (!Array.isArray(list)) return null
+    const clean: Array<{
+      id: number
+      rect: { x: number; y: number; width: number; height: number }
+    }> = []
+    for (const it of list.slice(0, 4)) {
+      const r = it as { id?: unknown; rect?: unknown } | null
+      const rect = rectOf(r?.rect)
+      if (r && typeof r.id === 'number' && rect) clean.push({ id: r.id, rect })
+    }
+    return clean
+  }
   ipcMain.handle('canvas:content', (e, tabId: unknown) =>
     mine(e) ? content.card(num(tabId)) : null
   )
@@ -605,6 +624,7 @@ export function registerCanvas(d: {
       rect?: unknown
       defer?: unknown
       hold?: unknown
+      companions?: unknown
     }
     const rect = rectOf(r.rect)
     if (!mine(e) || !rect) return null
@@ -638,6 +658,9 @@ export function registerCanvas(d: {
       }
     }
     d.tabs.prepareLive(id, rect) // an unloaded tab starts loading now, and paints out of sight at the slot's size
+    // a split's other panes too, at their places: shown with it, they are laid out at their size already
+    const others = companionsOf(r.companions)
+    if (others) d.tabs.prepareCompanions(others)
     // shown as Chrome shows a page: from its first paint, the rest loading in view (not behind the picture until the
     // whole page has loaded, unclickable for seconds)
     const until = Date.now() + 7000
@@ -689,11 +712,14 @@ export function registerCanvas(d: {
       from
     )
   })
-  ipcMain.on('canvas:live-move', (e, id: unknown, rect: unknown) => {
+  ipcMain.on('canvas:live-move', (e, id: unknown, rect: unknown, companions: unknown) => {
     const r = rectOf(rect)
     if (mine(e) && typeof id === 'number' && r) {
       const was = d.tabs.liveTab()
       d.tabs.setLive(id, r)
+      // a split's other panes in the same step: sent apart, they moved a frame or more after the page
+      const others = companionsOf(companions)
+      if (others) d.tabs.setCompanions(others)
       if (was !== null && was !== id) keepAsThumb(was)
       watchLive(id)
     }
@@ -731,17 +757,8 @@ export function registerCanvas(d: {
   })
   // the other panes of a split shown in the preview, beside the live page
   ipcMain.on('canvas:live-companions', (e, list: unknown) => {
-    if (!mine(e) || !Array.isArray(list)) return
-    const clean: Array<{
-      id: number
-      rect: { x: number; y: number; width: number; height: number }
-    }> = []
-    for (const it of list.slice(0, 4)) {
-      const r = it as { id?: unknown; rect?: unknown } | null
-      const rect = rectOf(r?.rect)
-      if (r && typeof r.id === 'number' && rect) clean.push({ id: r.id, rect })
-    }
-    d.tabs.setCompanions(clean)
+    const clean = companionsOf(list)
+    if (mine(e) && clean) d.tabs.setCompanions(clean)
   })
   ipcMain.on('canvas:preview', (e, open: unknown, tab: unknown) => {
     if (mine(e)) d.tabs.setPreview(open === true, typeof tab === 'number' ? tab : null)

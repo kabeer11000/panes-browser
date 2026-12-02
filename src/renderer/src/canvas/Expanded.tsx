@@ -131,11 +131,10 @@ export function Expanded({
   /** At rest after the flight: the live page goes over its picture (it was readied out of sight meanwhile). */
   const afterRest = useRef<() => void>(() => undefined)
   const goLiveRef = useRef<(to?: number) => Promise<void>>(async () => undefined)
-  const placeCompanionsRef = useRef<() => void>(() => undefined)
   const hideLive = useCallback((): void => {
     window.api.canvas.liveHide()
   }, [])
-  /** A split's other panes were put up live beside this page (see placeCompanions). */
+  /** A split's other panes were put up live beside this page (see placeLive). */
   const companionsShown = useRef(false)
   // a card that opens live is live from its first frame (its header, its page's picture), never the reader first
   const [live, setLiveState] = useState<'off' | 'loading' | 'on'>(() =>
@@ -227,6 +226,14 @@ export function Expanded({
   const tabRef = useRef<number | null>(tab ?? null)
   /** In a split: where each pane's page goes, as Panes reports it (null when this is no split). */
   const splitRects = useRef<Record<number, Rect> | null>(null)
+  /** In a split: the other panes and where they go (null when this is no split). */
+  const otherPanes = (): Array<{ id: number; rect: Rect }> | null => {
+    if (!splitRects.current) return null
+    const own = tabRef.current
+    return Object.entries(splitRects.current)
+      .filter(([id]) => Number(id) !== own)
+      .map(([id, rect]) => ({ id: Number(id), rect }))
+  }
   /** Where this card's own page goes: its pane in a split, else the slot. */
   const ownRect = (): Rect | null => {
     const id = tabRef.current
@@ -606,7 +613,7 @@ export function Expanded({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A split's page goes at once: its other panes go with this preview (placeCompanions' cleanup), and keeping this
+  // A split's page goes at once: its other panes go with this preview (the split effect's cleanup), and keeping this
   // pane up alone until the next page paints left half a split on screen beside an empty slot.
   useEffect(() => () => (companionsShown.current ? hideLive() : hideLiveSoon()), [hideLive])
   // main sends page shortcuts (Ctrl+F, Ctrl+L, Ctrl+D, zoom, back) to this card's page while it is open
@@ -614,7 +621,10 @@ export function Expanded({
     window.api.canvas.preview?.(true, tab ?? null)
   }, [tab])
   useEffect(() => () => window.api.canvas.preview?.(false, null), [])
-  /** Put the live page over the slot as it is now (unless something has it stepped aside, or it is in flight). */
+  /**
+   * Put the live page over the slot as it is now (unless something has it stepped aside, or it is in flight), and in a
+   * split its other panes with it, in one step: sent apart, they moved a frame or more after the page.
+   */
   const placeLive = useCallback((): void => {
     const r = ownRect()
     const id = tabRef.current
@@ -627,7 +637,9 @@ export function Expanded({
       !rest.current.done
     )
       return
-    window.api.canvas.liveMove(id, r)
+    const others = otherPanes()
+    if (others && others.length > 0) companionsShown.current = true
+    window.api.canvas.liveMove(id, r, others ?? undefined)
   }, [])
 
   const close = useCallback((): void => {
@@ -701,8 +713,7 @@ export function Expanded({
   useLayoutEffect(() => {
     afterRest.current = () => {
       if (liveRef.current === 'on') {
-        placeLive()
-        placeCompanionsRef.current()
+        placeLive() // (a split's other panes with it)
       } else if (liveRef.current === 'loading' && autoLive.current) void goLiveRef.current()
     }
   })
@@ -838,7 +849,9 @@ export function Expanded({
       url: to === undefined ? url : undefined,
       rect: { x: r.x, y: r.y, width: r.width, height: r.height },
       defer: true,
-      hold
+      hold,
+      // a split's other panes get ready meanwhile too, to go up with it
+      companions: otherPanes() ?? undefined
     })
     if (req !== liveReq.current || closing.current) return
     if (id === null) {
@@ -854,10 +867,9 @@ export function Expanded({
     if (req !== liveReq.current || closing.current) return
     liveRef.current = 'on'
     setLive('on')
-    const rNow = ownRect()
     if (asideRef.current)
       hideLive() // a popover opened while it loaded: it stays stepped aside
-    else if (rNow) window.api.canvas.liveMove(id, rNow)
+    else placeLive() // (a split's other panes with it)
     // "last looked at live" is kept by address in the board's file: never a private or Tor card's address
     if (url && m.kind !== 'private' && !page?.private) onLive?.(url, true)
   }
@@ -1048,24 +1060,12 @@ export function Expanded({
   }, [live, splitKey, placeLive])
 
   // ---- a split view: the other panes, live beside this card's page ----
-  const placeCompanions = useCallback((): void => {
-    if (liveRef.current !== 'on' || asideRef.current || closing.current || !rest.current.done)
-      return
-    const own = tabRef.current
-    const list = Object.entries(splitRects.current ?? {})
-      .filter(([id]) => Number(id) !== own)
-      .map(([id, rect]) => ({ id: Number(id), rect }))
-    if (list.length > 0) companionsShown.current = true
-    window.api.canvas.liveCompanions?.(list)
-  }, [])
-  useLayoutEffect(() => {
-    placeCompanionsRef.current = placeCompanions
-  })
+  // (placed with the live page itself, in the same step: see placeLive)
   useEffect(() => {
     if (live !== 'on' || aside || !splitKey) return
-    placeCompanions()
+    placeLive()
     return () => window.api.canvas.liveCompanions?.([])
-  }, [live, aside, splitKey, placeCompanions])
+  }, [live, aside, splitKey, placeLive])
   // Panes says where its panes are, every frame while they glide or a divider moves: the pages follow
   // nothing to measure while the preview flies (see Panes' `paused`): its live pages go up only at rest, and are
   // measured once at once then (settle), before they are put up
@@ -1074,10 +1074,9 @@ export function Expanded({
     (rects: Record<number, Rect>): void => {
       // at rest, wherever the panel's opening animation has them now (see panesAtRest)
       splitRects.current = panesAtRest(root.current, rects)
-      placeLive()
-      placeCompanions()
+      placeLive() // (its other panes with it)
     },
-    [placeLive, placeCompanions]
+    [placeLive]
   )
   useLayoutEffect(() => {
     if (!splitKey) splitRects.current = null

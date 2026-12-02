@@ -356,8 +356,11 @@ export interface PanesApi {
       rect: Rect
       defer?: boolean
       hold?: number
+      /** A split's other panes: readied out of sight at their places meanwhile, to show with it, laid out already. */
+      companions?: Array<{ id: number; rect: Rect }>
     }): Promise<number | null>
-    liveMove(tabId: number, rect: Rect): void
+    /** `companions`: a split's other panes, placed in the same step (the panes never move a frame apart). */
+    liveMove(tabId: number, rect: Rect, companions?: Array<{ id: number; rect: Rect }>): void
     liveHide(): void
     /** The live page steps aside for a popover over it (parked, still showing to itself), or comes back. */
     liveAside(on: boolean): void

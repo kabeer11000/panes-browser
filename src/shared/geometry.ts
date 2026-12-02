@@ -56,3 +56,15 @@ export function mostlyOnScreen(r: Rect, width: number, height: number): boolean 
   const h = Math.min(r.y + r.height, height) - Math.max(r.y, 0)
   return w * h * 2 >= r.width * r.height
 }
+
+/**
+ * Whether a page shown at `to` would be at another size than it was last laid out at (`from`): it lays itself out
+ * again, and shown at once that relayout is seen (a split's pane coming back at another width). Such a page is readied
+ * out of sight at its new size first.
+ */
+export function resized(
+  from: { width: number; height: number } | null | undefined,
+  to: { width: number; height: number }
+): boolean {
+  return !from || from.width !== to.width || from.height !== to.height
+}

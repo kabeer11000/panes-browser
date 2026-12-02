@@ -242,7 +242,8 @@ const api: PanesApi = {
     cancelFind: (queryId) => ipcRenderer.send('canvas:find-cancel', queryId),
     onFound: (cb) => subscribe<[CanvasFoundEvent]>('canvas:found', cb),
     liveOpen: (req) => ipcRenderer.invoke('canvas:live-open', req),
-    liveMove: (tabId, rect) => ipcRenderer.send('canvas:live-move', tabId, rect),
+    liveMove: (tabId, rect, companions) =>
+      ipcRenderer.send('canvas:live-move', tabId, rect, companions),
     liveHide: () => ipcRenderer.send('canvas:live-hide'),
     liveAside: (on) => ipcRenderer.send('canvas:live-aside', on),
     liveCompanions: (list) => ipcRenderer.send('canvas:live-companions', list),

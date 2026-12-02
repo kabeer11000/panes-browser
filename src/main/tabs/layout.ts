@@ -1,6 +1,6 @@
 import { Notification, type Session, type WebContents } from 'electron'
 import { browseWith } from '@shared/browse'
-import { innerRect, mostlyOnScreen } from '@shared/geometry'
+import { innerRect, mostlyOnScreen, resized } from '@shared/geometry'
 import { edgeRuns, NO_EDGES, sameEdges, type EdgeRun, type PageEdges } from '@shared/edgeColor'
 import { keepStart } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
@@ -339,7 +339,10 @@ export abstract class TabsLayout extends TabsNavigation {
       this.ensureLoaded(id, t)
       t.awaiting = false
       if (!t.unloaded && isNew && !this.win.isDestroyed()) {
-        t.view.setBounds(rect)
+        // last laid out at another size (or never): readied out of sight at this one first, then shown (warm), so
+        // the pane is never seen laying itself out again; at the same size it is shown as it is, at once
+        if (resized(t.view.getBounds(), rect)) void this.warm(id, rect)
+        else t.view.setBounds(rect)
         // over the board, like the live page
         if (!isOffscreen(t.view)) this.win.contentView.addChildView(t.view)
         this.onViewAdded?.()
@@ -349,6 +352,19 @@ export abstract class TabsLayout extends TabsNavigation {
     }
     this.companions = next
     this.applyVisibility()
+  }
+
+  /**
+   * A split's other panes, about to be shown beside the page the preview is opening (see setCompanions): each starts
+   * loading or wakes now and paints out of sight at its place's size, so it goes up with that page, laid out already.
+   */
+  prepareCompanions(list: Array<{ id: number; rect: Rect }>): void {
+    for (const { id, rect } of list) {
+      const t = this.tabs.get(id)
+      if (!t || id === this.liveId || this.companions.has(id)) continue
+      this.ensureLoaded(id, t)
+      if (!t.unloaded && resized(t.view.getBounds(), rect)) void this.warm(id, rect)
+    }
   }
 
   /** The tab whose page the canvas preview shows now (null: none). */
