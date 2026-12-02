@@ -1,11 +1,4 @@
-import {
-  app,
-  ipcMain,
-  webContents,
-  type Session,
-  type WebContents,
-  type WebFrameMain
-} from 'electron'
+import { ipcMain, webContents, type Session, type WebContents, type WebFrameMain } from 'electron'
 import { join } from 'path'
 import {
   ALL_HARDWARE,
@@ -25,7 +18,7 @@ import type { SettingsStore } from './settings'
 import { JsonStore } from './store'
 
 /**
- * How long after the graphics process has reported in the decoders are asked about. Asked as soon as the window's
+ * How long after the window's page has loaded the decoders are asked about. Asked as soon as the window's
  * page had loaded, the answer could come before the graphics side knew its decoders and say no on a machine that has
  * them; this is idle time after startup, so waiting costs nothing.
  */
@@ -84,8 +77,8 @@ export class YouTube {
   }
 
   /**
-   * Ask a page of ours which codecs decode in hardware here (see autoCodec): once per start, after the graphics
-   * process has reported in and a little more. YouTube pages that start after the answer follow it, and the next
+   * Ask a page of ours which codecs decode in hardware here (see autoCodec): once per start, a few seconds after the
+   * window's page has loaded (PROBE_DELAY_MS). YouTube pages that start after the answer follow it, and the next
    * start has it from the first page on (a new graphics card or driver is caught up with one start late). A yes
    * counts at once, a no only when a later start says it again (see nextHwDecode), so one early or unlucky answer
    * cannot hold YouTube to H.264.
@@ -93,10 +86,9 @@ export class YouTube {
   probeDecoders(wc: WebContents): void {
     if (this.probed) return
     this.probed = true
-    app
-      .getGPUInfo('basic')
-      .catch(() => undefined) // no word from the graphics process: the delay alone still helps
-      .then(() => new Promise((res) => setTimeout(res, PROBE_DELAY_MS)))
+    // Only a delay: app.getGPUInfo('basic') was awaited here, but it does not wait for the graphics process at all, it
+    // lists the graphics adapters itself, synchronously on main (60-85 ms held as the window showed)
+    new Promise((res) => setTimeout(res, PROBE_DELAY_MS))
       .then(() => {
         if (wc.isDestroyed()) throw new Error('the page went away')
         return wc.executeJavaScript(HW_DECODE_PROBE)

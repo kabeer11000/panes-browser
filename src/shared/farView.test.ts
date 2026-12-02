@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  BUFFER_STEP,
+  bufferSide,
   COPIES_PER_FRAME,
   growTo,
   LayerCopy,
@@ -275,5 +277,36 @@ describe('smallCap', () => {
       if (to !== null) count = to
     }
     expect(count).toBeLessThanOrEqual(544)
+  })
+})
+
+describe('bufferSide', () => {
+  test('the first size is the step at or above it', () => {
+    expect(bufferSide(1679, 300)).toBe(1792)
+    expect(bufferSide(1004, 150)).toBe(1024)
+    expect(bufferSide(1792, 300)).toBe(1792)
+    expect(bufferSide(1, 0)).toBe(BUFFER_STEP)
+  })
+  test('the board growing a pixel a frame (it opening) keeps the buffer it has', () => {
+    let have = bufferSide(1679, 300)
+    const sizes = new Set<number>()
+    for (let need = 1679; need <= 1739; need++) sizes.add((have = bufferSide(need, have)))
+    expect([...sizes]).toEqual([1792])
+  })
+  test('outgrown: the next step up', () => {
+    expect(bufferSide(1793, 1792)).toBe(2048)
+  })
+  test('a sidebar sliding in (a smaller board) keeps it; far smaller gives memory back', () => {
+    expect(bufferSide(1792 - 280, 1792)).toBe(1792)
+    expect(bufferSide(1792 - 2 * BUFFER_STEP, 1792)).toBe(1280)
+    expect(bufferSide(600, 1792)).toBe(768)
+  })
+  test('always covers what is needed, never more than two steps over', () => {
+    for (let have = 1; have < 3000; have += 97)
+      for (let need = 1; need < 3000; need += 13) {
+        const got = bufferSide(need, have)
+        expect(got).toBeGreaterThanOrEqual(need)
+        expect(got - need).toBeLessThan(2 * BUFFER_STEP)
+      }
   })
 })

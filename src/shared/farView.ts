@@ -346,3 +346,17 @@ export function placeholderTile(boxW: number, boxH: number, lines = 1): Rect {
 
 /** Below this zoom no card shows words (WORDS_K): what the GPU layer draws looks the same as the card would. */
 export const GL_K = 0.4
+
+/** The GPU layer's drawing buffer grows and shrinks in steps of this many device pixels (see bufferSide). */
+export const BUFFER_STEP = 256
+
+/**
+ * One side of the GPU layer's drawing buffer, in device pixels, for `need` of them on screen: `have` is kept while it
+ * covers them with less than two steps to spare, else the nearest step up. Resizing the buffer waits for the graphics
+ * process (20-90 ms a time as Panes starts), and the board's box changes size by a pixel or two on every frame of an
+ * animation (it opening, the sidebar sliding): the buffer was resized on each of those frames.
+ */
+export function bufferSide(need: number, have: number, step = BUFFER_STEP): number {
+  if (have >= need && have - need < 2 * step) return have
+  return Math.max(1, Math.ceil(need / step)) * step
+}

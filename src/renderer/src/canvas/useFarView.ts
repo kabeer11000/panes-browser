@@ -965,11 +965,17 @@ export function useFarView({
   }
 
   // ---- drawing ----
+  /** The pixel ratio the layer was last sized for. */
+  const sizedDpr = useRef(0)
   const sizeTo = (): void => {
     const r = root.current
     if (!node || !r || !gl.current) return
-    // another screen (its pixel ratio): every card's exact-size picture is another
-    picAll.current = true
+    // another screen (its pixel ratio): every card's exact-size picture is another. Not on a mere change of size: the
+    // board's box changes on every frame of its opening and of the sidebar sliding, and each picked every card again
+    if (dpr() !== sizedDpr.current) {
+      sizedDpr.current = dpr()
+      picAll.current = true
+    }
     dirty.current = true
     gl.current.resize(r.clientWidth, r.clientHeight, dpr())
   }

@@ -9,6 +9,7 @@
  * drawn small.
  */
 import {
+  bufferSide,
   CLEAR_BYTES_PER_FRAME,
   COPIES_PER_FRAME,
   growTo,
@@ -694,14 +695,23 @@ export class FarGl {
     gl.bufferSubData(gl.ARRAY_BUFFER, lo * STRIDE * 4, d.subarray(lo * STRIDE, (hi + 1) * STRIDE))
   }
 
-  /** Size the drawing buffer to the canvas's box on screen. */
+  /**
+   * Size the drawing buffer for a board box of `cssW` x `cssH`: in steps (bufferSide), so the box changing size by a
+   * few pixels a frame does not resize it each time (every resize waits for the graphics process). The canvas is as
+   * big as its buffer, one device pixel to one from the board's top left, and the board clips what is over.
+   */
   resize(cssW: number, cssH: number, dpr: number): void {
-    const w = Math.max(1, Math.round(cssW * dpr))
-    const h = Math.max(1, Math.round(cssH * dpr))
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w
-      this.canvas.height = h
+    const c = this.canvas
+    const w = bufferSide(Math.max(1, Math.round(cssW * dpr)), c.width)
+    const h = bufferSide(Math.max(1, Math.round(cssH * dpr)), c.height)
+    if (c.width !== w || c.height !== h) {
+      c.width = w
+      c.height = h
     }
+    const boxW = `${w / dpr}px`
+    const boxH = `${h / dpr}px`
+    if (c.style.width !== boxW) c.style.width = boxW
+    if (c.style.height !== boxH) c.style.height = boxH
   }
 
   draw(view: { x: number; y: number; k: number }, dpr: number): void {

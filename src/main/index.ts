@@ -98,6 +98,7 @@ import { showEditMenu } from './contextMenu'
 import { popupMenu, prepareMenus } from './menuFloat'
 import { registerBackdrop } from './backdrop'
 import { TabManager } from './tabs'
+import { PRELOAD_IDLE_S } from './tabs/common'
 import { registerTouchpad } from './touchpad'
 import { NavGestures } from './gestures'
 import { askDevicesWith, installBluetoothPicker, installDevicePickers } from './devices'
@@ -482,10 +483,15 @@ function createWindow(): void {
   prepareMenus(win)
   registerBackdrop(win)
   win.once('ready-to-show', () => setTimeout(() => alarms.check(), 2000).unref())
-  // the AI SDK loads on first use (ai/sdk.ts); with AI on, it is loaded here, once the window is up and settled
-  win.once('ready-to-show', () =>
-    setTimeout(() => ai.router.settings().enabled && void loadAi(), 4000).unref()
-  )
+  // the AI SDK loads on first use (ai/sdk.ts); with AI on, it is loaded here, once the window is up and settled, and
+  // only while the person is not using the computer: loading it holds main for about 300 ms (its modules resolved and
+  // compiled), a stutter in whatever they were doing a few seconds after opening Panes
+  const warmAi = (): void => {
+    if (!ai.router.settings().enabled) return
+    if (powerMonitor.getSystemIdleTime() < PRELOAD_IDLE_S) setTimeout(warmAi, 1000).unref()
+    else void loadAi()
+  }
+  win.once('ready-to-show', () => setTimeout(warmAi, 4000).unref())
   win.once('closed', () => alarms.dispose())
   const permissions = new PermissionStore()
   // A site's service worker showing a notification (a push, its tab in the background): shown and marked here, only
