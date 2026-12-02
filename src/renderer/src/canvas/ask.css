@@ -449,7 +449,7 @@
 }
 .cv-dock-handle {
   position: absolute;
-  right: 0;
+  right: var(--lip-right, 0px);
   top: 50%;
   z-index: 11;
   translate: 0 -50%;
@@ -462,6 +462,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* Ask's lip, one height: the chat's lip stacks on it by that (shared.css .cv-chat-lip) */
+.cv-dock-handle.ai-edge {
+  height: var(--lip-h);
+  box-sizing: border-box;
 }
 /* pointed at: a tint over its own glass, not instead of it (the tint alone is nearly clear, and the lip all but
    vanished under the pointer) */

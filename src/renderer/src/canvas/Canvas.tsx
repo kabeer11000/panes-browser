@@ -26,7 +26,7 @@ import { type ConnectorsHandle, type Style } from './Connectors'
 import { PresentingElsewhere, ShareButton } from './ShareButton'
 import { BoardSpaces } from './BoardSpaces'
 import { SpaceChat } from './SpaceChat'
-import { FileDrop } from './FileDrop'
+import { FileDrop, SendingToasts } from './FileDrop'
 import { useSelfWidth } from './useSelfWidth'
 import { LiveShare } from './LiveShare'
 import { ContextMenu, type MenuEntry } from './ContextMenu'
@@ -1343,22 +1343,26 @@ export const Canvas = memo(function Canvas({
             </span>
           </div>
         )}
-        {toast && (
-          <div className="cv-toast" role="status" key={toast.key}>
-            <span>{toast.text}</span>
-            {toast.undo && (
-              <button
-                type="button"
-                onClick={() => {
-                  toast.undo?.()
-                  setToast(null)
-                }}
-              >
-                {toast.label ?? 'Undo'}
-              </button>
-            )}
-          </div>
-        )}
+        {/* the board's toasts, one stack in the corner: files on their way from here, then what just happened */}
+        <div className="cv-toasts">
+          <SendingToasts spaceId={spaceId} shared={!!thisSpace?.shared} />
+          {toast && (
+            <div className="cv-toast" role="status" key={toast.key}>
+              <span>{toast.text}</span>
+              {toast.undo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.undo?.()
+                    setToast(null)
+                  }}
+                >
+                  {toast.label ?? 'Undo'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {aiOff && !aiOffSeen && !finder.confirm && (
           <div className="cv-aioff" role="status">
             <span>AI is off. Tabs still group by site, and the prompt finds by words.</span>

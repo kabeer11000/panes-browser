@@ -381,7 +381,8 @@
 /* efficient mode: no frosted glass */
 [data-fx='low'] .cv .cv-menu,
 [data-fx='low'] .cv .cv-ctx,
-[data-fx='low'] .cv .cv-toast {
+[data-fx='low'] .cv .cv-toast,
+[data-fx='low'] .cv .cv-drop {
   backdrop-filter: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -924,7 +925,7 @@
   border-radius: var(--r-menu);
   box-shadow: var(--float-shadow);
 }
-.cv.cv :is(.cv-nc, .cv-share-pop, .cv-cmd, .cv-new) {
+.cv.cv :is(.cv-nc, .cv-share-pop, .cv-cmd, .cv-new, .cv-drop) {
   border-radius: var(--r-pop);
   box-shadow: var(--float-shadow);
 }

@@ -7,7 +7,9 @@ import { useShareState } from '@renderer/components/useShare'
 import { InlineMarkdown } from '@renderer/components/chat/Markdown'
 import { useFormatKeys } from '@renderer/hooks/useFormatKeys'
 import { Face } from '@renderer/components/ShareSection'
-import { cancelFetch, fetchFile, holds, postFile, useFetching } from '@renderer/fileSend'
+import { cancelFetch, fetchFile, holds, postFiles, useFetching } from '@renderer/fileSend'
+import { filesIn } from '@shared/dropFiles'
+import { useFileTarget } from '@renderer/hooks/useFileTarget'
 
 /**
  * A shared space's chat on the board (tasks/shared-spaces.md, phase 8): a side panel like Ask's, tucked away into a
@@ -237,13 +239,15 @@ export function SpaceChat({
   const chat = useChat(spaceId, shared)
   const share = useShareState(spaceId, shared)
   const people = share?.people ?? NOBODY
-  const [dropping, setDropping] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const [seen, setSeen] = useState(() => readSeen(spaceId))
   const [draft, setDraft] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const formatKey = useFormatKeys(box, setDraft, 2000)
   const reduced = useReducedMotion()
+  /** Files into the chat: offered to everyone here, fetched from this Panes by whoever wants them. */
+  const offer = (files: Iterable<File>): void => postFiles(spaceId, files)
+  const drop = useFileTarget(offer)
   const last = chat?.messages.at(-1) ?? null
   const lastId = last?.id ?? null
   // what is on screen while open is read (kept for the next time Panes opens)
@@ -281,10 +285,6 @@ export function SpaceChat({
   const reply = (): void => {
     setPeek(null)
     onOpen()
-  }
-  /** Files into the chat: offered to everyone here, fetched from this Panes by whoever wants them. */
-  const offer = (files: Iterable<File> | null): void => {
-    for (const f of files ?? []) postFile(spaceId, f)
   }
   const send = (): void => {
     const t = draft.trim()
@@ -371,26 +371,9 @@ export function SpaceChat({
             animate={{ opacity: 1, x: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, x: 40, transition: { duration: 0.18 } }}
             transition={reduced ? { duration: 0.12 } : SPRING}
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes('Files')) return
-              e.preventDefault()
-              e.stopPropagation()
-              e.dataTransfer.dropEffect = 'copy'
-              setDropping(true)
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
-            }}
-            onDrop={(e) => {
-              if (!e.dataTransfer.files.length) return
-              // the chat's, not the board's (which would make a card of it)
-              e.preventDefault()
-              e.stopPropagation()
-              setDropping(false)
-              offer(e.dataTransfer.files)
-            }}
+            {...drop.props}
           >
-            {dropping && (
+            {drop.over && (
               <div className="cv-chat-drop" aria-hidden="true">
                 <b>Drop to share with everyone here</b>
                 <span>Sent straight from your computer, never stored online</span>
@@ -461,7 +444,7 @@ export function SpaceChat({
                   multiple
                   hidden
                   onChange={(e) => {
-                    offer(e.target.files)
+                    offer(e.target.files ?? [])
                     e.target.value = ''
                   }}
                 />
@@ -495,9 +478,10 @@ export function SpaceChat({
                   placeholder="Message everyone"
                   aria-label="Message"
                   onPaste={(e) => {
-                    if (!e.clipboardData.files.length) return
+                    const files = filesIn(e.clipboardData)
+                    if (!files.length) return
                     e.preventDefault()
-                    offer(e.clipboardData.files)
+                    offer(files)
                   }}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {

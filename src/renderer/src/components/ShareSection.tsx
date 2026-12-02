@@ -3,9 +3,9 @@ import type { Space, ShareState } from '@shared/types'
 import { parseInvite } from '@shared/share/crypto'
 import { useShareState } from './useShare'
 import { CloseIcon } from './icons'
-import { formatBytes } from '@shared/downloads'
 import type { SharePerson } from '@shared/types'
-import { dismissSend, sendFile, useSending, type Sending } from '@renderer/fileSend'
+import { dismissSend, sendFiles, sendingBusy, sendingStatus, useSending } from '@renderer/fileSend'
+import { useFileTarget } from '@renderer/hooks/useFileTarget'
 
 const STATUS: Record<ShareState['status'], string> = {
   connecting: 'Connecting',
@@ -249,25 +249,13 @@ export function ShareSection({ space }: { space: Space }): React.JSX.Element | n
 
 /** Someone's face that takes a file: click to pick one, or drop it on them. Sent straight to them, not kept anywhere. */
 function SendTo({ spaceId, person }: { spaceId: number; person: SharePerson }): React.JSX.Element {
-  const [over, setOver] = useState(false)
-  const send = (files: FileList | null): void => {
-    for (const f of files ?? []) sendFile(spaceId, person.rtc, person.name, f)
-  }
+  const send = (files: Iterable<File>): void => sendFiles(spaceId, person.rtc, person.name, files)
+  const { over, props } = useFileTarget(send)
   return (
     <label
       className={'share-send' + (over ? ' over' : '')}
       title={`Send ${person.name} a file`}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
-        e.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setOver(false)
-        send(e.dataTransfer.files)
-      }}
+      {...props}
     >
       <Face name={person.name} color={person.color} />
       <input
@@ -275,21 +263,12 @@ function SendTo({ spaceId, person }: { spaceId: number; person: SharePerson }): 
         multiple
         hidden
         onChange={(e) => {
-          send(e.target.files)
+          send(e.target.files ?? [])
           e.target.value = ''
         }}
       />
     </label>
   )
-}
-
-const SENDING: Record<Sending['state'], string> = {
-  asking: 'Waiting for them to accept',
-  sending: '',
-  sent: 'Sent',
-  declined: 'Declined',
-  failed: 'Could not connect directly',
-  cancelled: 'Cancelled'
 }
 
 /** Files on their way from here, and how they ended (until put away). */
@@ -299,17 +278,13 @@ export function SendingList({ spaceId }: { spaceId: number }): React.JSX.Element
   return (
     <ul className="share-sending">
       {list.map((s) => {
-        const busy = s.state === 'asking' || s.state === 'sending'
+        const busy = sendingBusy(s)
         return (
           <li key={s.id}>
             <span className="share-sending-what">
               {s.name} to {s.toName.split(' ')[0]}
             </span>
-            <span className="share-sending-how">
-              {s.state === 'sending'
-                ? `${formatBytes(s.sent)} of ${formatBytes(s.size)}`
-                : SENDING[s.state]}
-            </span>
+            <span className="share-sending-how">{sendingStatus(s)}</span>
             {s.state === 'sending' && (
               <progress max={s.size || 1} value={s.sent} aria-label={`Sending ${s.name}`} />
             )}

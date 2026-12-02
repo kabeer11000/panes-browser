@@ -8,8 +8,8 @@ import { parse } from '@renderer/liveHost'
  * Files sent straight between people in a shared space (shared/share/transfer.ts): one WebRTC data channel per file,
  * the signals through the room's relay; the relay never sees a byte of the file. Two ways:
  *
- * - to one person (`sendFile`): they are asked on a card, and it goes once they say yes;
- * - in the chat (`postFile`): a message offers it, and anyone who clicks Download fetches it from here (`fetchFile`)
+ * - to one person (`sendFiles`): they are asked on a card, and it goes once they say yes;
+ * - in the chat (`postFiles`): a message offers it, and anyone who clicks Download fetches it from here (`fetchFile`)
  *   while this Panes is open. Nothing is kept anywhere but on the two computers.
  *
  * Runs in the window for as long as it is open (`startFileTransfers`, from App).
@@ -26,6 +26,20 @@ export interface Sending {
   sent: number
   state: 'asking' | 'sending' | 'sent' | 'declined' | 'failed' | 'cancelled'
 }
+
+const STATUS: Record<Sending['state'], string> = {
+  asking: 'Waiting for them to accept',
+  sending: '',
+  sent: 'Sent',
+  declined: 'Declined',
+  failed: 'Could not connect directly',
+  cancelled: 'Cancelled'
+}
+/** Where a file from here is at, in words (the sidebar's list and the board's toasts say the same). */
+export const sendingStatus = (s: Sending): string =>
+  s.state === 'sending' ? `${formatBytes(s.sent)} of ${formatBytes(s.size)}` : STATUS[s.state]
+/** Still on its way (its button cancels it), or ended (its button puts it away). */
+export const sendingBusy = (s: Sending): boolean => s.state === 'asking' || s.state === 'sending'
 
 /** A file from the chat on its way here, by the file's id. */
 export interface Fetching {
@@ -71,14 +85,19 @@ export function useFetching(): Record<string, Fetching> {
 const posted = new Map<string, { spaceId: number; file: File }>()
 export const holds = (fileId: string): boolean => posted.has(fileId)
 
+/** How long a file that went (or was cancelled) stays listed. */
+const DONE_MS = 5000
+const putAway = (id: string): void => {
+  if (!sending.some((x) => x.id === id)) return
+  sending = sending.filter((x) => x.id !== id)
+  tell()
+}
+
 /** Stop a file on its way (either way), or put away a finished one's line. */
 export function dismissSend(id: string): void {
   const s = sending.find((x) => x.id === id)
-  if (s && (s.state === 'asking' || s.state === 'sending')) stops.get(id)?.()
-  else {
-    sending = sending.filter((x) => x.id !== id)
-    tell()
-  }
+  if (s && sendingBusy(s)) stops.get(id)?.()
+  else putAway(id)
 }
 export function cancelFetch(file: string): void {
   const f = fetching[file]
@@ -183,6 +202,8 @@ function outgoing(
     if (say) signal(spaceId, to, { k: 'f', id, o: say })
     pc?.close()
     update(id, { state })
+    // gone well (or put away by this person): its line goes by itself, like a toast; what went wrong stays to be seen
+    if (state === 'sent' || state === 'cancelled') window.setTimeout(() => putAway(id), DONE_MS)
   }
   stops.set(id, () => end('cancelled', 'cancel'))
   const go = (): void => {
@@ -203,24 +224,65 @@ function outgoing(
   return { go, end }
 }
 
-/** Offer `file` to the person at relay address `to`, and send it once they take it. */
-export function sendFile(spaceId: number, to: number, toName: string, file: File): void {
-  const id = crypto.randomUUID()
-  const { end } = outgoing(spaceId, to, toName, file, id, 'asking')
-  const timer = window.setTimeout(() => end('failed', 'cancel'), ASK_MS)
-  const was = handlers.get(id)!
-  handlers.set(id, {
-    who: was.who,
-    fn: (sig) => {
-      if (sig.o === 'yes' || sig.o === 'no' || sig.o === 'cancel') window.clearTimeout(timer)
-      return was.fn(sig)
-    }
-  })
-  signal(spaceId, to, { k: 'f', id, o: 'ask', name: file.name, size: file.size })
+/**
+ * Questions to each person (`space:relay address`), one at a time: their Panes shows at most a few cards at once and
+ * says no to the rest, so several files dropped on someone came back "declined" without them seeing a card.
+ */
+const askQueue = new Map<string, Promise<void>>()
+
+/** Offer `files` to the person at relay address `to`, each sent once they take it. */
+export function sendFiles(
+  spaceId: number,
+  to: number,
+  toName: string,
+  files: Iterable<File>
+): void {
+  for (const f of files) sendFile(spaceId, to, toName, f)
 }
 
-/** Offer `file` to everyone in the space's chat: fetched from here by whoever wants it, while Panes is open. */
-export function postFile(spaceId: number, file: File): void {
+function sendFile(spaceId: number, to: number, toName: string, file: File): void {
+  const id = crypto.randomUUID()
+  const { end } = outgoing(spaceId, to, toName, file, id, 'asking')
+  const key = `${spaceId}:${to}`
+  const turn = (askQueue.get(key) ?? Promise.resolve()).then(
+    () =>
+      new Promise<void>((answered) => {
+        const was = handlers.get(id)
+        // cancelled while it waited its turn
+        if (!was) return answered()
+        const timer = window.setTimeout(() => {
+          end('failed', 'cancel')
+          answered()
+        }, ASK_MS)
+        handlers.set(id, {
+          who: was.who,
+          fn: (sig) => {
+            if (sig.o === 'yes' || sig.o === 'no' || sig.o === 'cancel') {
+              window.clearTimeout(timer)
+              answered()
+            }
+            return was.fn(sig)
+          }
+        })
+        // put away from here (Cancel): the next question goes
+        stops.set(id, () => {
+          window.clearTimeout(timer)
+          end('cancelled', 'cancel')
+          answered()
+        })
+        signal(spaceId, to, { k: 'f', id, o: 'ask', name: file.name, size: file.size })
+      })
+  )
+  askQueue.set(key, turn)
+  void turn.then(() => askQueue.get(key) === turn && askQueue.delete(key))
+}
+
+/** Offer `files` to everyone in the space's chat: fetched from here by whoever wants them, while Panes is open. */
+export function postFiles(spaceId: number, files: Iterable<File>): void {
+  for (const f of files) postFile(spaceId, f)
+}
+
+function postFile(spaceId: number, file: File): void {
   const id = crypto.randomUUID()
   posted.set(id, { spaceId, file })
   window.api.share?.say(spaceId, `Shared a file: ${file.name} (${formatBytes(file.size)})`, {

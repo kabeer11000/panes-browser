@@ -1195,12 +1195,22 @@
   transform: scaleY(0.75);
 }
 
-.cv-toast {
+/* the board's toasts, stacked in the corner: files on their way from here (FileDrop.tsx), then what just happened */
+.cv-toasts {
   position: absolute;
   left: 20px;
   bottom: 24px;
-  max-width: 340px;
   z-index: 13;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(340px, calc(100% - 40px));
+  pointer-events: none;
+}
+.cv-toast {
+  pointer-events: auto;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
