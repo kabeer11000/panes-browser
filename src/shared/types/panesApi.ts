@@ -444,6 +444,8 @@ export interface PanesApi {
   minimizeWindow(): void
   toggleMaximizeWindow(): void
   closeWindow(): void
+  /** macOS: put the window's own buttons at y (macButtons.ts), or hide them with null (nothing hosts them). */
+  setMacButtons(y: number | null): void
   getSettings(): Promise<Settings>
   onSettings(cb: (settings: Settings) => void): () => void
   openInternal(

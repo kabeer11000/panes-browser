@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardStep, browseWith, type BrowseSeen } from '@shared/browse'
 import { leaves } from '@shared/layout'
+import { macButtonsY, type ButtonsHost } from '@shared/macButtons'
 import { NONE, click, type Selection } from '@shared/selection'
 import { stackEntries, type StackEntry } from '@shared/stack'
 import { KIND_THEME, WELCOME_THEME, isWelcome, type TabKind } from '@shared/tabkind'
@@ -783,6 +784,27 @@ function App(): React.JSX.Element {
   const kind = mode === 'canvas' ? (previewKind ?? 'normal') : screenKind
   // and the colours ease into it (about 180 ms) rather than flip
   useKindEase(kind)
+  // macOS: the window's own buttons sit centred on the bar that hosts them, where the other platforms draw
+  // WindowControls, and go while nothing does (the board's preview covers the window, a hidden top bar, the welcome)
+  const buttonsHost: ButtonsHost | null = board
+    ? previewKind
+      ? null
+      : 'board'
+    : immersive
+      ? null
+      : horizontal
+        ? 'tabbar'
+        : showSidebar
+          ? 'sidebar'
+          : stripHidden
+            ? null
+            : 'strip'
+  useEffect(() => {
+    if (window.api.platform !== 'darwin') return
+    window.api.setMacButtons(
+      buttonsHost && macButtonsY(buttonsHost, { s: uiScale, d: density, addr: addressSize })
+    )
+  }, [buttonsHost, uiScale, density, addressSize])
   // the welcome tour follows the space's light or dark as it is picked there (it is the space being set up)
   const scheme = useScheme(kind !== 'normal' ? 'dark' : activeSpace?.mode)
   const theme = immersive

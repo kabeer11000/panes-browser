@@ -625,6 +625,10 @@
   align-items: center;
   gap: 4px;
 }
+/* the native traffic lights sit at its left on macOS (shared/macButtons.ts) */
+[data-platform='darwin'] .cv-top {
+  padding-left: 70px;
+}
 .cv-top .winctl {
   gap: 5px;
   padding: 0 4px 0 2px;

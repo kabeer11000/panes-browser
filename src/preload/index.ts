@@ -295,6 +295,7 @@ const api: PanesApi = {
   minimizeWindow: () => ipcRenderer.send('win:minimize'),
   toggleMaximizeWindow: () => ipcRenderer.send('win:maximize'),
   closeWindow: () => ipcRenderer.send('win:close'),
+  setMacButtons: (y) => ipcRenderer.send('win:buttons', y),
   onPasswordPrompt: (cb) => subscribe<[PasswordPrompt | null]>('pw:prompt', cb),
   answerPassword: (answer, edits) => ipcRenderer.send('pw:answer', answer, edits),
   onUpdateState: (cb) => subscribe<[UpdateState]>('ui:update', cb),

@@ -9,7 +9,7 @@
   padding: calc(4px * var(--d)) 8px 0 10px;
 }
 [data-platform='darwin'] .tabbar {
-  padding-left: 80px;
+  padding-left: calc(80px / var(--s)); /* the traffic lights, the same room at any scale */
 }
 .tabbar-sep {
   flex: none;

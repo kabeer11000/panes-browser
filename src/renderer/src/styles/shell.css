@@ -246,7 +246,7 @@ button {
   border-radius: var(--r-3);
 }
 [data-platform='darwin'] .sidebar-top {
-  padding-left: 74px; /* native traffic lights */
+  padding-left: calc(74px / var(--s)); /* native traffic lights, the same room at any scale */
 }
 .main {
   flex: 1;
@@ -307,7 +307,8 @@ button {
   justify-content: flex-end;
 }
 [data-platform='darwin'] .strip {
-  padding-inline: 80px; /* room for the traffic lights, mirrored so the address bar stays centred */
+  /* room for the traffic lights at any scale, mirrored so the address bar stays centred */
+  padding-inline: calc(80px / var(--s));
 }
 .stage-wrap {
   flex: 1;

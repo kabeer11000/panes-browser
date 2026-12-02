@@ -15,6 +15,7 @@ import {
 import type { CaptureKind } from '@shared/capture'
 import { parseWorkerNote } from '@shared/swNotify'
 import { isFormatKey } from '@shared/noteMarks'
+import { MAC_BUTTONS_X, macButtonsY } from '@shared/macButtons'
 import { createServer } from 'http'
 import { existsSync, statSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -201,7 +202,11 @@ function createWindow(): void {
       ? {
           titleBarStyle: 'hidden' as const,
           vibrancy: 'under-window' as const,
-          trafficLightPosition: { x: 16, y: 14 }
+          // the default sidebar's place until the interface says where its bar is (win:buttons)
+          trafficLightPosition: {
+            x: MAC_BUTTONS_X,
+            y: macButtonsY('sidebar', { s: 1, d: 1, addr: 1 })
+          }
         }
       : { frame: false }),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
@@ -1011,6 +1016,14 @@ function createWindow(): void {
   ipcMain.on('win:minimize', () => win.minimize())
   ipcMain.on('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
   ipcMain.on('win:close', () => win.close())
+  // macOS draws its buttons over every view in the window: they follow the bar that hosts them, and go while nothing
+  // does (the board's preview, an auto-hidden top bar), as the window controls do on the other platforms
+  ipcMain.on('win:buttons', (_e, y: unknown) => {
+    if (!isMac) return
+    const shown = typeof y === 'number' && Number.isFinite(y)
+    if (shown) win.setWindowButtonPosition({ x: MAC_BUTTONS_X, y: Math.min(Math.max(y, 0), 100) })
+    win.setWindowButtonVisibility(shown)
+  })
   ipcMain.on('ui:bounds', (_e, rects: Record<number, Rect>) => tabs.setRects(rects))
   ipcMain.on('tabs:split-with', (_e, id: number) => tabs.splitWith(id))
   ipcMain.on('tabs:split-many', (_e, ids: unknown) => tabs.splitMany(numbers(ids)))
