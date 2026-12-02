@@ -12,9 +12,10 @@ export interface Flushable {
 
 const flushables = new Set<Flushable>()
 
-/** Have `item.flush()` run on quit, with the stores (see flushAllStores). */
-export function flushOnQuit(item: Flushable): void {
+/** Have `item.flush()` run on quit, with the stores (see flushAllStores). Returns the undo. */
+export function flushOnQuit(item: Flushable): () => void {
   flushables.add(item)
+  return () => flushables.delete(item)
 }
 
 /**

@@ -409,7 +409,8 @@ export class TabManager extends TabsCanvas {
       const t = this.tabs.get(id)
       if (t?.rest === 'frozen') void this.thaw(t) // Chromium wakes it as it is shown; this says so to the page too
       if (t) t.rest = 'awake'
-      if (t) t.usedAt = now
+      // a card only playing live on the board is on screen, not used: it would jump to the top of the recent rows
+      if (t && !this.streaming.has(id)) t.usedAt = now
       if (t) this.ensureLoaded(id, t)
       if (t && this.looking(id)) t.attention = noteSeen(t.attention)
     }

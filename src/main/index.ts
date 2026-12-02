@@ -92,7 +92,7 @@ import { registerCanvas } from './ai/canvas'
 import { WidgetAlarms } from './widgetAlarms'
 import { media } from './ai/automation'
 import { addFileToBoard } from './ai/canvasAssistant'
-import { flushAllStores } from './store'
+import { flushAllStores, flushOnQuit } from './store'
 import { showEditMenu } from './contextMenu'
 import { popupMenu, prepareMenus } from './menuFloat'
 import { registerBackdrop } from './backdrop'
@@ -1372,6 +1372,8 @@ function createWindow(): void {
       }
     })
   win.on('close', () => tabs.shutdown())
+  // a restart by app.exit (Settings) closes no window: the session's last moments are written with the stores
+  win.once('closed', flushOnQuit({ flush: () => tabs.flushSession() }))
   win.on('ready-to-show', () => {
     mark('ready-to-show')
     win.show()

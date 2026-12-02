@@ -5,6 +5,7 @@ import {
   ORDER,
   readSession,
   rowOf,
+  savedTime,
   SAVED_AT,
   SessionWriter,
   withHistory,
@@ -343,5 +344,19 @@ describe('SessionWriter', () => {
   test('the same key twice is a mistake, not a silent overwrite', () => {
     const { writer, rows } = saved(2)
     expect(() => writer.plan([rows[0], rows[0]], META)).toThrow()
+  })
+})
+
+describe('savedTime', () => {
+  test('a saved time comes back as it was', () => {
+    expect(savedTime(1_700_000_000_000)).toBe(1_700_000_000_000)
+  })
+  test('missing or broken reads as never: not recent', () => {
+    for (const v of [undefined, null, '5', NaN, Infinity, -1, 0]) expect(savedTime(v)).toBe(0)
+  })
+  test('a record keeps when it was opened through a save and read back', () => {
+    const text = JSON.stringify({ url: 'https://a.test/', spaceId: 1, shown: 0, opened: 42 })
+    const back = JSON.parse(text) as { shown?: unknown; opened?: unknown }
+    expect([savedTime(back.shown), savedTime(back.opened)]).toEqual([0, 42])
   })
 })

@@ -25,6 +25,13 @@ export interface SavedTab {
   history?: NavHistory | null
   /** Last on screen (ms since epoch), for pre-loading after a restart. */
   shown?: number
+  /** When it was opened (ms since epoch; 0 for one restored): the recent rows count a tab opened behind as recent. */
+  opened?: number
+}
+
+/** A time read back from a saved tab (shown, opened): 0 when missing or not a time, so it never counts as recent. */
+export function savedTime(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
 }
 
 /** The whole session as it is restored, the shape session-v2.json had. */

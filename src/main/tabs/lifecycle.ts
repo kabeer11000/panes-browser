@@ -23,7 +23,7 @@ import { landAfterClose } from '@shared/closeNext'
 import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
 import { KeptByInputs } from '@shared/sessionText'
-import { type SessionRow } from '@shared/sessionRows'
+import { savedTime, type SessionRow } from '@shared/sessionRows'
 import { homedir } from 'os'
 import { resolveInput } from '@shared/url'
 import {
@@ -66,6 +66,7 @@ interface SessionRecord {
   groupId: number | null
   pinned: boolean
   shown: number
+  opened: number
 }
 
 /** A tab's saved texts (see TabsLifecycle.sessionTexts and SessionRow). */
@@ -1067,7 +1068,9 @@ export abstract class TabsLifecycle extends TabsBase {
           const g = t.groupId == null ? undefined : this.groups.get(t.groupId)
           if (tab && g && g.spaceId === tab.spaceId) tab.groupId = g.id
           if (tab && t.pinned === true) tab.pinned = true
-          if (tab && typeof t.shown === 'number' && Number.isFinite(t.shown)) tab.usedAt = t.shown
+          // the recent rows and pre-loading come back in the order they had (see savedTime)
+          if (tab) tab.usedAt = savedTime(t.shown)
+          if (tab) tab.openedAt = savedTime(t.opened)
           return id
         })
       } finally {
@@ -1221,7 +1224,8 @@ export abstract class TabsLifecycle extends TabsBase {
           favicon: t.favicon,
           groupId: t.groupId,
           pinned: t.pinned,
-          shown: t.usedAt
+          shown: t.usedAt,
+          opened: t.openedAt
         }
         return {
           text: JSON.stringify(record),
@@ -1245,6 +1249,7 @@ export abstract class TabsLifecycle extends TabsBase {
             t.pinned,
             history,
             t.usedAt,
+            t.openedAt,
             unread
           ],
           () => make(pending.title, history, unread)
@@ -1281,6 +1286,15 @@ export abstract class TabsLifecycle extends TabsBase {
     })
     // only the rows that changed are written (see shared/sessionRows.ts)
     this.sessionStore.save(rows, { active, groups, spaces, canvas: this.canvasMode })
+  }
+
+  /** A save still waiting (persistSession) is written now: Panes is quitting by a way that skips the window's close. */
+  flushSession(): void {
+    if (!this.sessionTimer) return
+    clearTimeout(this.sessionTimer)
+    this.sessionTimer = null
+    this.writeSession()
+    this.sessionStore.flush() // the JSON store may have flushed before this save: it must not wait on a timer
   }
 
   /** The window is closing: bring a floating video back (so its window does not keep the app alive) and save the session now. */

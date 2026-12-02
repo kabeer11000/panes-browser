@@ -155,7 +155,8 @@ export abstract class TabsBase {
       }
       // A tab opened moments ago whose page was only a step on the way to the file (a sign-in hop, a page that sends
       // itself on to the download): nothing to read in it, so it goes too. A page with anything in it stays.
-      if (t.openedAt > 0 && Date.now() - t.openedAt < DOWNLOAD_HOP_MS)
+      // (opened in this run: a restored tab keeps when it was opened, for the recent rows, but was not opened now)
+      if (t.openedAt > performance.timeOrigin && Date.now() - t.openedAt < DOWNLOAD_HOP_MS)
         void wc
           .executeJavaScript(EMPTY_PAGE_SCRIPT, false)
           .then((empty) => {
