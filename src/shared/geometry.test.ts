@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { innerRect, mapRect, mostlyOnScreen, onScreen, resized } from './geometry'
+import {
+  asideSize,
+  innerRect,
+  keptSize,
+  mapRect,
+  mostlyOnScreen,
+  onScreen,
+  resized
+} from './geometry'
 
 describe('innerRect', () => {
   test('whole pixels stay as they are', () => {
@@ -84,5 +92,52 @@ describe('resized', () => {
   })
   test('nothing known yet counts as a new size', () => {
     expect(resized(null, { width: 640, height: 480 })).toBe(true)
+  })
+})
+
+describe('keptSize', () => {
+  test('a page laid out keeps its size', () => {
+    expect(keptSize({ width: 560, height: 780 }, { width: 800, height: 800 })).toEqual({
+      width: 560,
+      height: 780
+    })
+  })
+  test('one never laid out (or a sliver) gets the fallback', () => {
+    expect(keptSize(null, { width: 800, height: 600 })).toEqual({ width: 800, height: 600 })
+    expect(keptSize({ width: 0, height: 0 }, { width: 800, height: 600 })).toEqual({
+      width: 800,
+      height: 600
+    })
+    expect(keptSize({ width: 120, height: 900 }, { width: 800, height: 600 })).toEqual({
+      width: 800,
+      height: 600
+    })
+  })
+})
+
+describe('asideSize', () => {
+  const win = { width: 1400, height: 820 }
+  test('a real place is the size', () => {
+    expect(asideSize({ width: 682, height: 750 }, { width: 600, height: 700 }, win)).toEqual({
+      width: 600,
+      height: 700
+    })
+  })
+  test('a card in flight: a page laid out keeps its size', () => {
+    expect(asideSize({ width: 682, height: 750 }, { width: 180, height: 120 }, win)).toEqual({
+      width: 682,
+      height: 750
+    })
+  })
+  test('a card in flight and a page never laid out: the least', () => {
+    expect(asideSize(null, { width: 180, height: 120 }, win)).toEqual({ width: 320, height: 240 })
+    expect(asideSize({ width: 0, height: 0 }, { width: 180, height: 300 }, win)).toEqual({
+      width: 320,
+      height: 300
+    })
+  })
+  test('no place: a page laid out keeps its size, one never laid out gets the window', () => {
+    expect(asideSize({ width: 1386, height: 766 }, null, win)).toEqual({ width: 1386, height: 766 })
+    expect(asideSize(null, null, win)).toEqual(win)
   })
 })

@@ -660,7 +660,7 @@ export function registerCanvas(d: {
     d.tabs.prepareLive(id, rect) // an unloaded tab starts loading now, and paints out of sight at the slot's size
     // a split's other panes too, at their places: shown with it, they are laid out at their size already
     const others = companionsOf(r.companions)
-    if (others) d.tabs.prepareCompanions(others)
+    if (others) d.tabs.prepareCompanions(id, others)
     // shown as Chrome shows a page: from its first paint, the rest loading in view (not behind the picture until the
     // whole page has loaded, unclickable for seconds)
     const until = Date.now() + 7000

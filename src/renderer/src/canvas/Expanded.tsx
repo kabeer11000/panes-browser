@@ -226,10 +226,12 @@ export function Expanded({
   const tabRef = useRef<number | null>(tab ?? null)
   /** In a split: where each pane's page goes, as Panes reports it (null when this is no split). */
   const splitRects = useRef<Record<number, Rect> | null>(null)
-  /** In a split: the other panes and where they go (null when this is no split). */
-  const otherPanes = (): Array<{ id: number; rect: Rect }> | null => {
-    if (!splitRects.current) return null
-    const own = tabRef.current
+  /**
+   * In a split: the other panes of `own`'s split and where they go (null when this is no split, or the panes measured
+   * are not `own`'s: then a page switched to from another would ready the old one's panes, at their old size).
+   */
+  const otherPanes = (own = tabRef.current): Array<{ id: number; rect: Rect }> | null => {
+    if (!splitRects.current || own === null || !(own in splitRects.current)) return null
     return Object.entries(splitRects.current)
       .filter(([id]) => Number(id) !== own)
       .map(([id, rect]) => ({ id: Number(id), rect }))
@@ -844,14 +846,15 @@ export function Expanded({
     }
     const hold = swapped && !fresh && firstLive.current ? (m.snap ? 450 : 2500) : 0
     firstLive.current = false
+    const target = to ?? tabRef.current ?? tab
     const id = await window.api.canvas.liveOpen({
-      tab: to ?? tabRef.current ?? tab,
+      tab: target,
       url: to === undefined ? url : undefined,
       rect: { x: r.x, y: r.y, width: r.width, height: r.height },
       defer: true,
       hold,
       // a split's other panes get ready meanwhile too, to go up with it
-      companions: otherPanes() ?? undefined
+      companions: (target === undefined ? null : otherPanes(target)) ?? undefined
     })
     if (req !== liveReq.current || closing.current) return
     if (id === null) {

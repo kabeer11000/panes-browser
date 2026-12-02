@@ -68,3 +68,40 @@ export function resized(
 ): boolean {
   return !from || from.width !== to.width || from.height !== to.height
 }
+
+/**
+ * The size a page painting out of sight (playing on its card) keeps: the one it has, when it has been laid out at a
+ * real size. Resized to a parking size instead, a video page left in the preview laid itself out again as it went, and
+ * again as it came back (a YouTube player in a split reflowing at every switch). `fallback` for a page never laid out.
+ */
+export function keptSize(
+  current: { width: number; height: number } | null | undefined,
+  fallback: { width: number; height: number }
+): { width: number; height: number } {
+  return current && current.width >= 200 && current.height >= 150
+    ? { width: current.width, height: current.height }
+    : fallback
+}
+
+/** The least a page is laid out at while it paints out of sight (a smaller place is a card in flight, not a page's). */
+export const ASIDE_MIN = { width: 320, height: 240 }
+
+/**
+ * The size a page painting out of sight is given, readied for `want` (its place; none: it keeps its size, or the window's): that
+ * size when it is a real page's; a smaller one is a card in flight (the preview opening over it), where a page laid out
+ * already keeps its size (shrunk to it, a YouTube player was laid out twice as the preview opened); else the least.
+ */
+export function asideSize(
+  current: { width: number; height: number } | null | undefined,
+  want: { width: number; height: number } | null | undefined,
+  win: { width: number; height: number }
+): { width: number; height: number } {
+  if (!want) return keptSize(current, win)
+  const w = want
+  if (w.width >= ASIDE_MIN.width && w.height >= ASIDE_MIN.height)
+    return { width: w.width, height: w.height }
+  return keptSize(current, {
+    width: Math.max(ASIDE_MIN.width, w.width),
+    height: Math.max(ASIDE_MIN.height, w.height)
+  })
+}

@@ -1,6 +1,7 @@
 import { Notification, type Session, type WebContents } from 'electron'
 import { browseWith } from '@shared/browse'
-import { innerRect, mostlyOnScreen, resized } from '@shared/geometry'
+import { leaves } from '@shared/layout'
+import { asideSize, innerRect, keptSize, mostlyOnScreen, resized } from '@shared/geometry'
 import { edgeRuns, NO_EDGES, sameEdges, type EdgeRun, type PageEdges } from '@shared/edgeColor'
 import { keepStart } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
@@ -358,10 +359,15 @@ export abstract class TabsLayout extends TabsNavigation {
    * A split's other panes, about to be shown beside the page the preview is opening (see setCompanions): each starts
    * loading or wakes now and paints out of sight at its place's size, so it goes up with that page, laid out already.
    */
-  prepareCompanions(list: Array<{ id: number; rect: Rect }>): void {
+  prepareCompanions(page: number, list: Array<{ id: number; rect: Rect }>): void {
+    // only the panes of `page`'s own split: a list measured for the page shown before would ready that one, at a size
+    // that is not its place (a page just left reflowed as it went)
+    const split = this.layout ? leaves(this.layout) : []
+    if (!split.includes(page)) return
     for (const { id, rect } of list) {
       const t = this.tabs.get(id)
-      if (!t || id === this.liveId || this.companions.has(id)) continue
+      if (!t || id === page || !split.includes(id) || id === this.liveId || this.companions.has(id))
+        continue
       this.ensureLoaded(id, t)
       if (!t.unloaded && resized(t.view.getBounds(), rect)) void this.warm(id, rect)
     }
@@ -828,11 +834,18 @@ export abstract class TabsLayout extends TabsNavigation {
               ? {
                   x: w - 3,
                   y: h - 3,
-                  ...parkedSize(
-                    Math.max(800, pageRect?.width ?? w),
-                    Math.max(600, pageRect?.height ?? h),
-                    sharedLive ? this.liveAspect.get(id) : undefined
-                  )
+                  // playing on its card: at the size it has (a page that just left the preview keeps the preview's
+                  // size, so it neither reflows now nor when it comes back); shown live to others, at their shape
+                  ...(sharedLive
+                    ? parkedSize(
+                        Math.max(800, pageRect?.width ?? w),
+                        Math.max(600, pageRect?.height ?? h),
+                        this.liveAspect.get(id)
+                      )
+                    : keptSize(isOffscreen(tab.view) ? null : tab.view.getBounds(), {
+                        width: Math.max(800, pageRect?.width ?? w),
+                        height: Math.max(600, pageRect?.height ?? h)
+                      }))
                 }
               : placed && this.overlay && !liveFull
                 ? this.overlayLive
@@ -884,12 +897,19 @@ export abstract class TabsLayout extends TabsNavigation {
         (tab.awaiting && (wanted || (!this.canvasMode && shown.includes(id)))) || // (its slot may not be known yet)
         (this.canvasMode && id === this.preparedId && id !== this.liveId)
       if (aside && !tab.unloaded) {
-        const size = tab.warmSize ?? rect ?? this.rects[id] ?? this.activeRect()
+        // on the board a page is readied only for where the preview puts it (warmSize): its tab view slot is not
+        // where it goes, and resized to it a page just left the preview laid itself out for nothing
+        const size =
+          tab.warmSize ?? (this.canvasMode ? null : (rect ?? this.rects[id] ?? this.activeRect()))
         tab.view.setBounds({
           x: w - 3,
           y: h - 3,
-          width: Math.max(320, size?.width ?? w),
-          height: Math.max(240, size?.height ?? h)
+          // a place smaller than any page's is a card in flight (the preview opening over it), not where the page
+          // goes: one laid out already keeps its size, instead of shrinking to it and growing back (twice laid out)
+          ...asideSize(isOffscreen(tab.view) ? null : tab.view.getBounds(), size, {
+            width: w,
+            height: h
+          })
         })
         tab.view.setVisible(true)
         continue
