@@ -721,9 +721,10 @@
 
 /* ---- a shared space's chat (SpaceChat.tsx) ---- */
 /* tucked away: a lip on the right edge with who wrote last and what is unread, above Ask's when both are there */
-.cv-chat-lip,
+.cv-dock-handle.cv-chat-lip,
 .cv-chat-peek {
-  /* sits on Ask's lip by its own bottom edge, a gap between: placed by its middle, it ran into Ask's lip as it grew
+  /* (above .cv-dock-handle's own centring in ask.css, whichever loads last)
+     sits on Ask's lip by its own bottom edge, a gap between: placed by its middle, it ran into Ask's lip as it grew
      (faces, an unread count). By translate alone, so it glides to the middle (below) as Ask's lip goes, not jumps */
   top: 50%;
   bottom: auto;
@@ -740,7 +741,7 @@
   translate: 0 -50%;
 }
 @media (prefers-reduced-motion: reduce) {
-  .cv-chat-lip,
+  .cv-dock-handle.cv-chat-lip,
   .cv-chat-peek {
     transition: none;
   }

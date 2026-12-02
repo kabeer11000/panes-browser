@@ -468,6 +468,11 @@
   height: var(--lip-h);
   box-sizing: border-box;
 }
+/* working: the ring alone. The halo's coloured shadows circle 5px out of the box; on a lip held to the window's
+   edge only a stray blob of one of them showed, under the lip or in the gap to the chat's */
+.cv-dock-handle.ai-edge::before {
+  content: none;
+}
 /* pointed at: a tint over its own glass, not instead of it (the tint alone is nearly clear, and the lip all but
    vanished under the pointer) */
 .cv-dock-handle:hover {
