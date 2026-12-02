@@ -1086,6 +1086,7 @@ function createWindow(): void {
   ipcMain.on('pip:toggle', () => tabs.togglePip())
   // a page's media played, paused or was muted by the page (preload/frame.ts): what plays is asked again
   ipcMain.on('media:changed', (e) => tabs.mediaChanged(e.sender))
+  ipcMain.on('keys:unclaimed', (e, keys) => tabs.pageKey(e.sender, keys))
   ipcMain.on('pip:native', (e, on: unknown, playing: unknown) =>
     tabs.nativePip(e.sender, on === true, playing === true)
   )

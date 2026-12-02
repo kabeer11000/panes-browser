@@ -16,7 +16,7 @@ import { muteAfterSiteChange } from '@shared/mute'
 import { NO_HOLD } from '@shared/capture'
 import { keepKey } from '@shared/typeAhead'
 import { noteFavicon, noteTitle } from '@shared/attention'
-import { isPreviewEsc } from '@shared/previewEsc'
+import { PAGE_FIRST, shortcutOf, type KeyLike } from '@shared/pageKeys'
 import { errorPageUrl, noteQuicFailure, quicLooksBlocked, HTTPS_UNAVAILABLE } from '@shared/errors'
 import { KIND_THEME, kindOf } from '@shared/tabkind'
 import { opensInNormalTab, otherKindLinkItem, PerKind, type PrivateKind } from '@shared/privacy'
@@ -188,7 +188,6 @@ export abstract class TabsEvents extends TabsLayout {
       this.applyZoom()
       tab.boostKey = null // a new document starts without the old sheet
       void this.applyBoost(tab)
-      if (this.inPreview(id)) this.hookPreviewEsc(tab) // a page navigated to inside the preview
     })
     wc.on('audio-state-changed', () => {
       tab.dirty = true
@@ -412,9 +411,6 @@ export abstract class TabsEvents extends TabsLayout {
       }
       this.showCapture(tab, was)
     })
-    wc.on('console-message', (e) => {
-      if (isPreviewEsc(e.message)) this.onPreviewEsc(id)
-    })
     wc.on('page-favicon-updated', (_e, favicons) => {
       // A page swapping one icon for another (not its first icon after loading) is drawing a badge into it.
       const next = favicons[0] ?? null
@@ -430,7 +426,7 @@ export abstract class TabsEvents extends TabsLayout {
     })
     wc.on('before-input-event', (e, input) => {
       if (input.type === 'keyDown') tab.dirty = true
-      this.handleKey(e, input)
+      this.handleKey(e, input, tab)
     })
     wc.on('focus', () => this.focusPane(id))
     // Ctrl+wheel over a page drives the tab stack (page zoom is not wired up, so nothing fights it).
@@ -691,8 +687,48 @@ export abstract class TabsEvents extends TabsLayout {
     if (group !== null) this.addToGroup(id, group)
   }
 
-  /** Browser shortcuts. Registered on every tab and the UI window so they work wherever focus is. */
-  handleKey(event: Event, input: Input): void {
+  /**
+   * Whether a tab's page can report the shortcuts it left alone (the frame preload runs in it). Not in Panes' own
+   * pages or the PDF viewer, nor a page that is not running: there Panes acts on them at once, as before.
+   */
+  private pageGoesFirst(tab: Tab): boolean {
+    const wc = liveContents(tab)
+    if (!wc || tab.unloaded || wc.isCrashed()) return false
+    const frame = wc.mainFrame
+    return (
+      /^(https?|file):/i.test(frame.url) &&
+      !frame.framesInSubtree.some((f) => f.url.startsWith('chrome-extension://'))
+    )
+  }
+
+  /** A Panes shortcut a page saw and left alone (preload/pageKeys): Panes acts on it now. */
+  pageKey(wc: WebContents, keys: KeyLike): void {
+    const tab = [...this.tabs.entries()].find(([, t]) => liveContents(t) === wc)
+    if (!tab || typeof keys?.key !== 'string') return
+    const combo = shortcutOf(keys)
+    if (combo === 'escape') return this.onPreviewEsc(tab[0])
+    if (!PAGE_FIRST.has(combo)) return
+    const input = {
+      type: 'keyDown',
+      key: keys.key,
+      code: '',
+      isAutoRepeat: false,
+      isComposing: false,
+      control: !!keys.ctrlKey,
+      meta: !!keys.metaKey,
+      shift: !!keys.shiftKey,
+      alt: !!keys.altKey,
+      location: 0,
+      modifiers: []
+    } as Input
+    this.handleKey(new Event('page-key'), input)
+  }
+
+  /**
+   * Browser shortcuts. Registered on every tab and the UI window so they work wherever focus is.
+   * `page`: the tab whose page has the keyboard (its shortcuts are page-first, see shared/pageKeys).
+   */
+  handleKey(event: Event, input: Input, page?: Tab): void {
     // the real Ctrl key, as the keyboard says it (see ctrlHeld)
     if (input.type === 'keyDown' && (input.control || input.meta)) this.ctrlAt = Date.now()
     else if (input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta'))
@@ -714,12 +750,14 @@ export abstract class TabsEvents extends TabsLayout {
     // a busy window handles a key straight from the keyboard ahead of the messages queued for it, so it came before
     // the "start keeping keys" message and the keys sent before it (a board shortcut, the search out of order). Kept
     // from where they land and sent, numbered and in order, until the window says it has them (shared/typeAhead).
-    const kept = keepKey(this.typeAhead, Date.now(), {
+    const keys: KeyLike = {
       key: input.key,
       ctrlKey: !!input.control,
       metaKey: !!input.meta,
+      shiftKey: !!input.shift,
       altKey: !!input.alt
-    })
+    }
+    const kept = keepKey(this.typeAhead, Date.now(), keys)
     this.typeAhead = kept.keep
     if (kept.seq !== null) {
       event.preventDefault()
@@ -732,16 +770,12 @@ export abstract class TabsEvents extends TabsLayout {
     // the window for the board and end the tour): every modified key goes to the tour alone while it is up
     // (Alt+F4 still closes the window)
     if (this.tourOpen && (mod || input.alt || /^f\d+$/.test(k)) && !(input.alt && k === 'f4')) {
-      this.send('ui:tour-key', {
-        key: input.key,
-        ctrlKey: !!input.control,
-        metaKey: !!input.meta,
-        shiftKey: !!input.shift,
-        altKey: !!input.alt
-      })
+      this.send('ui:tour-key', keys)
       event.preventDefault()
       return
     }
+    // the page has it first; what it leaves alone comes back through pageKey
+    if (page && this.pageGoesFirst(page) && PAGE_FIRST.has(shortcutOf(keys))) return
     let handled = true
 
     if (mod && !input.alt && !input.shift) {

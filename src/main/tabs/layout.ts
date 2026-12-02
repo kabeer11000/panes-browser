@@ -6,7 +6,6 @@ import { keepStart } from '@shared/typeAhead'
 import { noteNotification, RING_MS } from '@shared/attention'
 import { NOTIFY_PREFIX, parseNotify } from '@shared/notify'
 import type { WorkerNote } from '@shared/swNotify'
-import { ESC_SCRIPT } from '@shared/previewEsc'
 import { forgetPlaying } from '@shared/nowPlaying'
 import { isOffscreen } from '../offscreenPage'
 import { encodeJpeg } from '../jpegEncoder'
@@ -125,12 +124,6 @@ export abstract class TabsLayout extends TabsNavigation {
   /** The tab's page is in the board's preview (its own page or a split's other pane). */
   protected inPreview(id: number): boolean {
     return this.canvasMode && (id === this.liveId || this.companions.has(id))
-  }
-
-  /** Have the page report Esc that it did not use itself (shared/previewEsc), so the preview can close on it. */
-  protected hookPreviewEsc(tab: Tab): void {
-    const wc = liveContents(tab)
-    if (wc && !tab.unloaded) void wc.executeJavaScript(ESC_SCRIPT).catch(() => undefined)
   }
 
   /** Esc in the preview's page that the page left alone: the preview closes, as Esc anywhere on the board would. */
@@ -300,7 +293,6 @@ export abstract class TabsLayout extends TabsNavigation {
       }
       const wc = liveContents(t)
       if (wc) wc.setBackgroundThrottling(false)
-      if (changed) this.hookPreviewEsc(t) // Esc the page leaves alone closes the preview
     }
     // the page leaving the preview has the keyboard (read before it is hidden)
     const hadKeys = id === null && !!prevTab && !!liveContents(prevTab)?.isFocused()
@@ -352,7 +344,6 @@ export abstract class TabsLayout extends TabsNavigation {
         if (!isOffscreen(t.view)) this.win.contentView.addChildView(t.view)
         this.onViewAdded?.()
       }
-      if (isNew) this.hookPreviewEsc(t)
       const wc = liveContents(t)
       if (wc) wc.setBackgroundThrottling(false)
     }

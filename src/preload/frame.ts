@@ -9,6 +9,7 @@ import { installAutoscroll } from './autoscroll'
 import { installFormFill } from './formFill'
 import { installAutofill } from './autofill'
 import { installLinkHover } from './linkHover'
+import { installPageKeys } from './pageKeys'
 
 // Every frame of every tab, at document start, in the page's own world (see shared/passkeys.ts).
 webFrame.executeJavaScript(PASSKEY_SHIM).catch(() => undefined)
@@ -17,6 +18,8 @@ webFrame.executeJavaScript(PASSKEY_SHIM).catch(() => undefined)
 if (process.platform === 'win32') installAutoscroll()
 // Saved addresses and cards offered in forms, in every frame (card fields are often in a payment provider's frame)
 installFormFill()
+// Panes' shortcuts the page did not use itself (Ctrl+B outside an editor, Esc no menu of the page took)
+installPageKeys()
 // Saved logins, in the top frame only (they are kept per site, and a site's frame is not the site)
 if (window === window.top) installAutofill()
 
