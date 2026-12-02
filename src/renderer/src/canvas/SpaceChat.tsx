@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { SpaceChat as Chat, SharePerson } from '@shared/types'
-import { chatRows, recentWriters, unreadAfter, type ChatMessage } from '@shared/share/chat'
+import {
+  chatRows,
+  isMine,
+  recentWriters,
+  unreadAfter,
+  type ChatMe,
+  type ChatMessage
+} from '@shared/share/chat'
 import { formatBytes } from '@shared/downloads'
 import { useShareState } from '@renderer/components/useShare'
 import { InlineMarkdown } from '@renderer/components/chat/Markdown'
@@ -131,7 +138,7 @@ function Messages({
   people
 }: {
   messages: ChatMessage[]
-  me: number
+  me: ChatMe
   spaceId: number
   people: SharePerson[]
 }): React.JSX.Element {
@@ -250,6 +257,7 @@ export function SpaceChat({
   const drop = useFileTarget(offer)
   const last = chat?.messages.at(-1) ?? null
   const lastId = last?.id ?? null
+  const lastMine = !!last && !!chat && isMine(last, chat.me)
   // what is on screen while open is read (kept for the next time Panes opens)
   useEffect(() => {
     if (!open || !lastId) return
@@ -269,12 +277,12 @@ export function SpaceChat({
   useEffect(() => {
     if (!last || last.id === peeked.current) return
     peeked.current = last.id
-    if (open || last.by === chat?.me) return
+    if (open || lastMine) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a message arrived from elsewhere: show it now
     setPeek((p) => ({ m: last, more: p ? p.more + 1 : 0 }))
     const t = window.setTimeout(() => setPeek(null), PEEK_MS)
     return () => window.clearTimeout(t)
-  }, [last, open, chat?.me])
+  }, [last, open, lastMine])
   if (!shared || !chat) return null
   const unread = open ? 0 : unreadAfter(chat.messages, seen, chat.me)
   const writers = recentWriters(chat.messages, chat.me)

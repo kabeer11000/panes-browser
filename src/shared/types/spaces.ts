@@ -110,8 +110,8 @@ export interface SharePerson {
 /** A shared space's chat as the window gets it. */
 export interface SpaceChat {
   messages: import('../share/chat').ChatMessage[]
-  /** This person's id among the writers (their own messages are drawn on the right). */
-  me: number
+  /** This person among the writers (their own messages are drawn on the right). */
+  me: import('../share/chat').ChatMe
 }
 
 /** How a shared space is doing. */

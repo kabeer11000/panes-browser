@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { unreadAfter, type ChatMessage } from '@shared/share/chat'
+import { unreadAfter, type ChatMe, type ChatMessage } from '@shared/share/chat'
 
 /** One chat for the page: its button and lip, its panel on the board or in a live view (Chat.tsx). */
 export interface ChatState {
@@ -9,7 +9,7 @@ export interface ChatState {
 }
 
 /** Whether the chat is out, and what came while it was not. */
-export function useChat(messages: ChatMessage[], me: number): ChatState {
+export function useChat(messages: ChatMessage[], me: ChatMe): ChatState {
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState<string | null>(null)
   const last = messages.at(-1)?.id ?? null

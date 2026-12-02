@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Board } from './Board'
 import { ChatLip, ChatPanel } from './Chat'
 import { Face } from './Face'
@@ -71,7 +71,12 @@ export function App(): React.JSX.Element {
   /** Calls to the watched tab made afresh (Try again): a new key, a new call. */
   const [tries, setTries] = useState(0)
   const [peopleOpen, setPeopleOpen] = useState(false)
-  const chat = useChat(r.chat, r.meId)
+  // this guest in the chat: this visit's document id, and the lasting id kept in the browser
+  const chatMe = useMemo(
+    () => ({ client: r.meId, from: me.id, name: me.name, color: me.color }),
+    [r.meId, me.id, me.name, me.color]
+  )
+  const chat = useChat(r.chat, chatMe)
   // Open in Panes names this server, so a space on a community or self-hosted one opens there
   const join = joinLink(location.origin, room, secret)
 
@@ -98,7 +103,7 @@ export function App(): React.JSX.Element {
   if (r.status === 'refused') return <BadLink refused />
   const showing = r.people.filter((p) => p.live && p.rtc)
   const watched = showing.find((p) => p.id === watching) ?? null
-  const setMe = (m: { name: string; color: string }): void => {
+  const setMe = (m: typeof me): void => {
     setMeState(m)
     r.setMe(m)
   }
@@ -185,20 +190,20 @@ export function App(): React.JSX.Element {
           ))}
         </div>
       )}
-      {!watched && <ChatLip chat={chat} messages={r.chat} me={r.meId} />}
+      {!watched && <ChatLip chat={chat} messages={r.chat} me={chatMe} />}
       {chat.open && !watched && (
-        <ChatPanel messages={r.chat} me={r.meId} onSay={r.say} join={join} chat={chat} />
+        <ChatPanel messages={r.chat} me={chatMe} onSay={r.say} join={join} chat={chat} />
       )}
       {watched && (
         <Watch
           chat={chat}
           chatPanel={
             !chat.open ? (
-              <ChatLip chat={chat} messages={r.chat} me={r.meId} />
+              <ChatLip chat={chat} messages={r.chat} me={chatMe} />
             ) : (
               <ChatPanel
                 messages={r.chat}
-                me={r.meId}
+                me={chatMe}
                 onSay={r.say}
                 join={join}
                 chat={chat}

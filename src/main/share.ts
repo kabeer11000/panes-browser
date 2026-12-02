@@ -32,7 +32,15 @@ import {
   type OwnTurn,
   type ServerPolicy
 } from '@shared/share/servers'
-import { chatOf, sayIn, watchChat, type ChatFile, type ChatMessage } from '@shared/share/chat'
+import {
+  chatOf,
+  isMine,
+  sayIn,
+  watchChat,
+  type ChatFile,
+  type ChatMe,
+  type ChatMessage
+} from '@shared/share/chat'
 import {
   isEmptyDoc,
   maskFileUrl,
@@ -516,11 +524,16 @@ export class ShareService {
     let heard: string | null | undefined
     watchChat(doc, (messages) => {
       if (!this.d.win.isDestroyed())
-        this.d.win.webContents.send('share:chat', spaceId, { messages, me: doc.clientID })
+        this.d.win.webContents.send('share:chat', spaceId, { messages, me: this.chatMe(doc) })
       const latest = messages.at(-1)
       const before = heard
       heard = latest?.id ?? null
-      if (before === undefined || !latest || latest.id === before || latest.by === doc.clientID)
+      if (
+        before === undefined ||
+        !latest ||
+        latest.id === before ||
+        isMine(latest, this.chatMe(doc))
+      )
         return
       if (this.d.win.isDestroyed() || this.d.win.isFocused() || !Notification.isSupported()) return
       const space = this.d.spaces.get(spaceId)
@@ -902,16 +915,22 @@ export class ShareService {
   }
 
   /** A shared space's chat: the latest messages, and this person's id in them (theirs are drawn on the right). */
-  chat(spaceId: number): { messages: ChatMessage[]; me: number } | null {
+  chat(spaceId: number): { messages: ChatMessage[]; me: ChatMe } | null {
     const room = this.rooms.get(spaceId)
-    return room ? { messages: chatOf(room.doc), me: room.doc.clientID } : null
+    return room ? { messages: chatOf(room.doc), me: this.chatMe(room.doc) } : null
+  }
+
+  /** This person in a room's chat: this session's document id, and the lasting id their messages carry. */
+  private chatMe(doc: Y.Doc): ChatMe {
+    return { client: doc.clientID, from: this.who, name: this.me.name, color: this.me.color }
   }
 
   /** Say something in a shared space's chat, as this person. */
   /** Say something in the space's chat; with `file`, offer that file there (checked again in sayIn). */
   say(spaceId: number, text: string, file?: unknown): void {
     const room = this.rooms.get(spaceId)
-    if (room) sayIn(room.doc, this.me, text, LOCAL, Date.now(), file as ChatFile | undefined)
+    if (room)
+      sayIn(room.doc, { ...this.me, id: this.who }, text, LOCAL, Date.now(), file as ChatFile | undefined)
   }
 
   /** The live tab's page cursor, for the driver (null when nothing is shown live). */

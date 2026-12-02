@@ -20,19 +20,34 @@ export interface Person {
 
 export const COLORS = ['#f97316', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#14b8a6', '#eab308']
 
-/** The guest's name and colour, kept in this browser. */
-export function loadMe(): { name: string; color: string } {
+/** A guest's lasting id, for their chat messages (see ChatMessage.from). */
+const newGuestId = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(6))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+
+/** The guest's name, colour and lasting id, kept in this browser. */
+export function loadMe(): { name: string; color: string; id: string } {
   try {
     const raw = JSON.parse(localStorage.getItem('panes-guest') ?? 'null') as {
       name?: unknown
       color?: unknown
+      id?: unknown
     } | null
-    if (raw && typeof raw.name === 'string' && typeof raw.color === 'string')
-      return { name: raw.name.slice(0, 40) || 'Guest', color: raw.color }
+    if (raw && typeof raw.name === 'string' && typeof raw.color === 'string') {
+      const id = typeof raw.id === 'string' && raw.id ? raw.id : newGuestId()
+      const me = { name: raw.name.slice(0, 40) || 'Guest', color: raw.color, id }
+      if (id !== raw.id) localStorage.setItem('panes-guest', JSON.stringify(me))
+      return me
+    }
   } catch {
     // storage off: a fresh guest each time
   }
-  return { name: 'Guest', color: COLORS[Math.floor(Math.random() * COLORS.length)] }
+  return {
+    name: 'Guest',
+    color: COLORS[Math.floor(Math.random() * COLORS.length)],
+    id: newGuestId()
+  }
 }
 
 type SignalListener = (from: number, data: string) => void

@@ -60,9 +60,10 @@ describe('chat in a shared space', () => {
     sayIn(other, { name: 'Bo', color: '#3b82f6' }, 'theirs 2')
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(other))
     const all = chatOf(doc)
-    expect(unreadAfter(all, m1.id, doc.clientID)).toBe(2)
-    expect(unreadAfter(all, all.at(-1)!.id, doc.clientID)).toBe(0)
-    expect(unreadAfter(all, null, doc.clientID)).toBe(2)
+    const me = { client: doc.clientID }
+    expect(unreadAfter(all, m1.id, me)).toBe(2)
+    expect(unreadAfter(all, all.at(-1)!.id, me)).toBe(0)
+    expect(unreadAfter(all, null, me)).toBe(2)
   })
 
   test('watching hears what is said now and later', () => {
@@ -118,7 +119,7 @@ describe('the chat as drawn', () => {
         msg('b1', 2, at(10, 3)),
         msg('a4', 1, at(10, 30))
       ],
-      2,
+      { client: 2 },
       now
     )
     expect(rows.map((r) => (r.kind === 'day' ? r.label : r.m.id))).toEqual([
@@ -144,7 +145,7 @@ describe('the chat as drawn', () => {
   test('the faces on the tucked-away chat: the last writers, each once, never this person', async () => {
     const { recentWriters } = await import('./chat')
     const ms = [msg('1', 1, 1), msg('2', 3, 2), msg('3', 2, 3), msg('4', 1, 4), msg('5', 4, 5)]
-    expect(recentWriters(ms, 2).map((p) => p.name)).toEqual(['P4', 'P1', 'P3'])
+    expect(recentWriters(ms, { client: 2 }).map((p) => p.name)).toEqual(['P4', 'P1', 'P3'])
   })
 })
 
@@ -158,5 +159,44 @@ test('someone back with a new session is still one face', async () => {
     at: 1,
     by
   })
-  expect(recentWriters([m('1', 10), m('2', 11)], 99)).toHaveLength(1)
+  expect(recentWriters([m('1', 10), m('2', 11)], { client: 99 })).toHaveLength(1)
+})
+
+describe('own messages after a restart', () => {
+  const ana = { name: 'Ana', color: '#f97316', id: 'ana-lasting' }
+  test('a new session still knows its earlier messages by the lasting id, and no one else by it', async () => {
+    const { chatRows, isMine, unreadAfter } = await import('./chat')
+    const before = new Y.Doc()
+    sayIn(before, ana, 'before the restart')
+    sayIn(before, { name: 'Ana', color: '#f97316', id: 'someone-else' }, 'same name, other person')
+    const after = new Y.Doc() // a restart: a new document id
+    Y.applyUpdate(after, Y.encodeStateAsUpdate(before))
+    sayIn(after, ana, 'after the restart')
+    const all = chatOf(after)
+    expect(all[0]!.from).toBe('ana-lasting')
+    const me = { client: after.clientID, from: ana.id, name: ana.name, color: ana.color }
+    expect(all.map((m) => isMine(m, me))).toEqual([true, false, true])
+    expect(unreadAfter(all, null, me)).toBe(1)
+    // one run across the restart: the same person
+    const rows = chatRows([all[0]!, all[2]!], me)
+    expect(rows.filter((r) => r.kind === 'msg' && r.first)).toHaveLength(1)
+  })
+  test('older messages without a lasting id go by name and colour', async () => {
+    const { isMine } = await import('./chat')
+    const old = { id: 'old-msg', name: 'Ana', color: '#f97316', text: 'x', at: 1, by: 5 }
+    expect(isMine(old, { client: 6, from: 'ana-lasting', name: 'Ana', color: '#f97316' })).toBe(
+      true
+    )
+    expect(isMine(old, { client: 6, from: 'ana-lasting', name: 'Bo', color: '#f97316' })).toBe(
+      false
+    )
+    expect(isMine(old, { client: 6 })).toBe(false)
+  })
+  test('a lasting id that is not one is dropped', () => {
+    const m = cleanMessage({ id: 'abcdef', text: 'hi', at: 1, by: 1, from: 'bad id!' })
+    expect(m?.from).toBeUndefined()
+    expect(cleanMessage({ id: 'abcdef', text: 'hi', at: 1, by: 1, from: 'good-id1' })?.from).toBe(
+      'good-id1'
+    )
+  })
 })

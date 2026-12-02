@@ -12,8 +12,10 @@ export interface ChatMessage {
   text: string
   /** When it was written (ms, the writer's clock). */
   at: number
-  /** The writer's document id (their session): a run of messages from one person is drawn as one. */
+  /** The writer's document id (their session): finds them in the room (a file they offer). */
   by: number
+  /** The writer's lasting id, the same across their restarts (`by` is new each time): whose messages are whose. */
+  from?: string
   /**
    * A file they offer (renderer/fileSend.ts): fetched straight from their Panes while it is open (`by` finds them in
    * the room), never kept in the room. `text` says the same in words, for where files are not taken (the web board).
@@ -62,8 +64,36 @@ export function cleanMessage(v: unknown): ChatMessage | null {
     color: typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#888888',
     text: o.text.slice(0, CHAT_TEXT_MAX),
     at: o.at,
-    by: typeof o.by === 'number' && Number.isSafeInteger(o.by) ? o.by : 0
+    by: typeof o.by === 'number' && Number.isSafeInteger(o.by) ? o.by : 0,
+    ...(typeof o.from === 'string' && LASTING_ID.test(o.from) ? { from: o.from } : {})
   }
+}
+
+const LASTING_ID = /^[A-Za-z0-9_-]{6,40}$/
+
+/** This person, as the chat tells their messages from others'. */
+export interface ChatMe {
+  /** Their document id now (this session). */
+  client: number
+  /** Their lasting id (see ChatMessage.from). */
+  from?: string
+  /** Their name and colour now: how a message written before messages carried `from` is known as theirs. */
+  name?: string
+  color?: string
+}
+
+/** Whether this person wrote the message, in this session or an earlier one. */
+export function isMine(m: ChatMessage, me: ChatMe): boolean {
+  if (m.by === me.client) return true
+  if (m.from) return m.from === me.from
+  // ponytail: older messages carry no lasting id, so they go by name and colour; someone else with the same name and
+  // colour reads as this person, and a renamed person's older messages as someone else
+  return !!me.name && m.name === me.name && m.color === me.color
+}
+
+/** Whether two messages are from one person (across their restarts when both carry a lasting id). */
+function sameWriter(a: ChatMessage, b: ChatMessage): boolean {
+  return a.from && b.from ? a.from === b.from : a.by === b.by
 }
 
 /** The latest messages, oldest first. */
@@ -87,7 +117,7 @@ const newId = (): string => {
 /** Say something in the room: added in one transaction, the oldest dropped past CHAT_KEEP. Null when it was empty. */
 export function sayIn(
   doc: Y.Doc,
-  who: { name: string; color: string },
+  who: { name: string; color: string; id?: string },
   text: string,
   origin?: unknown,
   now = Date.now(),
@@ -104,7 +134,8 @@ export function sayIn(
     color: who.color,
     text: t,
     at: now,
-    by: doc.clientID
+    by: doc.clientID,
+    ...(who.id && LASTING_ID.test(who.id) ? { from: who.id } : {})
   }
   const arr = chatArray(doc)
   doc.transact(() => {
@@ -115,9 +146,9 @@ export function sayIn(
 }
 
 /** How many messages came after `seen` (a message id) from others; all of theirs when `seen` is not among them. */
-export function unreadAfter(messages: ChatMessage[], seen: string | null, me: number): number {
+export function unreadAfter(messages: ChatMessage[], seen: string | null, me: ChatMe): number {
   const i = seen ? messages.findIndex((m) => m.id === seen) : -1
-  return messages.slice(i + 1).filter((m) => m.by !== me).length
+  return messages.slice(i + 1).filter((m) => !isMine(m, me)).length
 }
 
 /** Watch a room's chat: called with the latest messages now and after every change. */
@@ -164,7 +195,7 @@ export function dayLabel(at: number, now = Date.now()): string {
 }
 
 /** The chat's rows: a heading where the day changes, and each message's place in its run. */
-export function chatRows(messages: ChatMessage[], me: number, now = Date.now()): ChatRow[] {
+export function chatRows(messages: ChatMessage[], me: ChatMe, now = Date.now()): ChatRow[] {
   const rows: ChatRow[] = []
   let day = ''
   messages.forEach((m, i) => {
@@ -177,11 +208,11 @@ export function chatRows(messages: ChatMessage[], me: number, now = Date.now()):
     const prev = messages[i - 1]
     const next = messages[i + 1]
     const together = (a: ChatMessage | undefined, b: ChatMessage | undefined): boolean =>
-      !!a && !!b && a.by === b.by && Math.abs(b.at - a.at) <= RUN_MS
+      !!a && !!b && sameWriter(a, b) && Math.abs(b.at - a.at) <= RUN_MS
     rows.push({
       kind: 'msg',
       m,
-      mine: m.by === me,
+      mine: isMine(m, me),
       first: newDay || !together(prev, m),
       last: !together(m, next) || (!!next && dayLabel(next.at, now) !== label)
     })
@@ -192,7 +223,7 @@ export function chatRows(messages: ChatMessage[], me: number, now = Date.now()):
 /** The people who wrote last (not this person), newest first, each once: the faces on the tucked-away chat. */
 export function recentWriters(
   messages: ChatMessage[],
-  me: number,
+  me: ChatMe,
   n = 3
 ): Array<{ name: string; color: string }> {
   const out: Array<{ name: string; color: string }> = []
@@ -201,7 +232,7 @@ export function recentWriters(
   for (let i = messages.length - 1; i >= 0 && out.length < n; i--) {
     const m = messages[i]!
     const key = `${m.name}${m.color}`
-    if (m.by === me || seen.has(key)) continue
+    if (isMine(m, me) || seen.has(key)) continue
     seen.add(key)
     out.push({ name: m.name, color: m.color })
   }

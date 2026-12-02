@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { chatRows, recentWriters, type ChatMessage } from '@shared/share/chat'
+import { chatRows, isMine, recentWriters, type ChatMe, type ChatMessage } from '@shared/share/chat'
 import type { ChatState } from './chatState'
 import { Face } from './Face'
 import { InlineText } from './InlineText'
@@ -59,7 +59,7 @@ export function ChatPanel({
   docked
 }: {
   messages: ChatMessage[]
-  me: number
+  me: ChatMe
   onSay: (text: string) => void
   /** Open this space in Panes (a file offered in the chat is downloaded there). */
   join: string
@@ -234,20 +234,21 @@ export function ChatLip({
 }: {
   chat: ChatState
   messages: ChatMessage[]
-  me: number
+  me: ChatMe
 }): React.JSX.Element | null {
   const last = messages.at(-1) ?? null
+  const lastMine = !!last && isMine(last, me)
   const [peek, setPeek] = useState<{ m: ChatMessage; more: number } | null>(null)
   const peeked = useRef(last?.id ?? null)
   useEffect(() => {
     if (!last || last.id === peeked.current) return
     peeked.current = last.id
-    if (chat.open || last.by === me) return
+    if (chat.open || lastMine) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a message arrived from elsewhere: show it now
     setPeek((p) => ({ m: last, more: p ? p.more + 1 : 0 }))
     const t = window.setTimeout(() => setPeek(null), PEEK_MS)
     return () => window.clearTimeout(t)
-  }, [last, chat.open, me])
+  }, [last, chat.open, lastMine])
   if (chat.open) return null
   const writers = recentWriters(messages, me)
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() }
