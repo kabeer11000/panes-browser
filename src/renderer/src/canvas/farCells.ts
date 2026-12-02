@@ -7,7 +7,7 @@
 import { cardPicFit } from '@shared/cardPic'
 import { cachedIcon } from '@shared/favicon'
 import { bad, full, picLook, prepare, small } from './pics'
-import { drawCell, type CellLook, type DrawJob } from './farCellDraw'
+import { cutPic, drawCell, type CellLook, type DrawJob } from './farCellDraw'
 import CellWorker from './farCellWorker?worker&inline'
 import { bytesKey, getCell, putCell } from './cellCache'
 
@@ -154,14 +154,15 @@ const WORKERS = 2
 let workers: Worker[] | null | undefined
 let asked = 0
 type Level = { w: number; h: number; data: Uint8ClampedArray<ArrayBuffer> }
-const answers = new Map<number, (mips: Level[] | null) => void>()
+type Drawn = { mips: Level[] | null; undecoded?: boolean }
+const answers = new Map<number, (d: Drawn) => void>()
 function drawer(): Worker | null {
   if (workers === undefined) {
     try {
       workers = Array.from({ length: WORKERS }, () => {
         const w = new CellWorker()
-        w.onmessage = (e: MessageEvent<{ id: number; mips: Level[] | null }>) => {
-          answers.get(e.data.id)?.(e.data.mips)
+        w.onmessage = (e: MessageEvent<{ id: number } & Drawn>) => {
+          answers.get(e.data.id)?.(e.data)
           answers.delete(e.data.id)
         }
         return w
@@ -186,7 +187,6 @@ export async function bakeCell(
   const under = job.words?.under ?? 0
   const sx = (area?.w ?? size) / job.w
   const sy = (area?.h ?? size) / (job.h + under)
-  let pic: ImageBitmap | null = null
   let edge: string | null = null
   // made before (this run or an earlier one) and kept on disk: back at once, nothing decoded or drawn
   const bytes = job.snap ? await picBytes(job.snap) : null
@@ -201,35 +201,44 @@ export async function bakeCell(
     }
   }
   const made = performance.now()
-  // the fast way: the picture decoded, then cut and shrunk to the slot, both on the browser's own threads
-  const whole = bytes ? await createImageBitmap(bytes).catch(() => null) : null
-  let strip: ImageBitmap | null = null
-  if (whole) {
-    const f = cardPicFit(whole.width / whole.height, job.w / job.h)
-    const crop =
-      f.fit === 'contain'
-        ? { w: whole.width, h: whole.height }
-        : { w: whole.width, h: Math.max(1, Math.round(whole.height * f.shows)) }
-    const dest = { w: job.w, h: f.fit === 'contain' ? job.h * f.covers : job.h }
-    try {
-      pic = await createImageBitmap(whole, 0, 0, crop.w, crop.h, {
-        resizeWidth: Math.max(1, Math.round(dest.w * sx)),
-        resizeHeight: Math.max(1, Math.round(dest.h * sy)),
-        resizeQuality: 'high'
-      })
-      if (f.fit === 'contain') {
-        const rows = Math.min(whole.height, 3)
-        strip = await createImageBitmap(whole, 0, whole.height - rows, whole.width, rows, {
-          resizeWidth: 64,
-          resizeHeight: rows,
-          resizeQuality: 'pixelated'
-        })
-      }
-    } finally {
-      whole.close()
-    }
+  const box = { w: job.w, h: job.h }
+  const base = { w: job.w, h: job.h, size, area, words: job.words, look, boost: TEXT_BOOST }
+  /** Levels from the worker, the picture moved to it (`bytes`: decoded and cut there, off this thread). */
+  const ask = (w: Worker, draw: DrawJob, bytes?: Blob): Promise<Drawn> => {
+    const id = ++asked
+    return new Promise<Drawn>((resolve) => {
+      answers.set(id, resolve)
+      const moved: Transferable[] = []
+      if (draw.pic) moved.push(draw.pic)
+      if (draw.strip) moved.push(draw.strip)
+      if (draw.icon) moved.push(draw.icon)
+      w.postMessage(bytes ? { id, job: draw, bytes, sx, sy } : { id, job: draw }, moved)
+    })
   }
-  const img = job.snap && !whole ? await source(job.snap, Math.round(job.w * sx)) : null
+  /** Kept for next time, made from the picture's bytes (the key is their hash). */
+  const keep = (out: ImageData[]): ImageData[] => {
+    timed(makeMs, performance.now() - made)
+    // a card's small picture (no area: one size for every zoom) is kept at once, the rest once the zoom settles
+    if (key && diskPays()) putCell(key, out, area !== undefined)
+    return out
+  }
+  const levels = (mips: Level[]): ImageData[] => mips.map((m) => new ImageData(m.data, m.w, m.h))
+  const w = drawer()
+  // the fast way: the picture's bytes to the worker, decoded, cut and shrunk to the slot there
+  if (bytes && w) {
+    const d = await ask(w, { ...base, pic: null, strip: null, edge: null, icon: null }, bytes)
+    if (d.mips) return keep(levels(d.mips))
+    if (!d.undecoded) throw new Error('slot not drawn')
+    // not a picture after all: the slower way below
+  }
+  let pic: ImageBitmap | null = null
+  let strip: ImageBitmap | null = null
+  const cut = bytes && !w ? await cutPic(bytes, box, sx, sy) : null
+  if (cut) {
+    pic = cut.pic
+    strip = cut.strip
+  }
+  const img = job.snap && !cut ? await source(job.snap, Math.round(job.w * sx)) : null
   if (img) {
     const iw = img.naturalWidth
     const ih = img.naturalHeight
@@ -250,41 +259,21 @@ export async function bakeCell(
   }
   const ic = !img && !pic && job.favicon ? await icon(job.favicon) : null
   const draw: DrawJob = {
-    w: job.w,
-    h: job.h,
-    size,
-    area,
+    ...base,
     pic,
     strip,
     edge,
     // the worker gets its own copy of a shared icon (the transfer would take it from every other card)
-    icon: ic ? await createImageBitmap(ic) : null,
-    words: job.words,
-    look,
-    boost: TEXT_BOOST
+    icon: ic ? await createImageBitmap(ic) : null
   }
-  const w = drawer()
   if (!w) {
     const mips = drawCell(draw)
     pic?.close()
     strip?.close()
     draw.icon?.close()
-    return mips
+    return cut ? keep(mips) : mips
   }
-  const id = ++asked
-  const mips = await new Promise<Level[] | null>((resolve) => {
-    answers.set(id, resolve)
-    const moved: Transferable[] = []
-    if (pic) moved.push(pic)
-    if (strip) moved.push(strip)
-    if (draw.icon) moved.push(draw.icon)
-    w.postMessage({ id, job: draw }, moved)
-  })
-  if (!mips) throw new Error('slot not drawn')
-  const out = mips.map((m) => new ImageData(m.data, m.w, m.h))
-  // kept for next time only when made from the picture's bytes (the key is their hash)
-  if (whole) timed(makeMs, performance.now() - made)
-  // a card's small picture (no area: one size for every zoom) is kept at once, the rest once the zoom settles
-  if (key && whole && diskPays()) putCell(key, out, area !== undefined)
-  return out
+  const d = await ask(w, draw)
+  if (!d.mips) throw new Error('slot not drawn')
+  return levels(d.mips)
 }

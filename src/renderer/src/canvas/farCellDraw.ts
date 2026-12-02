@@ -4,7 +4,7 @@
  * interface's thread only hands over bitmaps and puts the result into textures.
  */
 import { placeholderTile, type Rgba } from '@shared/farView'
-import { edgeFill } from '@shared/cardPic'
+import { cardPicFit, edgeFill } from '@shared/cardPic'
 
 export interface CellLook {
   cardBg: Rgba
@@ -39,6 +39,47 @@ export interface DrawJob {
   look: CellLook
   /** The words' coverage curve: Chromium's text contrast, which canvas text on a transparent ground lacks. */
   boost: number
+}
+
+/**
+ * The page's picture decoded from its bytes and cut to the card as the card places it (its full width from the top, or a
+ * page flatter than the card at the card's width), shrunk to the slot (`sx`, `sy`: slot px per board unit), with a strip
+ * of its bottom rows for a flatter page. Off the interface's thread: decoding there held its frames while a board loaded.
+ * Null when the bytes are not a picture.
+ */
+export async function cutPic(
+  bytes: Blob,
+  box: { w: number; h: number },
+  sx: number,
+  sy: number
+): Promise<{ pic: ImageBitmap; strip: ImageBitmap | null } | null> {
+  const whole = await createImageBitmap(bytes).catch(() => null)
+  if (!whole) return null
+  try {
+    const f = cardPicFit(whole.width / whole.height, box.w / box.h)
+    const crop =
+      f.fit === 'contain'
+        ? { w: whole.width, h: whole.height }
+        : { w: whole.width, h: Math.max(1, Math.round(whole.height * f.shows)) }
+    const dest = { w: box.w, h: f.fit === 'contain' ? box.h * f.covers : box.h }
+    const pic = await createImageBitmap(whole, 0, 0, crop.w, crop.h, {
+      resizeWidth: Math.max(1, Math.round(dest.w * sx)),
+      resizeHeight: Math.max(1, Math.round(dest.h * sy)),
+      resizeQuality: 'high'
+    })
+    let strip: ImageBitmap | null = null
+    if (f.fit === 'contain') {
+      const rows = Math.min(whole.height, 3)
+      strip = await createImageBitmap(whole, 0, whole.height - rows, whole.width, rows, {
+        resizeWidth: 64,
+        resizeHeight: rows,
+        resizeQuality: 'pixelated'
+      })
+    }
+    return { pic, strip }
+  } finally {
+    whole.close()
+  }
 }
 
 const css = (c: Rgba): string =>

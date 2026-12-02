@@ -111,13 +111,14 @@ function slot(): Promise<() => void> {
 // small copies are encoded in a worker (shrinkWorker.ts); inlined, so it starts from the packaged file:// page too
 let worker: Worker | null | undefined
 let asked = 0
-const answers = new Map<number, (blob: Blob | null) => void>()
+type Answer = { blob: Blob | null; edge?: string | null }
+const answers = new Map<number, (a: Answer) => void>()
 function encoder(): Worker | null {
   if (worker !== undefined) return worker
   try {
     worker = new ShrinkWorker()
-    worker.onmessage = (e: MessageEvent<{ id: number; blob: Blob | null }>) => {
-      answers.get(e.data.id)?.(e.data.blob)
+    worker.onmessage = (e: MessageEvent<{ id: number } & Answer>) => {
+      answers.get(e.data.id)?.(e.data)
       answers.delete(e.data.id)
     }
   } catch {
@@ -131,7 +132,7 @@ async function encode(bmp: ImageBitmap): Promise<Blob | null> {
   if (w) {
     const id = ++asked
     return new Promise((resolve) => {
-      answers.set(id, resolve)
+      answers.set(id, (a) => resolve(a.blob))
       w.postMessage({ id, bmp }, [bmp])
     })
   }
@@ -166,6 +167,36 @@ async function shrink(src: string, img: HTMLImageElement, bytes: Blob | null): P
   }
 }
 
+/**
+ * The small copy and the bottom edge's colour made in the worker from the picture's bytes (decoded there, not on the
+ * interface's thread). Null without a worker.
+ */
+function inWorker(
+  bytes: Blob,
+  img: HTMLImageElement,
+  wantSmall: boolean,
+  wantEdge: boolean
+): Promise<Answer> | null {
+  const w = encoder()
+  if (!w) return null
+  const iw = img.naturalWidth
+  const ih = img.naturalHeight
+  const id = ++asked
+  return new Promise((resolve) => {
+    answers.set(id, resolve)
+    w.postMessage({
+      id,
+      bytes,
+      w: iw,
+      h: ih,
+      sw: SMALL_W,
+      sh: Math.max(1, Math.round((ih * SMALL_W) / iw)),
+      small: wantSmall,
+      edge: wantEdge
+    })
+  })
+}
+
 /** Decode `src` (and make its small copy) once, however many cards ask. */
 export function prepare(src: string): Promise<void> {
   if (full.has(src) && small.has(src)) return Promise.resolve()
@@ -186,9 +217,24 @@ export function prepare(src: string): Promise<void> {
       }
       const needLook = !looks.has(src) && img.naturalWidth > 0 && img.naturalHeight > 0
       const bytes = needLook || !small.has(src) ? await bytesOf(src) : null
-      if (needLook)
-        looks.set(src, { ar: img.naturalWidth / img.naturalHeight, edge: await edgeOf(img, bytes) })
-      await shrink(src, img, bytes)
+      // a picture already small is its own small copy; the rest is made in the worker from the bytes when there are any
+      if (!small.has(src) && img.naturalWidth <= SMALL_W * 1.4) small.set(src, src)
+      const wantSmall = !small.has(src)
+      const done =
+        bytes && (needLook || wantSmall) ? inWorker(bytes, img, wantSmall, needLook) : null
+      if (done) {
+        const a = await done
+        if (needLook)
+          looks.set(src, { ar: img.naturalWidth / img.naturalHeight, edge: a.edge ?? null })
+        if (wantSmall && !small.has(src)) small.set(src, a.blob ? URL.createObjectURL(a.blob) : src)
+      } else {
+        if (needLook)
+          looks.set(src, {
+            ar: img.naturalWidth / img.naturalHeight,
+            edge: await edgeOf(img, bytes)
+          })
+        await shrink(src, img, bytes)
+      }
       const smallUrl = small.peek(src)
       const look = looks.peek(src)
       if (smallUrl && look) looks.set(smallUrl, look)
