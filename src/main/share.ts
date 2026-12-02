@@ -34,7 +34,7 @@ import {
 } from '@shared/share/servers'
 import {
   chatOf,
-  isMine,
+  chatToTell,
   sayIn,
   watchChat,
   type ChatFile,
@@ -520,21 +520,16 @@ export class ShareService {
     })
     doc.getMap('meta').observe(() => this.onMeta(room))
     // the room's chat, to the window as it changes (shared/share/chat.ts); someone else's new message is a
-    // notification while the window is not in front (the history already there when the room opens is not)
+    // notification while the window is not in front (not the history there when the room opens, nor the backlog
+    // caught up on while syncing, see chatToTell)
     let heard: string | null | undefined
     watchChat(doc, (messages) => {
       if (!this.d.win.isDestroyed())
         this.d.win.webContents.send('share:chat', spaceId, { messages, me: this.chatMe(doc) })
-      const latest = messages.at(-1)
       const before = heard
-      heard = latest?.id ?? null
-      if (
-        before === undefined ||
-        !latest ||
-        latest.id === before ||
-        isMine(latest, this.chatMe(doc))
-      )
-        return
+      heard = messages.at(-1)?.id ?? null
+      const latest = chatToTell(messages, before, this.chatMe(doc), room.status === 'live')
+      if (!latest) return
       if (this.d.win.isDestroyed() || this.d.win.isFocused() || !Notification.isSupported()) return
       const space = this.d.spaces.get(spaceId)
       const n = new Notification({

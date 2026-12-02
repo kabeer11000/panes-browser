@@ -5,6 +5,7 @@ import {
   cleanWidget,
   dueAlarms,
   nextAlarm,
+  pendingAlarms,
   clock,
   dueAt,
   elapsed,
@@ -147,10 +148,40 @@ describe('alarms', () => {
   })
   test('due once, next after now', () => {
     const all = alarmsOf(2, notes)
-    expect(dueAlarms(all, new Set(), 200_000).map((a) => a.noteId)).toEqual(['n1'])
-    expect(dueAlarms(all, new Set(['2:n1:180000']), 200_000)).toEqual([])
+    const pending = new Set(pendingAlarms(all, 100_000))
+    expect([...pending]).toEqual(['2:n1:180000', '2:n2:500000'])
+    expect(dueAlarms(all, pending, 200_000).map((a) => a.noteId)).toEqual(['n1'])
+    // told: the next look's pending no longer has it
+    const after = new Set(pendingAlarms(all, 200_000))
+    expect(dueAlarms(all, after, 300_000)).toEqual([])
     expect(nextAlarm(all, 200_000)).toBe(500_000)
     expect(nextAlarm(all, 600_000)).toBeNull()
+  })
+  test('expired before it was first seen (a shared space joined later): absorbed, not told', () => {
+    const all = alarmsOf(2, notes)
+    expect(dueAlarms(all, new Set(), 600_000)).toEqual([])
+    expect(pendingAlarms(all, 600_000)).toEqual([])
+  })
+  test('joined with one expired and one still to come: only the later one is told, when it goes off', () => {
+    const all = alarmsOf(2, notes)
+    const atJoin = new Set(pendingAlarms(all, 300_000))
+    expect(dueAlarms(all, new Set(), 300_000)).toEqual([])
+    expect([...atJoin]).toEqual(['2:n2:500000'])
+    expect(dueAlarms(all, atJoin, 400_000)).toEqual([])
+    expect(dueAlarms(all, atJoin, 500_000).map((a) => a.noteId)).toEqual(['n2'])
+  })
+  test('seen to come, went off while closed: told at the next start', () => {
+    const all = alarmsOf(2, notes)
+    const saved = new Set(pendingAlarms(all, 400_000))
+    expect(dueAlarms(all, saved, 9_000_000).map((a) => a.noteId)).toEqual(['n2'])
+  })
+  test('the same board read again (a reconnect resync): nothing told twice', () => {
+    const all = alarmsOf(2, notes)
+    const p1 = new Set(pendingAlarms(all, 100_000))
+    expect(dueAlarms(all, p1, 200_000)).toHaveLength(1)
+    const again = alarmsOf(2, notes)
+    const p2 = new Set(pendingAlarms(all, 200_000))
+    expect(dueAlarms(again, p2, 200_000)).toEqual([])
   })
 })
 

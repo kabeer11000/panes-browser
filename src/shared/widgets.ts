@@ -269,9 +269,17 @@ export function alarmsOf(
   return out
 }
 
-/** Gone off by `now` and not yet told (`told`: keys already notified). */
-export const dueAlarms = (all: Alarm[], told: ReadonlySet<string>, now: number): Alarm[] =>
-  all.filter((a) => a.at <= now && !told.has(a.key))
+/**
+ * Gone off by `now` after being seen still to come (`pending`: the keys `pendingAlarms` gave at the last look). One
+ * first seen already gone off (a shared space joined or caught up after it ran out, the first look ever) is past
+ * state and is not told: only what goes off while this person is here is, or while Panes was closed after it was seen.
+ */
+export const dueAlarms = (all: Alarm[], pending: ReadonlySet<string>, now: number): Alarm[] =>
+  all.filter((a) => a.at <= now && pending.has(a.key))
+
+/** The keys still to go off after `now`: what the next look's `dueAlarms` may tell. */
+export const pendingAlarms = (all: Alarm[], now: number): string[] =>
+  all.filter((a) => a.at > now).map((a) => a.key)
 
 /** The next one still to go off after `now`, or null. */
 export const nextAlarm = (all: Alarm[], now: number): number | null =>

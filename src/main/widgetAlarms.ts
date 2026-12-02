@@ -1,5 +1,5 @@
 import { Notification, type NativeImage } from 'electron'
-import { alarmsOf, dueAlarms, nextAlarm, type Alarm } from '@shared/widgets'
+import { alarmsOf, dueAlarms, nextAlarm, pendingAlarms, type Alarm } from '@shared/widgets'
 import { AlarmBook } from '@shared/alarmBook'
 import type { CanvasService } from './ai/canvas'
 import type { SpaceStore } from './spaces'
@@ -12,11 +12,14 @@ const LATE_MS = 90_000
 
 /**
  * Board widgets that go off (a timer running out, a reminder coming due, see shared/widgets.ts) notify from here,
- * so they do whether the board is open, another space is on screen or the window is minimised. Each one is told once:
- * what has been told is kept on disk, so a reminder that came due while Panes was closed is told once at the next start.
+ * so they do whether the board is open, another space is on screen or the window is minimised. Each one is told once,
+ * and only if it was seen still to come: what is still to come is kept on disk, so a reminder that came due while
+ * Panes was closed is told once at the next start, while one that had already gone off when it first arrived (a
+ * shared space's board joined or caught up later) is not (shared/widgets.ts dueAlarms).
  */
 export class WidgetAlarms {
-  private told = new JsonStore<{ keys: string[] }>('widget-alarms', { keys: [] })
+  // `pending`, not the `keys` (alarms told) kept before: those, read as still to come, would all be told again
+  private seen = new JsonStore<{ pending: string[] }>('widget-alarms', { pending: [] })
   private timer: NodeJS.Timeout | null = null
   /** Shown notifications, held so they (and their click handlers) are not collected while on screen. */
   private shown = new Set<Notification>()
@@ -44,13 +47,13 @@ export class WidgetAlarms {
       saved
     )
     const now = Date.now()
-    const told = new Set(this.told.value.keys)
-    for (const a of dueAlarms(all, told, now)) this.notify(a, now - a.at > LATE_MS)
-    // only what is still on a board is remembered: a widget reset, set again or deleted is forgotten
-    const keys = all.filter((a) => a.at <= now).map((a) => a.key)
-    if (keys.length !== told.size || keys.some((k) => !told.has(k))) {
-      this.told.value = { keys }
-      this.told.save()
+    const was = new Set(this.seen.value.pending)
+    for (const a of dueAlarms(all, was, now)) this.notify(a, now - a.at > LATE_MS)
+    // only what is still to come on a board is remembered: a widget reset, set again or deleted is forgotten
+    const pending = pendingAlarms(all, now)
+    if (pending.length !== was.size || pending.some((k) => !was.has(k))) {
+      this.seen.value = { pending }
+      this.seen.save()
     }
     const next = nextAlarm(all, now)
     if (next === null) return

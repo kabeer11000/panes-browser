@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import * as Y from 'yjs'
-import { CHAT_KEEP, chatOf, cleanMessage, sayIn, unreadAfter, watchChat } from './chat'
+import {
+  CHAT_KEEP,
+  chatOf,
+  chatToTell,
+  cleanMessage,
+  sayIn,
+  unreadAfter,
+  watchChat,
+  type ChatMessage
+} from './chat'
 
 const ana = { name: 'Ana', color: '#22c55e' }
 
@@ -198,5 +207,61 @@ describe('own messages after a restart', () => {
     expect(cleanMessage({ id: 'abcdef', text: 'hi', at: 1, by: 1, from: 'good-id1' })?.from).toBe(
       'good-id1'
     )
+  })
+})
+
+describe('chatToTell', () => {
+  const me = { client: 1, from: 'me-lasting-id' }
+  const msg = (id: string, by: number): ChatMessage => ({
+    id,
+    name: 'Ana',
+    color: '#112233',
+    text: 'hi',
+    at: 0,
+    by
+  })
+  /** The room as share.ts watches it: messages arriving with the room's status at the time. */
+  function run(steps: Array<{ messages: ChatMessage[]; live: boolean }>): string[] {
+    let heard: string | null | undefined
+    const told: string[] = []
+    for (const { messages, live } of steps) {
+      const t = chatToTell(messages, heard, me, live)
+      heard = messages.at(-1)?.id ?? null
+      if (t) told.push(t.id)
+    }
+    return told
+  }
+  const backlog = [msg('aaaaaa1', 2), msg('aaaaaa2', 3), msg('aaaaaa3', 2)]
+  test('a join: the backlog caught up on while syncing is not told, a message after is', () => {
+    expect(
+      run([
+        { messages: [], live: false },
+        { messages: backlog.slice(0, 1), live: false },
+        { messages: backlog, live: false },
+        { messages: backlog, live: true },
+        { messages: [...backlog, msg('bbbbbb1', 2)], live: true }
+      ])
+    ).toEqual(['bbbbbb1'])
+  })
+  test('the history there when the room opens is not told', () => {
+    expect(run([{ messages: backlog, live: true }])).toEqual([])
+  })
+  test('a reconnect: what was missed while offline is caught up silently', () => {
+    expect(
+      run([
+        { messages: backlog, live: true },
+        { messages: [...backlog, msg('cccccc1', 2)], live: false },
+        { messages: [...backlog, msg('cccccc1', 2)], live: true },
+        { messages: [...backlog, msg('cccccc1', 2), msg('cccccc2', 3)], live: true }
+      ])
+    ).toEqual(['cccccc2'])
+  })
+  test("this person's own message is not told", () => {
+    expect(
+      run([
+        { messages: backlog, live: true },
+        { messages: [...backlog, msg('dddddd1', 1)], live: true }
+      ])
+    ).toEqual([])
   })
 })

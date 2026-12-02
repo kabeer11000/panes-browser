@@ -151,6 +151,24 @@ export function unreadAfter(messages: ChatMessage[], seen: string | null, me: Ch
   return messages.slice(i + 1).filter((m) => !isMine(m, me)).length
 }
 
+/**
+ * The message to notify of after a change to the chat, or null. `heard`: the latest message id at the last change
+ * (undefined before the first). `live`: the room is caught up with the relay. Only someone else's new message that
+ * came while live is told: the history there when the room opens, and the backlog a join, a reconnect or a restart
+ * catches up on (the relay's log, applied while syncing), is past and is absorbed silently.
+ */
+export function chatToTell(
+  messages: ChatMessage[],
+  heard: string | null | undefined,
+  me: ChatMe,
+  live: boolean
+): ChatMessage | null {
+  const latest = messages.at(-1)
+  if (!live || heard === undefined || !latest || latest.id === heard || isMine(latest, me))
+    return null
+  return latest
+}
+
 /** Watch a room's chat: called with the latest messages now and after every change. */
 export function watchChat(doc: Y.Doc, cb: (messages: ChatMessage[]) => void): () => void {
   const arr = chatArray(doc)
