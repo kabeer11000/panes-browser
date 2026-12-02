@@ -8,6 +8,7 @@ import {
   postFiles,
   sendFiles,
   sendingBusy,
+  sendingFailed,
   sendingStatus,
   useSending
 } from '@renderer/fileSend'
@@ -186,9 +187,7 @@ export function SendingToasts({
     return (
       <div
         key={s.id}
-        className={
-          'cv-toast cv-send' + (s.state === 'declined' || s.state === 'failed' ? ' bad' : '')
-        }
+        className={'cv-toast cv-send' + (sendingFailed(s) ? ' bad' : '')}
         role="status"
       >
         <span className="cv-send-text">

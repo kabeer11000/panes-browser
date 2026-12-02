@@ -856,10 +856,29 @@ kbd {
   grid-column: 1;
   color: var(--fg-dim);
 }
+/* the board's thin bar (canvas .cv-file-bar), not the system's progress bar */
 .share-sending progress {
   grid-column: 1;
   width: 100%;
-  height: 4px;
+  height: 3px;
+  margin-top: 2px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.share-sending progress::-webkit-progress-bar {
+  background: transparent;
+}
+.share-sending progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+/* what went wrong reads as it does on the board's toasts */
+.share-sending li.bad .share-sending-how {
+  color: var(--danger, #e5484d);
 }
 .share-sending-x {
   grid-column: 2;

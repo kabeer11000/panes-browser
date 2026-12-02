@@ -252,9 +252,11 @@
   place-content: center;
   gap: 4px;
   text-align: center;
-  border: 2px dashed var(--accent);
+  /* the board's drop targets' dashed edge (.cv-drop-t.over), on the chat panel's own colour (the space's tint, not
+     the window's plain one), solid so the messages under it do not show through */
+  border: 1.5px dashed var(--accent);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 12%, var(--stage-bg));
   color: var(--fg);
   pointer-events: none;
 }

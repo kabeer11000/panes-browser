@@ -40,6 +40,8 @@ export const sendingStatus = (s: Sending): string =>
   s.state === 'sending' ? `${formatBytes(s.sent)} of ${formatBytes(s.size)}` : STATUS[s.state]
 /** Still on its way (its button cancels it), or ended (its button puts it away). */
 export const sendingBusy = (s: Sending): boolean => s.state === 'asking' || s.state === 'sending'
+/** It did not get there (shown in red, and kept until put away). */
+export const sendingFailed = (s: Sending): boolean => s.state === 'declined' || s.state === 'failed'
 
 /** A file from the chat on its way here, by the file's id. */
 export interface Fetching {

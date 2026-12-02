@@ -4,7 +4,14 @@ import { parseInvite } from '@shared/share/crypto'
 import { useShareState } from './useShare'
 import { CloseIcon } from './icons'
 import type { SharePerson } from '@shared/types'
-import { dismissSend, sendFiles, sendingBusy, sendingStatus, useSending } from '@renderer/fileSend'
+import {
+  dismissSend,
+  sendFiles,
+  sendingBusy,
+  sendingFailed,
+  sendingStatus,
+  useSending
+} from '@renderer/fileSend'
 import { useFileTarget } from '@renderer/hooks/useFileTarget'
 
 const STATUS: Record<ShareState['status'], string> = {
@@ -280,7 +287,7 @@ export function SendingList({ spaceId }: { spaceId: number }): React.JSX.Element
       {list.map((s) => {
         const busy = sendingBusy(s)
         return (
-          <li key={s.id}>
+          <li key={s.id} className={sendingFailed(s) ? 'bad' : undefined}>
             <span className="share-sending-what">
               {s.name} to {s.toName.split(' ')[0]}
             </span>
