@@ -175,6 +175,106 @@ export class SpatialIndex<T extends Rect & { id: number }> {
 export const slotsFor = (layer: number, cap: number, min = 32): number =>
   Math.min(cap, Math.max(min, 2 ** Math.ceil(Math.log2(layer + 1))))
 
+/**
+ * The slots a `count`-slot array should grow to now that `layer` is written (null: it need not grow yet). It grows
+ * once half full, not once full: the copy into the bigger array goes a few layers a frame (LayerCopy), and is done by
+ * the time the old one would run out. Never past `cap`.
+ */
+export function growTo(layer: number, count: number, cap: number, min = 32): number | null {
+  const need = slotsFor(layer, cap, min)
+  const early = layer + 1 > count / 2 ? Math.min(cap, count * 2) : 0
+  const to = Math.max(need, early)
+  return to > count ? to : null
+}
+
+/** Texture copies (one layer at one mip level each) made per frame while an array grows: a few, never a stall. */
+export const COPIES_PER_FRAME = 32
+
+/**
+ * An array growing into a bigger one without a stall. Copied all at once, a board of a thousand cards held one frame for
+ * a third of a second (each layer and level a copy of its own on the GPU). Instead its layers are copied in order, a few
+ * a frame, while the old array is still the one drawn; a picture written meanwhile goes where it must so that, once the
+ * copy reaches the old array's last used layer, the new one holds everything and takes over at once.
+ */
+export class LayerCopy {
+  /** Layers copied so far (all below this are in the new array). */
+  copied = 0
+  /** `from`: the old array's slots. */
+  constructor(readonly from: number) {}
+  /**
+   * Where a picture for `layer` is written: the old array while it is drawn (a layer it holds), the new one too once
+   * that layer is copied (a later write would be missed), and a layer past the old array's end in the new one only.
+   */
+  targets(layer: number): { old: boolean; next: boolean } {
+    return { old: layer < this.from, next: layer < this.copied || layer >= this.from }
+  }
+  /** How many layers to copy this frame, each `levels` copies, within `budget` copies (at least one layer). */
+  step(used: number, levels: number, budget = COPIES_PER_FRAME): number {
+    return Math.max(0, Math.min(used - this.copied, Math.max(1, Math.floor(budget / levels))))
+  }
+  /** Whether every layer the old array uses is in the new one. */
+  done(used: number): boolean {
+    return this.copied >= used
+  }
+  /** The new array's layers below this have been looked at for clearing (see clearRuns). */
+  ready = 0
+  /**
+   * Runs of the new array's layers that hold nothing yet (`[start, end)`, at most `max` layers in all), from `ready` up.
+   * The driver clears every such layer the first time the array is drawn, all at once (150 ms for 2048 small slots):
+   * cleared here a few runs a frame instead, it has none left to clear when the array takes over. `ready` moves past
+   * them and past layers that hold a picture already.
+   */
+  clearRuns(
+    count: number,
+    holds: (layer: number) => boolean,
+    max: number
+  ): Array<[number, number]> {
+    const runs: Array<[number, number]> = []
+    let left = max
+    while (this.ready < count && left > 0) {
+      if (holds(this.ready)) {
+        this.ready++
+        continue
+      }
+      const start = this.ready
+      while (this.ready < count && left > 0 && !holds(this.ready)) {
+        this.ready++
+        left--
+      }
+      runs.push([start, this.ready])
+    }
+    return runs
+  }
+  /** Whether the new array has no layer left for the driver to clear. */
+  cleared(count: number): boolean {
+    return this.ready >= count
+  }
+}
+
+/**
+ * Where a small slot lives: spread over the units in turn, so each unit's array holds a quarter of the slots. Filled one
+ * unit at a time, a board of 2048 cards needed one array of 2048 layers, and the driver's set-up of an array that big
+ * held a frame for 170 ms; four of 512 cost nothing.
+ */
+export const smallSlot = (slot: number, units: number): { unit: number; layer: number } => ({
+  unit: slot % units,
+  layer: Math.floor(slot / units)
+})
+
+/**
+ * Slots a unit's small array may grow to: enough for the board's cards spread over the units (and a little room for new
+ * ones), never more. Doubling early on its own, a board of 2000 cards grew each array to 1024 layers for the 500 it
+ * uses, and the driver's set-up of an array that big holds a frame for about 100 ms. At least room for `layer`.
+ */
+export function smallCap(cards: number, units: number, chunk: number, layer: number): number {
+  const per = Math.ceil(cards / units)
+  const want = Math.ceil((per + 32) / 32) * 32
+  return Math.min(chunk, Math.max(32, want, layer + 1))
+}
+
+/** Bytes of zeros written per frame to clear a growing array's empty layers (every level of each). */
+export const CLEAR_BYTES_PER_FRAME = 512 * 1024
+
 export class SlotPool<K> {
   private slots = new Map<K, number>()
   private free: number[] = []

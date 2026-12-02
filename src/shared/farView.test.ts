@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  COPIES_PER_FRAME,
+  growTo,
+  LayerCopy,
   parseColor,
   parseShadows,
   placeholderTile,
   slotsFor,
+  smallCap,
+  smallSlot,
   SlotPool,
   SpatialIndex
 } from './farView'
@@ -127,5 +132,148 @@ describe('slotsFor', () => {
     expect(slotsFor(0, 48, 4)).toBe(4)
     expect(slotsFor(5, 48, 4)).toBe(8)
     expect(slotsFor(40, 48, 4)).toBe(48)
+  })
+})
+
+describe('growTo', () => {
+  test('no growth while under half full', () => {
+    expect(growTo(0, 32, 2048)).toBeNull()
+    expect(growTo(15, 32, 2048)).toBeNull()
+  })
+  test('doubles once past half, before it is full', () => {
+    expect(growTo(16, 32, 2048)).toBe(64)
+    expect(growTo(600, 1024, 2048)).toBe(2048)
+  })
+  test('a layer past the end gets an array that holds it', () => {
+    expect(growTo(300, 32, 2048)).toBe(512)
+  })
+  test('never past the cap, and not at all once there', () => {
+    expect(growTo(1500, 1024, 1500)).toBe(1500)
+    expect(growTo(1499, 1500, 1500)).toBeNull()
+    expect(growTo(40, 48, 48, 4)).toBeNull()
+  })
+})
+
+describe('LayerCopy', () => {
+  test('a write goes to the drawn array, to the new one once its layer is copied, past the end to the new one only', () => {
+    const c = new LayerCopy(64)
+    c.copied = 10
+    expect(c.targets(3)).toEqual({ old: true, next: true })
+    expect(c.targets(10)).toEqual({ old: true, next: false })
+    expect(c.targets(63)).toEqual({ old: true, next: false })
+    expect(c.targets(64)).toEqual({ old: false, next: true })
+  })
+  test('a frame copies within the budget, at least one layer, never past the used ones', () => {
+    const c = new LayerCopy(1024)
+    expect(c.step(1000, 6)).toBe(Math.floor(COPIES_PER_FRAME / 6))
+    expect(c.step(1000, 64)).toBe(1)
+    c.copied = 998
+    expect(c.step(1000, 6)).toBe(2)
+    c.copied = 1000
+    expect(c.step(1000, 6)).toBe(0)
+    expect(c.done(1000)).toBe(true)
+  })
+  test('with writes landing all through the copy, the new array ends up with every picture', () => {
+    // arrays as lists of which picture each layer holds; writes and copy steps interleaved at random
+    let seed = 7
+    const rand = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31
+      return seed % n
+    }
+    for (let run = 0; run < 50; run++) {
+      const from = 64
+      const old: number[] = []
+      for (let l = 0; l < 40; l++) old[l] = 1000 + l
+      let used = 40
+      const next: number[] = []
+      const truth: number[] = old.slice()
+      const c = new LayerCopy(from)
+      let pic = 0
+      while (!c.done(used) || pic < 200) {
+        if (rand(3) === 0 || c.done(used)) {
+          const layer = rand(128)
+          const p = ++pic
+          truth[layer] = p
+          const t = c.targets(layer)
+          if (t.old) {
+            old[layer] = p
+            used = Math.max(used, layer + 1)
+          }
+          if (t.next) next[layer] = p
+        } else {
+          const n = c.step(used, 6)
+          for (let i = 0; i < n; i++) next[c.copied + i] = old[c.copied + i]!
+          c.copied += n
+        }
+        if (pic >= 200 && c.done(used)) break
+      }
+      for (let l = 0; l < truth.length; l++)
+        if (truth[l] !== undefined) expect(next[l]).toBe(truth[l]!)
+    }
+  })
+})
+
+describe('LayerCopy.clearRuns', () => {
+  test('runs of empty layers, skipping those that hold a picture, within the budget', () => {
+    const c = new LayerCopy(4)
+    const holds = (l: number): boolean => l < 4 || l === 6 || l === 7
+    expect(c.clearRuns(12, holds, 3)).toEqual([
+      [4, 6],
+      [8, 9]
+    ])
+    expect(c.cleared(12)).toBe(false)
+    expect(c.clearRuns(12, holds, 10)).toEqual([[9, 12]])
+    expect(c.cleared(12)).toBe(true)
+    expect(c.clearRuns(12, holds, 10)).toEqual([])
+  })
+  test('every layer of the new array ends up holding a picture or cleared, none twice', () => {
+    const count = 300
+    const held = new Set([0, 1, 2, 50, 51, 299])
+    const c = new LayerCopy(3)
+    const seen = new Set<number>()
+    while (!c.cleared(count))
+      for (const [a, b] of c.clearRuns(count, (l) => held.has(l), 17))
+        for (let l = a; l < b; l++) {
+          expect(seen.has(l) || held.has(l)).toBe(false)
+          seen.add(l)
+        }
+    for (let l = 0; l < count; l++) expect(seen.has(l) || held.has(l)).toBe(true)
+  })
+})
+
+describe('smallSlot', () => {
+  test('slots go to the units in turn, each unit a quarter as deep', () => {
+    expect(smallSlot(0, 4)).toEqual({ unit: 0, layer: 0 })
+    expect(smallSlot(5, 4)).toEqual({ unit: 1, layer: 1 })
+    expect(smallSlot(2047, 4)).toEqual({ unit: 3, layer: 511 })
+  })
+  test('no two slots share a place', () => {
+    const seen = new Set<string>()
+    for (let s = 0; s < 8192; s++) {
+      const a = smallSlot(s, 4)
+      const k = `${a.unit}:${a.layer}`
+      expect(seen.has(k)).toBe(false)
+      seen.add(k)
+    }
+  })
+})
+
+describe('smallCap', () => {
+  test('the board spread over the units, a little room over, in steps of 32', () => {
+    expect(smallCap(2000, 4, 2048, 0)).toBe(544)
+    expect(smallCap(10, 4, 2048, 0)).toBe(64)
+    expect(smallCap(0, 4, 2048, 0)).toBe(32)
+  })
+  test('never under the layer asked for, never over the chunk', () => {
+    expect(smallCap(10, 4, 2048, 700)).toBe(701)
+    expect(smallCap(100_000, 4, 2048, 0)).toBe(2048)
+  })
+  test('with the cap, a 2000-card board never grows a unit past 544', () => {
+    let count = 32
+    for (let layer = 0; layer < 500; layer++) {
+      const to = growTo(layer, count, smallCap(2000, 4, 2048, layer))
+      if (to !== null) count = to
+    }
+    expect(count).toBeLessThanOrEqual(544)
   })
 })

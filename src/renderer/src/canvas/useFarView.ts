@@ -26,8 +26,9 @@ import {
   GL_K,
   parseColor,
   parseShadows,
-  slotsFor,
   SlotPool,
+  smallCap,
+  smallSlot,
   SpatialIndex,
   type Rgba
 } from '@shared/farView'
@@ -305,7 +306,9 @@ export function useFarView({
   /** The small picture each card shows (its content key), committed. */
   const smallHas = useRef(new Map<number, string>())
   /** Pictures in their slots, waiting for the rest of their batch. */
-  const pending = useRef<Array<{ tier: number; id: number; tagKey: string }>>([])
+  const pending = useRef<
+    Array<{ tier: number; id: number; tagKey: string; unit: number; layer: number; key: string }>
+  >([])
   /** The same, as slot keys (`id|tagKey`), for the slot pools' eviction check. */
   const pendingKeys = useRef(new Set<string>())
   const pendingSince = useRef(0)
@@ -650,8 +653,9 @@ export function useFarView({
     const sh = smallHas.current.get(id)
     const sm = sh === undefined ? undefined : smallPool.current.get(`${id}|${sh}`)
     if (sm !== undefined && (sh === key ? 2 : 0.5) > rank) {
-      it.unit = Math.floor(sm / SMALL_CHUNK)
-      it.layer = sm % SMALL_CHUNK
+      const at = smallSlot(sm, SMALL_UNITS)
+      it.unit = at.unit
+      it.layer = at.layer
       it.uvW = 1
       it.uvH = 1
       it.under = 0
@@ -895,24 +899,24 @@ export function useFarView({
               }
               tier?.area.delete(got.evicted)
             }
-            const unit = tier ? tier.unit : Math.floor(got.slot / SMALL_CHUNK)
-            const layer = tier ? got.slot : got.slot % SMALL_CHUNK
-            // The texture holds the slots in use so far, doubling as they fill (the pools hand out the lowest slot
-            // first): made at full size at once, the textures cost the board's first second about a second of the
-            // driver clearing memory a board of fifty cards never uses.
-            const arr = gg.array(
-              unit,
-              size,
-              slotsFor(layer, tier ? tier.n : SMALL_CHUNK, size >= XXL ? 4 : 32)
-            )
-            arr.put(layer, mips)
-            drop() // in the texture now
+            const { unit, layer } = tier
+              ? { unit: tier.unit, layer: got.slot }
+              : smallSlot(got.slot, SMALL_UNITS)
+            // the texture grows as its slots fill (the pools hand out the lowest slot first), in the background
+            const cap = tier
+              ? tier.n
+              : smallCap(facts.current.size, SMALL_UNITS, SMALL_CHUNK, layer)
+            gg.put(unit, size, layer, cap, size >= XXL ? 4 : 32, mips)
+            drop() // in the texture now (or waiting there for it to grow)
             if (tier && area) tier.area.set(sk, area)
             if (!pending.current.length) pendingSince.current = performance.now()
             pending.current.push({
               tier: tier ? tiers.current.indexOf(tier) : -1,
               id: t.id,
-              tagKey
+              tagKey,
+              unit,
+              layer,
+              key: sk
             })
             pendingKeys.current.add(sk)
           })
@@ -1033,23 +1037,35 @@ export function useFarView({
     // the pictures baked since the last frame, within a budget (a burst of them waits for the next frames)
     const t0 = performance.now()
     while (uploads.current.length && performance.now() - t0 < UPLOAD_MS) uploads.current.shift()!()
-    // a batch of new pictures shows all at once: when nothing more is on its way, or after COMMIT_MS at most
+    // a growing texture copies a few layers a frame (never a stall), and takes over once it has them all
+    const growing = g.stepGrowth()
+    // a batch of new pictures shows all at once: when nothing more is on its way, or after COMMIT_MS at most; one
+    // whose texture is still growing to hold it shows once it has
     if (
       pending.current.length &&
       ((baking.current.size === 0 && uploads.current.length === 0) ||
         performance.now() - pendingSince.current > COMMIT_MS)
     ) {
+      const wait: typeof pending.current = []
       for (const q of pending.current) {
+        if (!g.drawable(q.unit, q.layer)) {
+          wait.push(q)
+          continue
+        }
         ;(q.tier < 0 ? smallHas.current : tiers.current[q.tier].has).set(q.id, q.tagKey)
         picDirty.current.add(q.id)
+        pendingKeys.current.delete(q.key)
         if (q.tier < 0 && facts.current.get(q.id)?.key === q.tagKey)
           missingSmall.current.delete(q.id)
       }
-      pending.current = []
-      pendingKeys.current.clear()
-      dirty.current = true
-      landed.current = true
-      needPics.current = true
+      if (wait.length < pending.current.length) {
+        dirty.current = true
+        landed.current = true
+        needPics.current = true
+      }
+      pending.current = wait
+      // the rest go in the next batch, not one frame at a time (each batch rebuilds the cards' instances)
+      if (wait.length) pendingSince.current = performance.now()
     }
     if (dirty.current) {
       dirty.current = false
@@ -1065,6 +1081,7 @@ export function useFarView({
     if (
       uploads.current.length ||
       pending.current.length ||
+      growing ||
       gliding ||
       (dim !== dimT.current.to && dimT.current.from !== dimT.current.to)
     )

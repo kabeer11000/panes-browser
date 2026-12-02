@@ -8,7 +8,15 @@
  * sampled trilinearly, a card a tenth of its size on screen is smooth, not the speckled shimmer of a large picture
  * drawn small.
  */
-import type { Rgba, Shadow } from '@shared/farView'
+import {
+  CLEAR_BYTES_PER_FRAME,
+  COPIES_PER_FRAME,
+  growTo,
+  LayerCopy,
+  slotsFor,
+  type Rgba,
+  type Shadow
+} from '@shared/farView'
 import { packInstance, spansOf, STRIDE, type FarInstance } from '@shared/farPack'
 
 export type { FarInstance }
@@ -269,12 +277,17 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
 export class SlotArray {
   readonly tex: WebGLTexture
   readonly levels: number
+  /** One past the highest layer written: a growing array copies no more than this. */
+  used = 0
+  /** Layers that hold something (a picture, a copy, or cleared): the driver has nothing to clear in them. */
+  readonly holds: Uint8Array
   constructor(
     private readonly gl: WebGL2RenderingContext,
     readonly size: number,
     readonly count: number
   ) {
     this.levels = Math.floor(Math.log2(size)) + 1
+    this.holds = new Uint8Array(count)
     this.tex = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex)
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, this.levels, gl.RGBA8, size, size, count)
@@ -294,6 +307,8 @@ export class SlotArray {
   /** One slot's picture, level by level (the largest first; each half the one before). */
   put(layer: number, mips: Array<TexImageSource>): void {
     const gl = this.gl
+    this.used = Math.max(this.used, layer + 1)
+    this.holds[layer] = 1
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
     for (let l = 0; l < Math.min(this.levels, mips.length); l++) {
@@ -313,23 +328,50 @@ export class SlotArray {
       )
     }
   }
-  /** A bigger array holding this one's slots at the same layers, copied on the GPU (every level), this one deleted. */
-  grownTo(count: number): SlotArray {
+  /** One layer (every level) into `to` at the same layer, on the GPU, through `fb` (a read framebuffer). */
+  copyLayer(to: SlotArray, layer: number, fb: WebGLFramebuffer): void {
     const gl = this.gl
-    const next = new SlotArray(gl, this.size, count)
-    const fb = gl.createFramebuffer()
+    to.used = Math.max(to.used, layer + 1)
+    to.holds[layer] = 1
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb)
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, next.tex)
-    for (let layer = 0; layer < this.count; layer++)
-      for (let l = 0; l < this.levels; l++) {
-        const s = Math.max(1, this.size >> l)
-        gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, l, layer)
-        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, layer, 0, 0, s, s)
-      }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, to.tex)
+    for (let l = 0; l < this.levels; l++) {
+      const s = Math.max(1, this.size >> l)
+      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, l, layer)
+      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, layer, 0, 0, s, s)
+    }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-    gl.deleteFramebuffer(fb)
-    this.dispose()
-    return next
+  }
+  /** Bytes of one layer, every level. */
+  get layerBytes(): number {
+    let n = 0
+    for (let l = 0; l < this.levels; l++) n += Math.max(1, this.size >> l) ** 2 * 4
+    return n
+  }
+  /** Layers `[start, end)` cleared (every level, one write each), from `zeros` (at least the first level's bytes). */
+  clearRun(start: number, end: number, zeros: Uint8Array): void {
+    const gl = this.gl
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex)
+    // (a typed array into a 3D texture is refused with premultiplying on, which put leaves on)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    for (let l = 0; l < this.levels; l++) {
+      const s = Math.max(1, this.size >> l)
+      gl.texSubImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        l,
+        0,
+        0,
+        start,
+        s,
+        s,
+        end - start,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        zeros.subarray(0, s * s * 4 * (end - start))
+      )
+    }
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    this.holds.fill(1, start, end)
   }
   dispose(): void {
     this.gl.deleteTexture(this.tex)
@@ -349,6 +391,14 @@ export class FarGl {
   private u: Record<string, WebGLUniformLocation | null> = {}
   /** Texture arrays by unit (at most 6). */
   readonly arrays: Array<SlotArray | null> = [null, null, null, null, null, null, null, null]
+  /** Arrays growing into a bigger one, a few layers a frame (see stepGrowth), by unit. */
+  private growth: Array<{ next: SlotArray; copy: LayerCopy } | null> = []
+  /** Pictures for layers past a growing array's new end too: written once it has taken over, by unit and layer. */
+  private later: Array<Map<number, { cap: number; min: number; mips: TexImageSource[] }>> = []
+  private copyFb: WebGLFramebuffer | null = null
+  private zeros = new Uint8Array(0)
+  /** A growth started this frame: another waits for the next (one new array a frame), unless it is already full. */
+  private startedThisFrame = false
   private look: FarLook = {
     shadows: [],
     asleepSat: 1,
@@ -477,17 +527,107 @@ export class FarGl {
     gl.bindVertexArray(null)
   }
 
-  /** A texture array for `unit` with at least `count` slots, made on first use and grown as asked. */
-  array(unit: number, size: number, count: number): SlotArray {
-    const have = this.arrays[unit]
-    if (have && have.size === size && have.count >= count) return have
-    // more slots of the same size: the pictures already in it are kept
-    const a =
-      have && have.size === size && have.count < count
-        ? have.grownTo(count)
-        : (have?.dispose(), new SlotArray(this.gl, size, count))
-    this.arrays[unit] = a
-    return a
+  /**
+   * A slot's picture into `unit`'s array of `size`-px slots (`cap` slots at most, made with `min` at least). The array
+   * holds the slots in use so far and grows as they fill, in the background (stepGrowth), keeping what it holds; made at
+   * full size at once, the arrays cost the board's first second about a second of the driver clearing memory a board of
+   * fifty cards never uses. Drawn from at once when `drawable` says so; a picture past the end waits for the growth.
+   */
+  put(
+    unit: number,
+    size: number,
+    layer: number,
+    cap: number,
+    min: number,
+    mips: TexImageSource[]
+  ): void {
+    let a = this.arrays[unit]
+    if (!a || a.size !== size) {
+      a?.dispose()
+      this.growth[unit]?.next.dispose()
+      this.growth[unit] = null
+      this.later[unit]?.clear()
+      a = this.arrays[unit] = new SlotArray(this.gl, size, slotsFor(layer, cap, min))
+    }
+    const g = this.growth[unit]
+    if (g && layer >= g.next.count) {
+      // past even the growing array's end (a burst of pictures): written once it has taken over
+      ;(this.later[unit] ??= new Map()).set(layer, { cap, min, mips })
+      return
+    }
+    this.later[unit]?.delete(layer) // an older picture for this layer, still waiting, is not this one
+    if (!g && (!this.startedThisFrame || layer >= a.count)) {
+      const to = growTo(layer, a.count, cap, min)
+      if (to !== null) {
+        this.growth[unit] = { next: new SlotArray(this.gl, size, to), copy: new LayerCopy(a.count) }
+        this.startedThisFrame = true
+      }
+    }
+
+    const grow = this.growth[unit]
+    const t = grow ? grow.copy.targets(layer) : { old: true, next: false }
+    if (t.old) a.put(layer, mips)
+    if (t.next) grow!.next.put(layer, mips)
+  }
+
+  /** Whether a picture put at `layer` of `unit` is in the array drawn now (not still waiting for it to grow). */
+  drawable(unit: number, layer: number): boolean {
+    const a = this.arrays[unit]
+    return !!a && layer < a.count && !this.later[unit]?.has(layer)
+  }
+
+  /**
+   * Copy a few layers of each growing array into its bigger one (COPIES_PER_FRAME in all), and let one that has them
+   * all take over, then write the pictures that waited for it. True while there is still copying to do.
+   */
+  stepGrowth(): boolean {
+    this.startedThisFrame = false
+    let budget = COPIES_PER_FRAME
+    let more = false
+    for (let unit = 0; unit < this.growth.length; unit++) {
+      const g = this.growth[unit]
+      const a = this.arrays[unit]
+      if (!g || !a) continue
+      if (budget > 0) {
+        const n = g.copy.step(a.used, a.levels, budget)
+        if (n > 0) this.copyFb ??= this.gl.createFramebuffer()
+        for (let i = 0; i < n; i++) a.copyLayer(g.next, g.copy.copied++, this.copyFb!)
+        budget -= n * a.levels
+      }
+      if (!g.copy.done(a.used)) {
+        more = true
+        continue
+      }
+      // the new array's empty layers cleared a few at a time: drawn from with any left, the driver clears them all at
+      // once (150 ms for 2048 small slots)
+      if (!g.copy.cleared(g.next.count)) {
+        const per = g.next.layerBytes
+        const runs = g.copy.clearRuns(
+          g.next.count,
+          (l) => g.next.holds[l] === 1,
+          Math.max(1, Math.floor(CLEAR_BYTES_PER_FRAME / per))
+        )
+        for (const [start, end] of runs) {
+          const need = g.next.size * g.next.size * 4 * (end - start)
+          if (this.zeros.length < need) this.zeros = new Uint8Array(need)
+          g.next.clearRun(start, end, this.zeros)
+        }
+        if (!g.copy.cleared(g.next.count)) {
+          more = true
+          continue
+        }
+      }
+      a.dispose()
+      this.arrays[unit] = g.next
+      this.growth[unit] = null
+      const waiting = this.later[unit]
+      if (waiting?.size) {
+        this.later[unit] = new Map()
+        for (const [layer, w] of waiting) this.put(unit, g.next.size, layer, w.cap, w.min, w.mips)
+      }
+      if (this.growth[unit] || this.later[unit]?.size) more = true
+    }
+    return more
   }
 
   setLook(look: FarLook): void {
@@ -636,6 +776,8 @@ export class FarGl {
 
   dispose(): void {
     for (const a of this.arrays) a?.dispose()
+    for (const g of this.growth) g?.next.dispose()
+    if (this.copyFb) this.gl.deleteFramebuffer(this.copyFb)
     const gl = this.gl
     gl.deleteBuffer(this.inst)
     gl.deleteVertexArray(this.vao)
