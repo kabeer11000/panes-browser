@@ -309,6 +309,9 @@
 .cv-live-split .pane-frozen {
   object-fit: cover;
   object-position: left top;
+  /* a split's panes fall on fractions of a pixel and the live pages on whole ones: kept a pixel inside its pane, the
+     picture under a page never shows as a sliver of old page (its words) along the page's edge, in the gap between */
+  clip-path: inset(1px round calc(var(--radius-m) - 1px));
 }
 /* over a single page while a strip tab is dragged: the whole page is a drop target */
 .cv-live-split.cv-drop-only {
