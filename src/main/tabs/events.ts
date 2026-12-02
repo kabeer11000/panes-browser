@@ -64,7 +64,10 @@ export abstract class TabsEvents extends TabsLayout {
     // A page that closes itself (window.close(), as many download pages do once the file has started) takes its tab
     // with it, as in Chrome. Left in place the tab held a page that was gone: a frozen picture, and every action on it
     // (reload, back) failed.
+    // (Not when the window itself is going: its pages go after it, and closing their tabs then dropped them from
+    // the session being saved, and touched the destroyed window.)
     wc.once('destroyed', () => {
+      if (this.win.isDestroyed()) return
       if (!this.closedByUs.has(wc) && this.tabs.get(id) === tab) this.close(id)
     })
     // A page asking to stay (unsaved work in a form or an editor) as it is closed or left: Chrome's question. With

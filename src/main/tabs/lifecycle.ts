@@ -366,7 +366,8 @@ export abstract class TabsLifecycle extends TabsBase {
   /** Drop a tab's page. The shared inert view is never closed. */
   protected destroyView(tab: Tab): void {
     if (tab.unloaded) return
-    if (!isOffscreen(tab.view)) this.win.contentView.removeChildView(tab.view)
+    if (!isOffscreen(tab.view) && !this.win.isDestroyed())
+      this.win.contentView.removeChildView(tab.view)
     const wc = liveContents(tab) // already gone when the page closed itself
     if (!wc) return
     this.closedByUs.add(wc)
