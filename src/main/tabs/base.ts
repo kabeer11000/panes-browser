@@ -468,7 +468,10 @@ export abstract class TabsBase {
     this.pics.set(id, jpeg, !t.private && !t.tor)
     t.thumb = true
     this.send('tabs:thumb', id, this.thumbLink(id, true))
+    if (!t.private && !t.tor) this.onPicture?.()
   }
+  /** A normal tab's picture changed (the board keeps its pictures on disk for the next start: main/ai/canvas.ts). */
+  onPicture: (() => void) | null = null
 
   /** The session was saved with the board up: it comes back on the board (see restoreOrNew), until it is left. */
   protected startCanvas = false

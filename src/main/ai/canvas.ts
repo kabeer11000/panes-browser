@@ -55,6 +55,8 @@ const THUMB_BYTES_MAX = 50 * 1024 * 1024
 const SLICE_MS = 4
 /** Cache files read or written at once. */
 const IO_AT_ONCE = 8
+/** While a board is open, its new pictures are written to the cache at most this often (see pictureChanged). */
+const CACHE_EVERY_MS = 60_000
 
 /** Long loops on main pause here every few milliseconds (see timeSlicer). */
 const slicer = (): (() => Promise<void> | undefined) =>
@@ -109,6 +111,22 @@ export class CanvasService {
     // the tabs did not come back as saved: the boards drop the cards of missing tabs on their first save, so the
     // boards as they were are kept beside them first
     if (deps.tabs.sessionRecovered) this.boards.keepCopy(`before-restore-${Date.now()}`)
+    deps.tabs.onPicture = () => this.pictureChanged()
+  }
+
+  private cacheTimer: NodeJS.Timeout | null = null
+  /**
+   * A tab's picture changed while a board is open: its pictures are written to the cache within a minute. They were
+   * written only as a board opened or closed, so quitting from the board lost the session's: at the next start those
+   * cards stayed blank until their pages loaded and were pictured again. Only new pictures are written, a few at a time.
+   */
+  private pictureChanged(): void {
+    if (this.cacheTimer || !this.opened) return
+    this.cacheTimer = setTimeout(() => {
+      this.cacheTimer = null
+      if (this.opened) this.cacheThumbs(this.opened.spaceId)
+    }, CACHE_EVERY_MS)
+    this.cacheTimer.unref()
   }
 
   private get thumbDir(): string {
