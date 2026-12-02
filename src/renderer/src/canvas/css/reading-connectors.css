@@ -321,9 +321,14 @@
   min-width: 0;
   border-radius: var(--r-page);
 }
+/* a picture drawn at its own size (Expanded's shot box: the page to the pixel) never leaves the slot part empty: the
+   slot grown since it was taken (a side panel closed, the header changed), it covers the slot as any picture does,
+   instead of showing the page small beside a bare strip for the moment it stands in while switching */
 .cv-live-slot img {
   width: 100%;
   height: 100%;
+  min-width: 100%;
+  min-height: 100%;
   object-fit: cover;
   object-position: top left;
   display: block;
