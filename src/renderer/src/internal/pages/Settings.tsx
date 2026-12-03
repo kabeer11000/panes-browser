@@ -738,6 +738,16 @@ export function Settings(): React.JSX.Element {
         <div className="set-cat" data-cat="privacy" hidden={!q && cat !== 'privacy'}>
           <Group title="Privacy" id="privacy">
             <Row
+              label="Mirror my camera"
+              hint="Websites get your camera flipped, as a mirror shows you: your preview and what others in a call see match how you see yourself. Text you hold up reads backwards to them."
+            >
+              <Toggle
+                label="Mirror my camera"
+                on={s.mirrorCamera}
+                onChange={(v) => void update({ mirrorCamera: v })}
+              />
+            </Row>
+            <Row
               label="Block ads and trackers"
               hint="Filters requests at the network level on every site."
             >

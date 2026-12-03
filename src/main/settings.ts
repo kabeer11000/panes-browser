@@ -121,6 +121,7 @@ export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.smartTidy === 'boolean') out.smartTidy = patch.smartTidy
   if (typeof patch.savePowerOnBattery === 'boolean')
     out.savePowerOnBattery = patch.savePowerOnBattery
+  if (typeof patch.mirrorCamera === 'boolean') out.mirrorCamera = patch.mirrorCamera
   if (typeof patch.sharpCardPictures === 'boolean') out.sharpCardPictures = patch.sharpCardPictures
   if (typeof patch.offscreenPages === 'boolean') out.offscreenPages = patch.offscreenPages
   if (typeof patch.unloadOtherSpaces === 'boolean') out.unloadOtherSpaces = patch.unloadOtherSpaces

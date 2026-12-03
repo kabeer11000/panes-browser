@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import { mirrorShim } from '@shared/cameraMirror'
 import { PASSKEY_SHIM } from '@shared/passkeys'
 import { notifyShim } from '@shared/notify'
 import { captureShim } from '@shared/capture'
@@ -135,6 +136,16 @@ if (/^https?:$/.test(location.protocol)) {
             void ipcRenderer.on('capture:stop', (_e, kinds: string[]) => cb(kinds))
         }
       ]
+    })
+  } catch {
+    // a frame torn down as it started
+  }
+  try {
+    // the camera mirrored for the page, when the setting says so (shared/cameraMirror.ts): after the capture shim, so
+    // that one still watches the camera itself
+    contextBridge.executeInMainWorld({
+      func: mirrorShim,
+      args: [{ mirror: (): Promise<boolean> => ipcRenderer.invoke('camera:mirror') }]
     })
   } catch {
     // a frame torn down as it started

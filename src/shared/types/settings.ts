@@ -180,6 +180,8 @@ export interface Settings {
    * low-power graphics (shared/power.ts).
    */
   savePowerOnBattery: boolean
+  /** Websites get the camera mirrored, as a mirror shows you (shared/cameraMirror.ts). */
+  mirrorCamera: boolean
   /** Tabs in spaces you are not using rest (stop running) after a couple of minutes, instead of the usual wait. */
   unloadOtherSpaces: boolean
   /** Sites whose tabs are never unloaded (host names; subdomains match too). */

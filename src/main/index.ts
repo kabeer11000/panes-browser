@@ -689,6 +689,8 @@ function createWindow(): void {
   })
   for (const ses of [tabSession, privateSession, torSession]) installDevicePickers(ses)
   installBluetoothPicker()
+  // a page asks, as it opens the camera, whether to mirror it (shared/cameraMirror.ts)
+  ipcMain.handle('camera:mirror', () => settings.get().mirrorCamera)
   // pop-ups opened without a click: blocked unless the site is allowed, and offered on the card (main/popups.ts)
   registerPopupBlocker(permissionManager, (wc, url) => tabs.openBlockedPopup(wc, url))
   installCertBypass()

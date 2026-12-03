@@ -83,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxLoadedTabs: 0,
   memoryLimitMb: 0,
   savePowerOnBattery: true,
+  mirrorCamera: false,
   unloadOtherSpaces: false,
   neverUnloadSites: [],
   preloadTabs: 5,
