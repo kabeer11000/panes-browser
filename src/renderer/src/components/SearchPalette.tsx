@@ -304,6 +304,34 @@ export function SearchPalette({
     window.api.aiWarm() // the meaning search is ready by the first keystroke
   }, [])
 
+  // something dragged into the window (files from Explorer, a link or a card from Panes itself): it goes, so whatever
+  // is under it can take the drop (the board, a person to send to). Not a drag that starts here (selected text).
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+  useEffect(() => {
+    let ours = false
+    const start = (e: DragEvent): void => {
+      const t = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement
+      ours = !!t?.closest('.pal')
+    }
+    const end = (): void => {
+      ours = false
+    }
+    const enter = (): void => {
+      if (!ours) closeRef.current()
+    }
+    window.addEventListener('dragstart', start, true)
+    window.addEventListener('dragend', end, true)
+    window.addEventListener('dragenter', enter, true)
+    return () => {
+      window.removeEventListener('dragstart', start, true)
+      window.removeEventListener('dragend', end, true)
+      window.removeEventListener('dragenter', enter, true)
+    }
+  }, [])
+
   // while it is open, a page focusing itself (autofocus as it loads) cannot take the typing away from it (main)
   useEffect(() => {
     window.api.searchField(true)
