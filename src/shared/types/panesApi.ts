@@ -405,7 +405,8 @@ export interface PanesApi {
     /** A playing video's frame, taken as its tab left the screen: the card's picture until its stream comes in. */
     onStill(cb: (tabId: number, src: string) => void): () => void
     /** A page on the board opened a link in a new tab: `from` is the page, `tabId` the new tab (behind the board). */
-    onLinkOpened(cb: (from: number, tabId: number) => void): () => void
+    /** A page on the board opened a link: `behind` when it was meant for the background (middle or Ctrl-click). */
+    onLinkOpened(cb: (from: number, tabId: number, behind: boolean) => void): () => void
   }
   openInSplit(input: string): void
   switchSpace(id: number): void

@@ -30,6 +30,16 @@ export const QUICK_OPEN_MS = 400
 /** How long a tab asked for on the board waits for its card before the board makes way for the tab itself. */
 export const SHOW_CARD_WAIT = 1500
 
+/** A link a page on the board opened, waiting for its tab's card (useBoardLeave, useBoardTabSync), by the new tab. */
+export interface LinkOpened {
+  from: number
+  at: number
+  /** Meant for the background (middle or Ctrl-click): placed with its arrow, the preview and selection stay. */
+  behind: boolean
+}
+/** A link's card that has not come in this long is not waited for. */
+export const LINK_WAIT_MS = 8000
+
 /** A gesture held for the preview (see heldByPreview) with no touchpad frame for this long has ended unseen. */
 export const HELD_STALE_MS = 400
 

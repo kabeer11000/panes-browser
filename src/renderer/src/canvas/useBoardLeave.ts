@@ -11,7 +11,16 @@ import { flushSync } from 'react-dom'
 import { CARD_H, CARD_W, placeBeside, type CanvasState, type Viewport } from '@shared/ai/canvas'
 import { leaves, type LayoutNode } from '@shared/layout'
 import { addConnector } from '@shared/ai/connectors'
-import { SHOW_CARD_WAIT, type Phase, type Pos, EASE, px, type BoardLate } from './boardShared'
+import {
+  SHOW_CARD_WAIT,
+  LINK_WAIT_MS,
+  type LinkOpened,
+  type Phase,
+  type Pos,
+  EASE,
+  px,
+  type BoardLate
+} from './boardShared'
 
 /** Leaving: the chosen card grows into the page. */
 export function useBoardLeave({
@@ -68,7 +77,7 @@ export function useBoardLeave({
   late: BoardLate
 }): {
   openWaiting: (id: number) => void
-  linkOpened: RefObject<{ from: number; id: number; at: number } | null>
+  linkOpened: RefObject<Map<number, LinkOpened>>
   withLink: (s0: CanvasState, link: { from: number; id: number }) => CanvasState
   showTab: RefObject<{ id: number; at: number } | null>
   leaveRef: RefObject<(pick: number | null) => void>
@@ -141,8 +150,9 @@ export function useBoardLeave({
     []
   )
   // A page on the board opened a link in a new tab: its card goes beside the page's, joined by an arrow, and the
-  // preview moves on to it
-  const linkOpened = useRef<{ from: number; id: number; at: number } | null>(null)
+  // preview moves on to it (not for one meant for the background). Several opened quickly (middle-clicks) each get
+  // theirs: one slot held only the last, and the rest landed anywhere, with no arrow.
+  const linkOpened = useRef(new Map<number, LinkOpened>())
   /** The board with the new page's card beside the page it came from, and an arrow between them. */
   const withLink = useCallback(
     (s0: CanvasState, link: { from: number; id: number }): CanvasState => {
@@ -157,22 +167,27 @@ export function useBoardLeave({
     },
     []
   )
-  const linkNow = useCallback((): void => {
-    const link = linkOpened.current
-    const s0 = stRef.current
-    if (!link || !s0 || Date.now() - link.at > 8000 || !s0.cards.some((c) => c.id === link.id))
-      return
-    linkOpened.current = null
-    edit((cur) => withLink(cur, link), { flip: true })
-    setSel(new Set([`c:${link.id}`]))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [withLink])
+  const linkNow = useCallback(
+    (id: number): void => {
+      const link = linkOpened.current.get(id)
+      const s0 = stRef.current
+      if (!link || !s0 || !s0.cards.some((c) => c.id === id)) return
+      linkOpened.current.delete(id)
+      edit((cur) => withLink(cur, { from: link.from, id }), { flip: true })
+      if (!link.behind) setSel(new Set([`c:${id}`]))
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [withLink]
+  )
   useEffect(
     () =>
-      window.api.canvas.onLinkOpened((from, id) => {
-        linkOpened.current = { from, id, at: Date.now() }
-        showTab.current = { id, at: Date.now() }
-        linkNow() // its card may be on the board already (the tabs' update came first)
+      window.api.canvas.onLinkOpened((from, id, behind) => {
+        const now = Date.now()
+        for (const [k, l] of linkOpened.current)
+          if (now - l.at > LINK_WAIT_MS) linkOpened.current.delete(k)
+        linkOpened.current.set(id, { from, at: now, behind })
+        if (!behind) showTab.current = { id, at: now }
+        linkNow(id) // its card may be on the board already (the tabs' update came first)
       }),
     [linkNow]
   )

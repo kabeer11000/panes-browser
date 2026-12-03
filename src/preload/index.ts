@@ -268,7 +268,7 @@ const api: PanesApi = {
     onShowTab: (cb) => subscribe<[number]>('canvas:show-tab', cb),
     onRemote: (cb) => subscribe<[number, CanvasState, number]>('canvas:remote', cb),
     onStill: (cb) => subscribe<[number, string]>('canvas:still', cb),
-    onLinkOpened: (cb) => subscribe<[number, number]>('canvas:link-opened', cb)
+    onLinkOpened: (cb) => subscribe<[number, number, boolean]>('canvas:link-opened', cb)
   },
   openInSplit: (input) => ipcRenderer.send('tabs:open-in-split', input),
   switchSpace: (id) => ipcRenderer.send('spaces:switch', id),

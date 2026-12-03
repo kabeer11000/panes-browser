@@ -9,7 +9,7 @@ import {
   type TabLite
 } from '@shared/ai/canvas'
 import type { TabInfo } from '@shared/types'
-import type { Phase, Pos } from './boardShared'
+import { LINK_WAIT_MS, type LinkOpened, type Phase, type Pos } from './boardShared'
 
 /** Keeping up with the tabs. */
 export function useBoardTabSync({
@@ -38,7 +38,7 @@ export function useBoardTabSync({
   ) => boolean
   lite: () => TabLite[]
   goneAt: RefObject<Map<number, { x: number; y: number }>>
-  linkOpened: RefObject<{ from: number; id: number; at: number } | null>
+  linkOpened: RefObject<Map<number, LinkOpened>>
   withLink: (s0: CanvasState, link: { from: number; id: number }) => CanvasState
   placeNext: RefObject<{ x: number; y: number; t: number } | null>
   markFresh: (ids: number[]) => void
@@ -80,13 +80,20 @@ export function useBoardTabSync({
             goneAt.current.delete(goneAt.current.keys().next().value!)
         }
         let next = r.state
-        const link = linkOpened.current
         const want = placeNext.current
-        if (link && Date.now() - link.at < 8000 && added.includes(link.id)) {
-          linkOpened.current = null
-          placed = link.id
-          next = withLink(next, link)
-        } else if (want && Date.now() - want.t < 8000) {
+        // links pages opened: each beside its page with an arrow; one meant for the background is not selected
+        const now = Date.now()
+        const linked = new Set<number>()
+        for (const id of added) {
+          const link = linkOpened.current.get(id)
+          if (!link) continue
+          linkOpened.current.delete(id)
+          if (now - link.at >= LINK_WAIT_MS) continue
+          next = withLink(next, { from: link.from, id })
+          linked.add(id)
+          if (!link.behind) placed ??= id
+        }
+        if (linked.size === 0 && want && now - want.t < 8000) {
           const id = added.find((i) => !r.state.cards.find((c) => c.id === i)?.private)
           if (id !== undefined) {
             placeNext.current = null
@@ -97,7 +104,7 @@ export function useBoardTabSync({
         // a tab opened from another (Ctrl+T from its preview, a link, a page's own window): beside that tab's card
         for (const id of added) {
           const from = allTabs.find((t) => t.id === id)?.opener
-          if (id === placed || from === undefined) continue
+          if (id === placed || linked.has(id) || from === undefined) continue
           next = placeBeside(next, id, from)
           placed ??= id
         }

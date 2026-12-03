@@ -24,6 +24,7 @@ import { fetchIconData } from '../privateSessions'
 import { isOffscreen } from '../offscreenPage'
 import { applyIdentity, followIdentity } from '../identity'
 import { pageStays } from '../closingPage'
+import { placeAfterOpener } from '@shared/tabOrder'
 import { type Edge } from '@shared/layout'
 import { showContextMenu } from '../contextMenu'
 import { encodeJpeg } from '../jpegEncoder'
@@ -311,14 +312,10 @@ export abstract class TabsEvents extends TabsLayout {
         : showContextMenu(this.win, wc, params, {
             qr: () => void this.showQr(id),
             // "Open link in new tab" does what the setting says; the menu's other item opens it the other way
-            openTab: (u, other = false) => {
-              const behind = this.deps.settings.get().linksInBackground !== other
-              return tab.tor
-                ? this.create(u, !behind, this.activeSpaceId, undefined, true, true)
-                : tab.private
-                  ? this.create(u, !behind, this.activeSpaceId, undefined, true)
-                  : this.create(u, !behind)
-            },
+            // as a link clicked in the page does (openLink): of the page's kind, linked to it (its card is placed by it,
+            // with an arrow, on the board), in its group. Made straight here, it opened unlinked, far from its page.
+            openTab: (u, other = false) =>
+              this.openLink(u, id, this.deps.settings.get().linksInBackground !== other),
             linksInBackground: this.deps.settings.get().linksInBackground,
             // a Tor page offers a new Tor tab, never a private one: that would take the link out of Tor
             otherKind: (() => {
@@ -656,9 +653,10 @@ export abstract class TabsEvents extends TabsLayout {
       { view, url },
       from
     )
-    if (onBoard) this.send('canvas:link-opened', from, id)
+    if (onBoard) this.send('canvas:link-opened', from, id, behind)
     const group = this.tabs.get(from)?.groupId ?? null
     if (group !== null) this.addToGroup(id, group)
+    else this.nearOpener(id, from)
     return view
   }
 
@@ -689,10 +687,26 @@ export abstract class TabsEvents extends TabsLayout {
           ? this.create(url, false)
           : this.create(url, !behind)
     if (from !== undefined) this.setOpener(id, from)
-    if (onBoard) this.send('canvas:link-opened', from, id)
-    // A link opened from a tab in a group joins that group, at its bottom.
+    if (onBoard) this.send('canvas:link-opened', from, id, behind)
+    // A link opened from a tab in a group joins that group, at its bottom; otherwise it goes beside its tab.
     const group = from === undefined ? null : (this.tabs.get(from)?.groupId ?? null)
     if (group !== null) this.addToGroup(id, group)
+    else if (from !== undefined) this.nearOpener(id, from)
+  }
+
+  /** In the tab list, after the tab it came from and the ones already opened from it (shared/tabOrder.ts). */
+  protected nearOpener(id: number, from: number): void {
+    const own = this.own()
+    if (!own.includes(from)) return
+    if (this.tabs.get(from)?.pinned) {
+      // not among the pinned tabs: just after them, as Chrome does
+      const rest = own.filter((t) => t !== id)
+      const pinned = rest.filter((t) => this.tabs.get(t)?.pinned).length
+      rest.splice(pinned, 0, id)
+      this.reorder(rest)
+    } else this.reorder(placeAfterOpener(own, id, from, (t) => this.tabs.get(t)?.opener))
+    this.refresh()
+    this.persistSession()
   }
 
   /**
