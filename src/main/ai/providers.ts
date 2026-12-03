@@ -140,6 +140,20 @@ export function localModels(ep: Endpoint, role: 'chat' | 'embed'): ModelChoice {
   }
 }
 
+/**
+ * Apple's on-device model through Panes' helper (see ./apple). Chat only, and asked for JSON in words: the helper
+ * does not take a JSON schema.
+ */
+export function appleModels(ep: Endpoint): ModelChoice {
+  const p = ai().createOpenAICompatible({ name: 'apple', baseURL: ep.baseURL, apiKey: ep.apiKey })
+  return {
+    chat: p.chatModel('apple-on-device'),
+    structured: false,
+    embed: null,
+    embedSignature: ''
+  }
+}
+
 /** A server the person runs themselves (Ollama, LM Studio): their URL and model, their key if it wants one. */
 export function compatibleModels(s: AiSettings, keys: KeyStore): ModelChoice {
   const p = ai().createOpenAICompatible({

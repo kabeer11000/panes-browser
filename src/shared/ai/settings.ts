@@ -34,6 +34,7 @@ export function sanitizeAi(raw: unknown, current: AiSettings): AiSettings {
   const p = raw as Record<string, unknown>
   for (const key of [
     'enabled',
+    'appleIntelligence',
     'cloudForBackground',
     'titles',
     'filenames',

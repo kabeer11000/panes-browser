@@ -7,6 +7,7 @@ import {
   DEFAULT_AI_SETTINGS,
   type AiSettings,
   type AiStatus,
+  type AppleStatus,
   type ChatChoice,
   type CredentialProvider,
   type ServerStatus
@@ -82,6 +83,20 @@ const SERVER_TEXT: Record<ServerStatus['state'], string> = {
   starting: 'Starting',
   ready: 'Running',
   error: 'Stopped'
+}
+
+/** What the Apple Intelligence row says under its switch. */
+function appleHint(a: AppleStatus, on: boolean): string {
+  if (!on) return 'Off: everything runs on the model below.'
+  if (a.state === 'available')
+    return "Titles, file names and group names use Apple's model on this Mac. The model below takes over if it cannot answer."
+  if (a.state === 'unavailable')
+    return a.reason === 'appleIntelligenceNotEnabled'
+      ? 'Turn on Apple Intelligence in System Settings to use it. The model below is used meanwhile.'
+      : a.reason === 'modelNotReady'
+        ? "Apple's model is still downloading. The model below is used meanwhile."
+        : 'Not available on this Mac. The model below is used instead.'
+  return 'Checking whether this Mac has it.'
 }
 
 /** The model card's headline and detail, in words a person would use. */
@@ -342,6 +357,18 @@ export function AiSection({
             >
               <span style={{ width: `${pct}%` }} />
             </div>
+          )}
+          {local && st?.apple && (
+            <Row
+              label="Apple Intelligence (on-device)"
+              hint={appleHint(st.apple, ai.appleIntelligence)}
+            >
+              <Toggle
+                label="Apple Intelligence (on-device)"
+                on={ai.appleIntelligence}
+                onChange={(v) => setAi({ appleIntelligence: v })}
+              />
+            </Row>
           )}
           {local && st && st.supported && (
             <>

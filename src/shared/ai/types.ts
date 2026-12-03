@@ -89,6 +89,11 @@ export interface AiSettings {
   /** Master switch. Everything below does nothing while it is off. */
   enabled: boolean
   localProvider: 'local' | 'openai-compatible'
+  /**
+   * On a Mac with Apple Intelligence, short local tasks (titles, file names, group names) use Apple's on-device
+   * model, with Panes' own model as the fallback. Off: always Panes' own model. Does nothing on other systems.
+   */
+  appleIntelligence: boolean
   /** Base URL of an OpenAI-compatible server (Ollama, LM Studio), e.g. http://127.0.0.1:11434/v1 */
   compatibleUrl: string
   /** Model name to ask that server for. */
@@ -114,6 +119,7 @@ export interface AiSettings {
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   enabled: false,
   localProvider: 'local',
+  appleIntelligence: true,
   compatibleUrl: '',
   compatibleModel: '',
   cloudProvider: null,
@@ -157,6 +163,12 @@ export interface SignInStatus {
   message: string
 }
 
+export interface AppleStatus {
+  state: 'unknown' | 'downloading' | 'available' | 'unavailable'
+  /** Why it is unavailable, as the system said, or the last error. */
+  reason: string
+}
+
 export interface AiStatus {
   enabled: boolean
   /** False on a system there is no llama.cpp build for. */
@@ -183,6 +195,8 @@ export interface AiStatus {
   chatgptReauth: boolean
   /** Bytes the AI folder takes in the data folder, plus the models when they live in a folder of their own. */
   dataBytes: number
+  /** Apple Intelligence on this Mac; absent on a system that cannot have it (see shared/ai/apple.ts). */
+  apple?: AppleStatus
   /** Where the model files are kept. */
   modelsDir: string
   /** The user picked that folder (it is not the one in the data folder). */

@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'bun:test'
 // the lane alone: the SDK and the providers reach for Electron and the network
 mock.module('./sdk', () => ({ ai: () => ({}), loadAi: async () => undefined }))
 mock.module('./providers', () => ({
+  appleModels: () => null,
   cloudModels: () => null,
   compatibleModels: () => null,
   localModels: () => null

@@ -1,0 +1,36 @@
+# The Apple Intelligence helper (native/apple-ai), built on a GitHub Mac runner and put on the `apple-ai-helper`
+# release, where Panes downloads it from (pinned by sha256 in src/shared/ai/apple.ts). Run by hand only, after a
+# person has reviewed the helper:
+#
+#   gh workflow run apple-ai.yml
+#
+# Then copy the sha256 and size from the run's log into APPLE_HELPER. Until that hash is set, Panes never
+# downloads the helper.
+name: apple-ai
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # release assets
+
+jobs:
+  build:
+    runs-on: macos-26 # Xcode 26: the Foundation Models SDK
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: sh native/apple-ai/build.sh
+
+      - name: Upload
+        run: |
+          tag=apple-ai-helper
+          gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
+            gh release create "$tag" --repo "${{ github.repository }}" --prerelease \
+              --title "Apple Intelligence helper" --notes "Downloaded on demand by Panes on Macs with Apple Intelligence."
+          # a new build is a new file name (bump VERSION): a pinned hash must never change under a released Panes
+          gh release upload "$tag" native/apple-ai/dist/panes-apple-ai-v* --repo "${{ github.repository }}"

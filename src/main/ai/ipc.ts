@@ -16,6 +16,7 @@ import { AiRouter } from './router'
 import { totalmem, availableParallelism } from 'os'
 import { slowForLocal } from '@shared/ai/models'
 import { aiRoot, defaultModelsDir, dirSize, LocalRuntime } from './runtime'
+import { AppleAi } from './apple'
 import { CanvasContent } from './canvasContent'
 import { webSearch } from './canvasFind'
 import { SEARCH_ENGINES } from '@shared/settings'
@@ -50,7 +51,14 @@ export function registerAi(d: {
   const keys = new KeyStore()
   const runtime = new LocalRuntime(() => d.settings.get().aiModelsDir)
   const ai = (): AiSettings => d.settings.get().ai
-  const router = new AiRouter({ settings: ai, runtime, keys, held: () => d.tabs.boardMoving() })
+  const apple = new AppleAi()
+  const router = new AiRouter({
+    settings: ai,
+    runtime,
+    keys,
+    apple,
+    held: () => d.tabs.boardMoving()
+  })
   const index = new EmbeddingIndex(router, () => ai().localProvider === 'local')
   const features = new AiFeatures({
     router,
@@ -137,6 +145,7 @@ export function registerAi(d: {
     s.enabled && (s.semanticHistory || s.grouping || s.canvas)
   const apply = (next: AiSettings): void => {
     runtime.configure(next.enabled, next.localProvider === 'local')
+    apple.configure(next.enabled && next.localProvider === 'local' && next.appleIntelligence)
     if (prev.enabled && !next.enabled) features.forgetAll()
     else if (prev.titles !== next.titles || prev.enabled !== next.enabled) d.tabs.refresh()
     const was = wantsPages(prev)
@@ -162,6 +171,7 @@ export function registerAi(d: {
       chatgptLimited: signin.limited,
       chatgptReauth: signin.reauth,
       dataBytes: size.bytes,
+      apple: apple.status(),
       slowDevice: slowForLocal(totalmem(), availableParallelism())
     }
   }
@@ -173,6 +183,7 @@ export function registerAi(d: {
     wasInstalled = runtime.installed
   })
   wasInstalled = runtime.installed
+  apple.onChange(aiChanged)
 
   // ---- the settings page ----
   handleInternal('int:ai-status', status)
@@ -184,6 +195,7 @@ export function registerAi(d: {
   handleInternal('int:ai-remove-local', () => runtime.removeLocal())
   handleInternal('int:ai-remove-data', () => {
     features.forgetAll()
+    apple.forget() // its helper lives in the AI folder too
     runtime.removeAll()
     chat.clearAll()
   })
@@ -247,8 +259,12 @@ export function registerAi(d: {
   app.on('before-quit', () => {
     index.flush()
     runtime.stopAll()
+    apple.stop()
   })
   // app.exit() (a restart) skips before-quit: the servers must not outlive the app
-  process.on('exit', () => runtime.stopAll())
+  process.on('exit', () => {
+    runtime.stopAll()
+    apple.stop()
+  })
   return { features, runtime, router, index, chat, content }
 }

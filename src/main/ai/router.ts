@@ -1,8 +1,10 @@
 import { ai, loadAi } from './sdk'
 import { route, type Route } from '@shared/ai/policy'
+import { firstAnswer, localBackends, roleOf, type LocalBackend } from '@shared/ai/apple'
 import { parseJsonObject } from '@shared/ai/titles'
 import type { AiContext, AiSettings, AiTask } from '@shared/ai/types'
 import {
+  appleModels,
   cloudModels,
   compatibleModels,
   localModels,
@@ -10,9 +12,12 @@ import {
   type ModelChoice
 } from './providers'
 import type { LocalRuntime } from './runtime'
+import type { AppleAi } from './apple'
 
 export const LOCAL_TIMEOUT_MS = 20_000
 export const CLOUD_TIMEOUT_MS = 30_000
+/** Apple's model answers a short task in about a second; a slower one is stuck, and Panes' own model takes over. */
+export const APPLE_TIMEOUT_MS = 10_000
 const QUEUE_MAX = 20
 const WARM_EVERY_MS = 30_000
 
@@ -100,6 +105,8 @@ export class AiRouter {
       keys: KeyStore
       /** The board is moving (a pan, a zoom): background jobs wait (see Lane). */
       held?: () => boolean
+      /** Apple's on-device model, tried first for chat-role tasks on a Mac that has it. */
+      apple?: AppleAi
     }
   ) {
     this.chatLane = new Lane(deps.held)
@@ -116,20 +123,25 @@ export class AiRouter {
     console.warn(`[ai] ${key}:`, err instanceof Error ? err.message : err)
   }
 
-  private localAvailable(s: AiSettings): boolean {
-    return s.localProvider === 'openai-compatible'
-      ? s.compatibleUrl !== ''
-      : this.deps.runtime.available
+  /** This computer's models that could take a request for `role` now, in the order to try them. */
+  private backends(s: AiSettings, role: 'chat' | 'embed'): LocalBackend[] {
+    return localBackends(role, s, this.deps.apple?.ready() ?? false, this.deps.runtime.available)
   }
 
-  /** The local provider (the runtime, or the person's own server) could answer right now. */
+  private localAvailable(s: AiSettings, role: 'chat' | 'embed'): boolean {
+    return s.localProvider === 'openai-compatible'
+      ? s.compatibleUrl !== ''
+      : this.backends(s, role).length > 0
+  }
+
+  /** The local provider (the runtime, Apple's model, or the person's own server) could answer a chat task now. */
   localReady(): boolean {
-    return this.localAvailable(this.deps.settings())
+    return this.localAvailable(this.deps.settings(), 'chat')
   }
 
   decide(task: AiTask, ctx: AiContext): Route {
     const s = this.deps.settings()
-    return route(task, ctx, s, this.localAvailable(s))
+    return route(task, ctx, s, this.localAvailable(s, roleOf(task)))
   }
 
   /**
@@ -157,12 +169,42 @@ export class AiRouter {
     return localModels(await this.deps.runtime.ensure(role), role)
   }
 
+  /** The model of one of this computer's own backends (the "This computer" provider). */
+  private async localModel(b: LocalBackend, role: 'chat' | 'embed'): Promise<ModelChoice> {
+    await loadAi()
+    if (b === 'apple' && this.deps.apple) return appleModels(await this.deps.apple.ensure())
+    return localModels(await this.deps.runtime.ensure(role), role)
+  }
+
+  /**
+   * A chat-role task on "This computer": Apple's model first where there is one, then Panes' own; any error,
+   * timeout or empty answer moves on to the next (see firstAnswer). An Apple failure also rests it a while.
+   */
+  private askLocal(req: GenerateRequest): Promise<string | null> {
+    const backends = this.backends(this.deps.settings(), 'chat')
+    return firstAnswer(
+      backends,
+      async (b) =>
+        this.ask(
+          await this.localModel(b, 'chat'),
+          req,
+          b === 'apple' ? APPLE_TIMEOUT_MS : LOCAL_TIMEOUT_MS
+        ),
+      (b, err) => {
+        if (err === null) return // an answer with nothing usable in it, as from any model
+        if (b === 'apple') this.deps.apple?.failed()
+        this.warn(`${req.task} (${b})`, err)
+      }
+    )
+  }
+
   /** One short answer as the string field of a small JSON object, or null. */
   async generate(req: GenerateRequest): Promise<string | null> {
     const r = this.decide(req.task, req.ctx)
     if (r === 'deny') return null
     const timeout = r === 'cloud' ? CLOUD_TIMEOUT_MS : LOCAL_TIMEOUT_MS
     const job = async (): Promise<string | null> => {
+      if (r === 'local' && this.deps.settings().localProvider === 'local') return this.askLocal(req)
       try {
         const m = await this.model(r, 'chat')
         if (!m) return null
