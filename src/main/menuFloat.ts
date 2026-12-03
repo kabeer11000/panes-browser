@@ -88,13 +88,28 @@ class MenuFloat {
   private ensureView(): WebContentsView {
     if (this.view && !this.view.webContents.isDestroyed()) return this.view
     const view = new WebContentsView({
-      webPreferences: { sandbox: true, preload: join(__dirname, '../preload/menu.js') }
+      webPreferences: {
+        sandbox: true,
+        preload: join(__dirname, '../preload/menu.js'),
+        // hidden until a menu opens: throttled as a background page, the first menu waited ~500 ms to be drawn
+        backgroundThrottling: false
+      }
     })
     view.setBackgroundColor('#00000000')
     view.setVisible(false)
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (is.dev && devUrl) void view.webContents.loadURL(`${devUrl}/menu.html`)
     else void view.webContents.loadFile(join(__dirname, '../renderer/menu.html'))
+    // one menu drawn while the view is still hidden, then dropped: the first real one found its code, styles and fonts
+    // cold and came ~90 ms late (seq 0 is no menu's: a pick or close from it is not heard)
+    view.webContents.once('did-finish-load', () => {
+      if (view.webContents.isDestroyed() || this.open) return
+      const warm: MenuShow = { seq: 0, x: 0, y: 0, items: [{ id: 'warm', label: 'Menu' }] }
+      view.webContents.send('menu:show', warm)
+      setTimeout(() => {
+        if (!view.webContents.isDestroyed() && !this.open) view.webContents.send('menu:show', null)
+      }, 300)
+    })
     view.webContents.on('render-process-gone', () => {
       if (this.view === view) this.view = null
       this.finish()
