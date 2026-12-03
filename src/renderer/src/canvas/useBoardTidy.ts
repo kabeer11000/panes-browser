@@ -12,6 +12,7 @@ import {
   type Pos,
   TIDY_GLIDE_MS,
   NAME_WAIT_MS,
+  TIDY_WAIT_MS,
   type Named,
   withNames,
   BAR_ROOM,
@@ -111,8 +112,16 @@ export function useBoardTidy({
       const t0 = performance.now()
       let moved = true
       try {
-        const res = await window.api.canvas.cluster(spaceId)
+        const res = await Promise.race([
+          window.api.canvas.cluster(spaceId),
+          new Promise<null>((r) => setTimeout(() => r(null), TIDY_WAIT_MS))
+        ])
         const s0 = stRef.current
+        if (!res) {
+          moved = false
+          setToast({ text: 'Tidy took too long. Try again in a moment.', key: Date.now() })
+          return
+        }
         if (!s0) return
         const before = new Set(s0.frames.map((f) => f.id))
         let planned = tidy(s0, lite(), res.groups, rearrange)

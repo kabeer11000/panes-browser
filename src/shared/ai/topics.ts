@@ -1,3 +1,4 @@
+import { averageLinkage } from './cluster'
 import { clusterable, hostClusters, hostOf } from './canvas/geometry'
 import type { Group, TabLite } from './canvas/model'
 import { fallbackName, GROUP_NAME_MAX } from './grouping'
@@ -174,68 +175,6 @@ function similarity(vecs: Array<Map<string, number>>): Float32Array {
 }
 
 /**
- * Average-linkage clustering of `n` items with pairwise similarity `sim` (row-major n by n, overwritten), by the
- * nearest-neighbour chain: O(n^2), where merging the closest pair each round is O(n^3). Groups merge while their average
- * similarity is at least `threshold`. Returns groups of `minSize` or more, as item indexes.
- */
-export function averageLinkage(
-  sim: Float32Array,
-  n: number,
-  threshold: number,
-  minSize = 2
-): number[][] {
-  const live = new Array<boolean>(n).fill(true)
-  const members: number[][] = Array.from({ length: n }, (_, i) => [i])
-  let left = n
-  const chain: number[] = []
-  while (left > 1) {
-    if (chain.length === 0) chain.push(live.indexOf(true))
-    const a = chain[chain.length - 1]
-    const prev = chain.length > 1 ? chain[chain.length - 2] : -1
-    // a's nearest live item; the one before it in the chain wins a tie, so the chain always ends
-    let b = prev
-    let best = prev >= 0 ? sim[a * n + prev] : -Infinity
-    for (let c = 0; c < n; c++) {
-      if (!live[c] || c === a) continue
-      const s = sim[a * n + c]
-      if (s > best) {
-        best = s
-        b = c
-      }
-    }
-    if (b < 0 || best < threshold) {
-      // nothing is close enough to a now, and merges elsewhere never bring anything closer (average linkage): done
-      live[a] = false
-      left--
-      chain.pop()
-      continue
-    }
-    if (b !== prev) {
-      chain.push(b)
-      continue
-    }
-    // a and b are each other's nearest: merge b into a
-    chain.length -= 2
-    const sa = members[a].length
-    const sb = members[b].length
-    for (let k = 0; k < n; k++) {
-      if (!live[k] || k === a || k === b) continue
-      const s = (sa * sim[a * n + k] + sb * sim[b * n + k]) / (sa + sb)
-      sim[a * n + k] = s
-      sim[k * n + a] = s
-    }
-    members[a] = members[a].concat(members[b])
-    members[b] = []
-    live[b] = false
-    left--
-  }
-  return members
-    .filter((m) => m.length >= Math.max(2, minSize))
-    .map((m) => m.sort((x, y) => x - y))
-    .sort((x, y) => x[0] - y[0])
-}
-
-/**
  * A group's name: the word most of its tabs share (and a second one that most share too), as written in their titles.
  * The site's name when they share no word (they were grouped by site).
  */
@@ -302,3 +241,5 @@ export function topicClusters(tabs: TopicTab[], threshold = TOPIC_THRESHOLD): Gr
     (a, b) => b.ids.length - a.ids.length || a.ids[0] - b.ids[0]
   )
 }
+
+export { averageLinkage }

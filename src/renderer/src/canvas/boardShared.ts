@@ -248,6 +248,12 @@ export const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 export const TIDY_GLIDE_MS = 760
 
+/**
+ * The most a tidy waits for its groups. However main is doing (a slow model, a huge board), the board is never left
+ * "tidying" with no way out: past this it gives up and says so.
+ */
+export const TIDY_WAIT_MS = 10_000
+
 /** How long a tidy waits for the model's section names before it moves without them (they follow). */
 export const NAME_WAIT_MS = 2500
 

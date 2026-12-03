@@ -35,39 +35,94 @@ export function topK(
 
 /**
  * Groups of similar items by average-linkage agglomerative clustering: the two closest groups merge for as long
- * as their average cosine similarity stays at or above `threshold`. Only groups of `minSize` or more are returned.
- * Deterministic: indexes ascend inside a group and groups are ordered by their first index.
+ * as their average cosine similarity stays at or above `threshold`. Only groups of `minSize` (at least 2) or more are
+ * returned. Deterministic: indexes ascend inside a group and groups are ordered by their first index.
+ *
+ * O(n^2) (averageLinkage's nearest-neighbour chain). It merged the closest pair each round, re-summing every pair of
+ * groups: O(n^3), several seconds of main for a 500-tab tidy, with the window waiting on it.
  */
 export function agglomerative(
   vectors: ReadonlyArray<ArrayLike<number>>,
   threshold = GROUP_THRESHOLD,
   minSize = GROUP_MIN_SIZE
 ): number[][] {
-  const sim: number[][] = vectors.map((a) => vectors.map((b) => cosine(a, b)))
-  let groups: number[][] = vectors.map((_, i) => [i])
-  const link = (a: number[], b: number[]): number => {
-    let s = 0
-    for (const i of a) for (const j of b) s += sim[i][j]
-    return s / (a.length * b.length)
+  const n = vectors.length
+  const unit = vectors.map((v) => {
+    const l = norm(v)
+    const u = new Float32Array(v.length)
+    if (l > 0) for (let i = 0; i < v.length; i++) u[i] = v[i] / l
+    return u
+  })
+  const sim = new Float32Array(n * n)
+  for (let i = 0; i < n; i++) {
+    sim[i * n + i] = 1
+    for (let j = i + 1; j < n; j++) {
+      const s = dot(unit[i], unit[j])
+      sim[i * n + j] = s
+      sim[j * n + i] = s
+    }
   }
-  while (groups.length > 1) {
-    let best = -Infinity
-    let bi = -1
-    let bj = -1
-    for (let i = 0; i < groups.length; i++) {
-      for (let j = i + 1; j < groups.length; j++) {
-        const l = link(groups[i], groups[j])
-        if (l > best) {
-          best = l
-          bi = i
-          bj = j
-        }
+  return averageLinkage(sim, n, threshold, minSize)
+}
+
+/**
+ * Average-linkage clustering of `n` items with pairwise similarity `sim` (row-major n by n, overwritten), by the
+ * nearest-neighbour chain: O(n^2), where merging the closest pair each round is O(n^3). Groups merge while their average
+ * similarity is at least `threshold`. Returns groups of `minSize` or more, as item indexes.
+ */
+export function averageLinkage(
+  sim: Float32Array,
+  n: number,
+  threshold: number,
+  minSize = 2
+): number[][] {
+  const live = new Array<boolean>(n).fill(true)
+  const members: number[][] = Array.from({ length: n }, (_, i) => [i])
+  let left = n
+  const chain: number[] = []
+  while (left > 1) {
+    if (chain.length === 0) chain.push(live.indexOf(true))
+    const a = chain[chain.length - 1]
+    const prev = chain.length > 1 ? chain[chain.length - 2] : -1
+    // a's nearest live item; the one before it in the chain wins a tie, so the chain always ends
+    let b = prev
+    let best = prev >= 0 ? sim[a * n + prev] : -Infinity
+    for (let c = 0; c < n; c++) {
+      if (!live[c] || c === a) continue
+      const s = sim[a * n + c]
+      if (s > best) {
+        best = s
+        b = c
       }
     }
-    if (best < threshold) break
-    const merged = [...groups[bi], ...groups[bj]].sort((a, b) => a - b)
-    groups = groups.filter((_, i) => i !== bi && i !== bj)
-    groups.push(merged)
+    if (b < 0 || best < threshold) {
+      // nothing is close enough to a now, and merges elsewhere never bring anything closer (average linkage): done
+      live[a] = false
+      left--
+      chain.pop()
+      continue
+    }
+    if (b !== prev) {
+      chain.push(b)
+      continue
+    }
+    // a and b are each other's nearest: merge b into a
+    chain.length -= 2
+    const sa = members[a].length
+    const sb = members[b].length
+    for (let k = 0; k < n; k++) {
+      if (!live[k] || k === a || k === b) continue
+      const s = (sa * sim[a * n + k] + sb * sim[b * n + k]) / (sa + sb)
+      sim[a * n + k] = s
+      sim[k * n + a] = s
+    }
+    members[a] = members[a].concat(members[b])
+    members[b] = []
+    live[b] = false
+    left--
   }
-  return groups.filter((g) => g.length >= minSize).sort((a, b) => a[0] - b[0])
+  return members
+    .filter((m) => m.length >= Math.max(2, minSize))
+    .map((m) => m.sort((x, y) => x - y))
+    .sort((x, y) => x[0] - y[0])
 }

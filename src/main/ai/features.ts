@@ -1,10 +1,6 @@
 import type { WebContents } from 'electron'
-import {
-  fallbackName,
-  GroupSuggestionState,
-  sanitizeGroupName,
-  planGroups
-} from '@shared/ai/grouping'
+import { fallbackName, GroupSuggestionState, sanitizeGroupName } from '@shared/ai/grouping'
+import { groupVectors } from './groupVectors'
 import { inflateSync } from 'zlib'
 import { closeSync, openSync, readSync, statSync } from 'fs'
 import {
@@ -359,7 +355,7 @@ export class AiFeatures {
       const vec = index.vectorOf(c.url)
       return vec ? [{ ...c, vec }] : []
     })
-    const sets = this.groupState.remaining(spaceId, planGroups(withVec))
+    const sets = this.groupState.remaining(spaceId, await groupVectors(withVec))
     const ids = sets[0]
     if (!ids) {
       this.suggestions.delete(spaceId)

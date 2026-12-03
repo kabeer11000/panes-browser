@@ -21,8 +21,7 @@ import {
   fallbackName,
   groupNamesPrompt,
   NAMES_PER_CALL,
-  parseGroupNames,
-  planGroups
+  parseGroupNames
 } from '@shared/ai/grouping'
 import type { AiContext } from '@shared/ai/types'
 import { cleanTitle } from '@shared/ai/titles'
@@ -36,6 +35,7 @@ import type { SettingsStore } from '../settings'
 import { encodeJpeg, encodeJpegs, type JpegOutput } from '../jpegEncoder'
 import type { TabManager } from '../tabs'
 import { openBoardStore } from './boardStore'
+import { groupVectors } from './groupVectors'
 import { canvasBridge } from './canvasAssistant'
 import { CanvasContent } from './canvasContent'
 import { registerCanvasExport } from './canvasExport'
@@ -110,7 +110,12 @@ export class CanvasService {
   readonly boot = randomBytes(6).toString('hex')
 
   constructor(
-    private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter; settings: SettingsStore }
+    private deps: {
+      tabs: TabManager
+      index: EmbeddingIndex
+      router: AiRouter
+      settings: SettingsStore
+    }
   ) {
     // the tabs did not come back as saved: the boards drop the cards of missing tabs on their first save, so the
     // boards as they were are kept beside them first
@@ -374,7 +379,7 @@ export class CanvasService {
       if (vec) withVec.push({ id: t.id, url: t.url, title: '', vec })
       else bare.push(t)
     }
-    const groups: Group[] = planGroups(withVec, CANVAS_THRESHOLD).map((ids) => ({
+    const groups: Group[] = (await groupVectors(withVec, CANVAS_THRESHOLD)).map((ids) => ({
       ids,
       name: fallbackName(withVec.filter((w) => ids.includes(w.id)).map((w) => w.url))
     }))
@@ -428,6 +433,8 @@ export class CanvasService {
       const raw = await this.deps.router.generate({
         task: 'group-name',
         ctx: NORMAL,
+        // a tidy the person pressed waits for these: ahead of the background titles, and not held while the board moves
+        priority: 'high',
         system: part.length === 1 ? GROUP_SYSTEM : GROUPS_SYSTEM,
         prompt:
           part.length === 1
