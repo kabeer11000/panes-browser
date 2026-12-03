@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatInfo, ChatModelOption } from '@shared/types'
 import { ChevronIcon } from '../icons'
 import { Presence } from '../Presence'
+import { useFocusReturn } from '@renderer/hooks/useFocusReturn'
 
 /** The model chat uses: shown in the header, a menu of what is set up (and, disabled, what is not). */
 export function ModelPicker({ info }: { info: ChatInfo }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  useFocusReturn(root, open)
 
   useEffect(() => {
     if (!open) return

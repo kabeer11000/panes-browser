@@ -4,7 +4,7 @@ import { dispatchClip, getClip } from '@renderer/tabClip'
 import { marksOf, moveMarks, SHAPE_KINDS, withGroups, type ShapeKind } from '@shared/ai/canvasMarks'
 import { type Tool } from './Toolbar'
 import type { BoardClip } from './useBoardClip'
-import { type Phase, type Pos, isEditable } from './boardShared'
+import { type Phase, type Pos, isControl, isEditable } from './boardShared'
 
 /** The keyboard. */
 export function useBoardKeys({
@@ -75,6 +75,9 @@ export function useBoardKeys({
 }): void {
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
+      // a focused button or link is pressed by them: the board's own Enter (open the card) and Space (the hand) made
+      // every button of its bars unusable from the keyboard
+      if ((e.key === 'Enter' || e.key === ' ') && isControl(e.target)) return
       if (e.key === ' ' && !isEditable(e.target)) {
         spaceHeld.current = true
         root.current?.classList.add('hand')

@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react'
+import { useFocusReturn } from '@renderer/hooks/useFocusReturn'
 
 /** How many of these menus are open now. */
 let openMenus = 0
@@ -10,13 +11,14 @@ export const menuTook = (e: KeyboardEvent): boolean => e.defaultPrevented || ope
 
 /**
  * A small open menu closes like any menu: a press anywhere outside `ref` (on the board, another control, the page),
- * Escape, or the window losing focus. Listens only while it is open.
+ * Escape, or the window losing focus. Listens only while it is open. The keyboard goes back where it was when it closes.
  */
 export function useDismiss(
   open: boolean,
   ref: RefObject<HTMLElement | null>,
   close: () => void
 ): void {
+  useFocusReturn(ref, open)
   useEffect(() => {
     if (!open) return
     openMenus++

@@ -5,6 +5,7 @@ import type { BrowseWith, Space, SpaceMode } from '@shared/types'
 import { SpaceAvatar, SpaceGlyph } from './SpaceAvatar'
 import { ThemePicker } from './ThemePicker'
 import { ShareSection } from './ShareSection'
+import { useFocusReturn } from '@renderer/hooks/useFocusReturn'
 
 const BROWSE: Array<{ value: BrowseWith | null; label: string; title: string }> = [
   { value: null, label: 'Default', title: 'As set in Settings' },
@@ -40,6 +41,7 @@ export function SpacePopover({
   onClose
 }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  useFocusReturn(ref)
   const [confirming, setConfirming] = useState(false)
   const [icons, setIcons] = useState(false)
   const [custom, setCustom] = useState(false)

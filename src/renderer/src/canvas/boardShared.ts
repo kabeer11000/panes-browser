@@ -300,6 +300,13 @@ export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi,
 export const isEditable = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
+/**
+ * A control that Enter and Space press (a button, a link) with the keyboard on it: reached from the keyboard
+ * (:focus-visible), so a button merely clicked last keeps no hold on the board's own Enter and Space.
+ */
+export const isControl = (t: EventTarget | null): boolean =>
+  t instanceof Element && t.matches(':focus-visible') && !!t.closest('button, a[href], summary')
+
 /** Where every card and section is (and how big a section is): a tidy that would change none of it is not run. */
 export const layoutKey = (s: CanvasState): string =>
   s.cards.map((c) => `${c.id}:${c.x},${c.y},${c.frame}`).join(';') +
@@ -327,13 +334,6 @@ export const positionsOf = (s: CanvasState, off?: Pos): Pos => {
   return out
 }
 
-/** A selection key ('c:12', 'f:f2', 'n:n3', 'm:m4') as an object reference. */
-export const parseKey = (k: string): Ref | null => {
-  const id = k.slice(2)
-  if (k[0] === 'c') return { kind: 'card', id: Number(id) }
-  if (k[0] === 'f') return { kind: 'frame', id }
-  if (k[0] === 'n') return { kind: 'note', id }
-  if (k[0] === 'm') return { kind: 'mark', id }
 /**
  * How big every card, section and note is, and the split view's box, by key: what a glide needs to tell whether it
  * would be seen, read from the state rather than the elements (offsetWidth after the board changed laid out the whole
@@ -349,6 +349,13 @@ export const sizesOf = (s: CanvasState): Map<string, { w: number; h: number }> =
   return out
 }
 
+/** A selection key ('c:12', 'f:f2', 'n:n3', 'm:m4') as an object reference. */
+export const parseKey = (k: string): Ref | null => {
+  const id = k.slice(2)
+  if (k[0] === 'c') return { kind: 'card', id: Number(id) }
+  if (k[0] === 'f') return { kind: 'frame', id }
+  if (k[0] === 'n') return { kind: 'note', id }
+  if (k[0] === 'm') return { kind: 'mark', id }
   return null
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { matchCommands } from '@shared/ai/canvasCommands'
+import { useFocusReturn } from '@renderer/hooks/useFocusReturn'
 
 export interface Command {
   id: string
@@ -38,6 +39,7 @@ export function CommandMenu({
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const box = useRef<HTMLDivElement>(null)
+  useFocusReturn(box)
   const list = useMemo(() => {
     const found = matchCommands(q, commands)
     // a preset can take a topic after its name ("trip lisbon in may"): match on the first word too
