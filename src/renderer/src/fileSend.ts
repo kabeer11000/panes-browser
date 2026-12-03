@@ -128,6 +128,9 @@ const connection = async (): Promise<RTCPeerConnection> =>
 const pieceSize = (pc: RTCPeerConnection): number =>
   Math.max(CHUNK, Math.min(256 * 1024, pc.sctp?.maxMessageSize || CHUNK))
 
+/** Most bytes queued on a file's line at once. */
+const MAX_IN_FLIGHT = 8 << 20
+
 /**
  * Send `file` as transfer `id` to `to`, who is waiting for it: the offer, the line, the pieces. The entry `id` in
  * `sending` follows it; `end` is how it stops.
@@ -153,25 +156,29 @@ async function serve(
   }
   const ch = conn.createDataChannel('file', { ordered: true })
   ch.binaryType = 'arraybuffer'
-  ch.bufferedAmountLowThreshold = 4 << 20
+  ch.bufferedAmountLowThreshold = 2 << 20
   // the other side says "done" once everything is written down
   ch.onmessage = (m) => m.data === 'done' && end('sent')
   ch.onclose = () => end('failed')
   ch.onopen = async () => {
     const step = pieceSize(conn)
     let shown = 0
-    for (let at = 0; at < file.size && !over();) {
-      // keep some MB in flight: no more piles up in memory, no less leaves the line idle
-      if (ch.bufferedAmount > 16 << 20)
-        await new Promise((r) => ch.addEventListener('bufferedamountlow', r, { once: true }))
-      if (over() || ch.readyState !== 'open') return
-      const piece = await file.slice(at, at + step).arrayBuffer()
-      ch.send(piece)
-      at += piece.byteLength
-      if (Date.now() - shown > 200 || at === file.size) {
-        shown = Date.now()
-        update(id, { sent: at })
+    try {
+      for (let at = 0; at < file.size && !over();) {
+        // keep some MB in flight, well under Chromium's 16 MB send queue (past it, send() throws and the file stalls)
+        if (ch.bufferedAmount + step > MAX_IN_FLIGHT)
+          await new Promise((r) => ch.addEventListener('bufferedamountlow', r, { once: true }))
+        if (over() || ch.readyState !== 'open') return
+        const piece = await file.slice(at, at + step).arrayBuffer()
+        ch.send(piece)
+        at += piece.byteLength
+        if (Date.now() - shown > 200 || at === file.size) {
+          shown = Date.now()
+          update(id, { sent: at })
+        }
       }
+    } catch {
+      end('failed', 'cancel')
     }
   }
   await conn.setLocalDescription(await conn.createOffer())

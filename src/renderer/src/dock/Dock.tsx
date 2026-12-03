@@ -525,7 +525,8 @@ function FanRow({
                 </svg>
               </button>
             )}
-            {(d.state === 'interrupted' || d.state === 'cancelled') && (
+            {/* a file from someone in a shared space has no link to fetch again */}
+            {(d.state === 'interrupted' || d.state === 'cancelled') && d.url && (
               <button
                 type="button"
                 title="Retry"
