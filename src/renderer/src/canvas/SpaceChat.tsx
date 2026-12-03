@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { SpaceChat as Chat, SharePerson } from '@shared/types'
 import {
@@ -12,6 +12,7 @@ import {
   type ChatMessage
 } from '@shared/share/chat'
 import { formatBytes } from '@shared/downloads'
+import { reuse } from '@shared/reuse'
 import { useShareState } from '@renderer/components/useShare'
 import { InlineMarkdown } from '@renderer/components/chat/Markdown'
 import { useFormatKeys } from '@renderer/hooks/useFormatKeys'
@@ -51,7 +52,11 @@ function useChat(spaceId: number, shared: boolean): Chat | null {
     if (!shared || !share?.chat) return
     let alive = true
     void share.chat(spaceId).then((c) => alive && c && setGot({ id: spaceId, chat: c }))
-    const off = share.onChat((id, c) => id === spaceId && setGot({ id, chat: c }))
+    // unchanged messages keep their objects (shared/reuse.ts): the memoised rows skip them
+    const off = share.onChat(
+      (id, c) =>
+        id === spaceId && setGot((g) => ({ id, chat: g?.id === id ? reuse(g.chat, c) : c }))
+    )
     return () => {
       alive = false
       off()
@@ -134,7 +139,9 @@ function FileMsg({
   )
 }
 
-function Messages({
+// Memoised, and each message a memoised row: typing in the box, a share push (people, presence) or a new message
+// re-rendered every message (its markdown parsed again) for each keystroke and each push.
+const Messages = memo(function Messages({
   messages,
   me,
   spaceId,
@@ -158,9 +165,8 @@ function Messages({
   const tick = (): void => setNow(Date.now())
   /** The message being edited here, and its words so far. */
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
-  const share = window.api.share
   const save = (): void => {
-    if (editing?.text.trim()) share?.editChat(spaceId, editing.id, editing.text)
+    if (editing?.text.trim()) window.api.share?.editChat(spaceId, editing.id, editing.text)
     setEditing(null)
   }
   return (
@@ -189,104 +195,144 @@ function Messages({
             </div>
           )
         const edit = editing?.id === r.m.id && !r.m.deleted ? editing : null
-        const canEdit = !edit && canChange('edit', r.m, me, now)
-        const canDel = !edit && canChange('del', r.m, me, now)
         return (
-          <div
+          <MessageRow
             key={r.m.id}
-            className={
-              'cv-chat-msg' +
-              (r.mine ? ' mine' : '') +
-              (r.first ? ' first' : '') +
-              (r.last ? ' last' : '')
-            }
-          >
-            {!r.mine && (
-              <span className="cv-chat-avatar" aria-hidden="true">
-                {r.first && <Face name={r.m.name} color={r.m.color} size={26} />}
-              </span>
-            )}
-            <div className="cv-chat-body">
-              {r.first && (
-                <div className="cv-chat-who">
-                  {!r.mine && <b style={{ color: r.m.color }}>{r.m.name}</b>}
-                  <time>{time(r.m.at)}</time>
-                </div>
-              )}
-              {r.m.deleted ? (
-                <p className="cv-chat-gone">{DELETED_TEXT}</p>
-              ) : edit ? (
-                <div className="cv-chat-editing">
-                  <textarea
-                    autoFocus
-                    rows={2}
-                    value={edit.text}
-                    maxLength={2000}
-                    aria-label="Edit message"
-                    onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => setEditing({ id: r.m.id, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      e.stopPropagation()
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault()
-                        save()
-                      } else if (e.key === 'Escape') setEditing(null)
-                    }}
-                  />
-                  <small>Enter to save, Esc to cancel</small>
-                </div>
-              ) : r.m.file ? (
-                <FileMsg m={r.m} mine={r.mine} spaceId={spaceId} people={people} />
-              ) : (
-                <p title={r.first ? undefined : time(r.m.at)}>
-                  <InlineMarkdown text={r.m.text} />
-                  {r.m.edited !== undefined && (
-                    <span className="cv-chat-edited" title={`Edited ${time(r.m.edited)}`}>
-                      edited
-                    </span>
-                  )}
-                </p>
-              )}
-            </div>
-            {(canEdit || canDel) && (
-              <span className="cv-chat-acts">
-                {canEdit && (
-                  <button
-                    type="button"
-                    title="Edit"
-                    aria-label="Edit message"
-                    onClick={() => setEditing({ id: r.m.id, text: r.m.text })}
-                  >
-                    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
-                      <path
-                        d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        fill="none"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </button>
-                )}
-                {canDel && (
-                  <button
-                    type="button"
-                    title={r.mine ? 'Delete' : 'Delete for everyone'}
-                    aria-label={r.mine ? 'Delete message' : `Delete ${r.m.name}'s message`}
-                    onClick={() => share?.deleteChat(spaceId, r.m.id)}
-                  >
-                    <TrashGlyph />
-                  </button>
-                )}
-              </span>
-            )}
-          </div>
+            m={r.m}
+            mine={r.mine}
+            first={r.first}
+            last={r.last}
+            canEdit={!edit && canChange('edit', r.m, me, now)}
+            canDel={!edit && canChange('del', r.m, me, now)}
+            edit={edit}
+            spaceId={spaceId}
+            // only a file's row shows who has it
+            people={r.m.file ? people : NOBODY}
+            setEditing={setEditing}
+            onSave={edit ? save : undefined}
+          />
         )
       })}
     </div>
   )
-}
+})
+
+const MessageRow = memo(function MessageRow({
+  m,
+  mine,
+  first,
+  last,
+  canEdit,
+  canDel,
+  edit,
+  spaceId,
+  people,
+  setEditing,
+  onSave
+}: {
+  m: ChatMessage
+  mine: boolean
+  first: boolean
+  last: boolean
+  canEdit: boolean
+  canDel: boolean
+  /** Being edited here: its words so far. */
+  edit: { id: string; text: string } | null
+  spaceId: number
+  people: SharePerson[]
+  setEditing: (e: { id: string; text: string } | null) => void
+  /** Given while it is being edited. */
+  onSave?: () => void
+}): React.JSX.Element {
+  return (
+    <div
+      className={
+        'cv-chat-msg' + (mine ? ' mine' : '') + (first ? ' first' : '') + (last ? ' last' : '')
+      }
+    >
+      {!mine && (
+        <span className="cv-chat-avatar" aria-hidden="true">
+          {first && <Face name={m.name} color={m.color} size={26} />}
+        </span>
+      )}
+      <div className="cv-chat-body">
+        {first && (
+          <div className="cv-chat-who">
+            {!mine && <b style={{ color: m.color }}>{m.name}</b>}
+            <time>{time(m.at)}</time>
+          </div>
+        )}
+        {m.deleted ? (
+          <p className="cv-chat-gone">{DELETED_TEXT}</p>
+        ) : edit ? (
+          <div className="cv-chat-editing">
+            <textarea
+              autoFocus
+              rows={2}
+              value={edit.text}
+              maxLength={2000}
+              aria-label="Edit message"
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  onSave?.()
+                } else if (e.key === 'Escape') setEditing(null)
+              }}
+            />
+            <small>Enter to save, Esc to cancel</small>
+          </div>
+        ) : m.file ? (
+          <FileMsg m={m} mine={mine} spaceId={spaceId} people={people} />
+        ) : (
+          <p title={first ? undefined : time(m.at)}>
+            <InlineMarkdown text={m.text} />
+            {m.edited !== undefined && (
+              <span className="cv-chat-edited" title={`Edited ${time(m.edited)}`}>
+                edited
+              </span>
+            )}
+          </p>
+        )}
+      </div>
+      {(canEdit || canDel) && (
+        <span className="cv-chat-acts">
+          {canEdit && (
+            <button
+              type="button"
+              title="Edit"
+              aria-label="Edit message"
+              onClick={() => setEditing({ id: m.id, text: m.text })}
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+                <path
+                  d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
+          {canDel && (
+            <button
+              type="button"
+              title={mine ? 'Delete' : 'Delete for everyone'}
+              aria-label={mine ? 'Delete message' : `Delete ${m.name}'s message`}
+              onClick={() => window.api.share?.deleteChat(spaceId, m.id)}
+            >
+              <TrashGlyph />
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  )
+})
 
 function TrashGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
   return (

@@ -772,13 +772,24 @@ button {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: linear-gradient(100deg, transparent 30%, var(--surface-hover) 50%, transparent 70%) 0
-    0 / 250% 100% no-repeat var(--stage-bg);
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--stage-bg);
   color: var(--fg-dim);
   font-size: var(--fs-m);
   pointer-events: none;
 }
-.pane-wait.loading {
+/* the sweep is its own layer moved by translate (see .cv-shimmer): a moving background repainted the whole pane each
+   frame while the page loaded */
+.pane-wait.loading::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  width: 250%;
+  background: linear-gradient(100deg, transparent 30%, var(--surface-hover) 50%, transparent 70%);
   animation: pane-shimmer 1.4s ease-in-out infinite;
 }
 .pane-wait .favicon {
@@ -788,14 +799,14 @@ button {
 }
 @keyframes pane-shimmer {
   from {
-    background-position: 150% 0;
+    translate: -90% 0;
   }
   to {
-    background-position: -50% 0;
+    translate: 30% 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pane-wait {
+  .pane-wait::before {
     animation: none;
   }
 }

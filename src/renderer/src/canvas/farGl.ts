@@ -276,6 +276,27 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
   return s
 }
 
+/**
+ * The context's anisotropic filtering (its extension and the most it allows), asked once per context: getParameter
+ * waits for the graphics process to finish everything queued before it, so asked as each array was made it waited for
+ * the array's own storage (texStorage3D) to be allocated, seconds on a software GPU with the window's thread held.
+ */
+const anisoOf = new WeakMap<
+  WebGL2RenderingContext,
+  { ext: EXT_texture_filter_anisotropic; max: number } | null
+>()
+function aniso(
+  gl: WebGL2RenderingContext
+): { ext: EXT_texture_filter_anisotropic; max: number } | null {
+  let a = anisoOf.get(gl)
+  if (a === undefined) {
+    const ext = gl.getExtension('EXT_texture_filter_anisotropic')
+    a = ext ? { ext, max: gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number } : null
+    anisoOf.set(gl, a)
+  }
+  return a
+}
+
 /** A texture array of square slots, each with its full mip chain. */
 export class SlotArray {
   readonly tex: WebGLTexture
@@ -299,13 +320,9 @@ export class SlotArray {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     // a picture box is taller than wide but its slot is square: without this the blurrier level of the two is used
-    const aniso = gl.getExtension('EXT_texture_filter_anisotropic')
-    if (aniso)
-      gl.texParameterf(
-        gl.TEXTURE_2D_ARRAY,
-        aniso.TEXTURE_MAX_ANISOTROPY_EXT,
-        Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number)
-      )
+    const af = aniso(gl)
+    if (af)
+      gl.texParameterf(gl.TEXTURE_2D_ARRAY, af.ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, af.max))
   }
   /** One slot's picture, level by level (the largest first; each half the one before). */
   put(layer: number, mips: Array<TexImageSource>): void {
@@ -442,6 +459,7 @@ export class FarGl {
       e.preventDefault()
       this.lost = true
     })
+    aniso(gl) // asked while nothing is queued yet, so it waits for nothing
     // Compiled and linked on the driver's own threads (KHR_parallel_shader_compile): asking for the status, or for a
     // uniform, before it is done waits for it right here, and that held the board's first frames for about a second.
     this.parallel = gl.getExtension('KHR_parallel_shader_compile')

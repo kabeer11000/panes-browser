@@ -334,6 +334,21 @@ export const parseKey = (k: string): Ref | null => {
   if (k[0] === 'f') return { kind: 'frame', id }
   if (k[0] === 'n') return { kind: 'note', id }
   if (k[0] === 'm') return { kind: 'mark', id }
+/**
+ * How big every card, section and note is, and the split view's box, by key: what a glide needs to tell whether it
+ * would be seen, read from the state rather than the elements (offsetWidth after the board changed laid out the whole
+ * board, then and there).
+ */
+export const sizesOf = (s: CanvasState): Map<string, { w: number; h: number }> => {
+  const out = new Map<string, { w: number; h: number }>()
+  for (const c of s.cards) out.set(`c${c.id}`, cardBox(c))
+  for (const f of s.frames) out.set(`f${f.id}`, f)
+  for (const n of s.notes) out.set(`n${n.id}`, n)
+  const box = s.split ? splitBox(s, s.split) : null
+  if (box) out.set('split', box)
+  return out
+}
+
   return null
 }
 

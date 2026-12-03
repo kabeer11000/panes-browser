@@ -1300,15 +1300,11 @@ export function useFarView({
       const over = (e.target as Element | null)?.closest?.(
         '.cv-card[data-cid]'
       ) as HTMLElement | null
-      setHot(
-        over
-          ? Number(over.dataset.cid)
-          : !boardMoving() && !e.buttons
-            ? at(e.clientX, e.clientY)
-            : null
-      )
-      if (boardMoving() || e.buttons) return
-      const id = over ? Number(over.dataset.cid) : at(e.clientX, e.clientY)
+      const still = !boardMoving() && !e.buttons
+      // looked up once: each lookup measures the board (a layout, when something changed since the last frame)
+      const id = over ? Number(over.dataset.cid) : still ? at(e.clientX, e.clientY) : null
+      setHot(id)
+      if (!still) return
       if (id === hoverRef.current) {
         window.clearTimeout(leave)
         return

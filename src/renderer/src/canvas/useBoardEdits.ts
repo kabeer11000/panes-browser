@@ -27,7 +27,7 @@ import { farBridge } from './farBridge'
 import { springAnimate } from '@renderer/motion'
 import { SPRINGS, springCurve } from '@shared/spring'
 import { staggerDelay } from '@shared/boardPhysics'
-import { type Phase, type Pos, UNDO_MAX, positionsOf, keyOf, lowFx } from './boardShared'
+import { type Phase, type Pos, UNDO_MAX, positionsOf, sizesOf, keyOf, lowFx } from './boardShared'
 
 /** State edits: every change to the board goes through these, with undo. */
 export function useBoardEdits({
@@ -315,6 +315,7 @@ export function useBoardEdits({
     }
     const seen = (x: number, y: number, w: number, h: number): boolean =>
       x < sight.r && x + w > sight.l && y < sight.b && y + h > sight.t
+    const sizes = sizesOf(st)
     root.current
       .querySelectorAll<HTMLElement>('[data-cid],[data-fid],[data-nid],[data-splitbox]')
       .forEach((el) => {
@@ -352,8 +353,7 @@ export function useBoardEdits({
         const dx = from.x - to.x
         const dy = from.y - to.y
         if (dx === 0 && dy === 0) return
-        const w = el.offsetWidth
-        const h = el.offsetHeight
+        const { w, h } = sizes.get(key) ?? { w: CARD_W, h: CARD_H }
         if (!seen(to.x, to.y, w, h) && !seen(from.x, from.y, w, h)) return
         // its picture drawn by the GPU layer (useFarView): the layer glides that, the element its words and buttons
         const drawn = el.hasAttribute('data-pic')

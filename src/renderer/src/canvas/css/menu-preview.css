@@ -306,6 +306,8 @@
 /* the sidebar or the top bar is out over the board: one backdrop layer blurs and dims everything under it (the
    board, marks, card toolbars) in a single composited pass. Filtering the board itself re-rasterised every card and
    broke their own backdrop blurs; the chrome above (bars, menus, popovers, z >= 12) stays crisp and fully opaque. */
+/* Hidden, it has no blur and is not drawn: a backdrop blur at opacity 0 is still worked out every frame, under the
+   whole board (where the window is drawn in software, half of each frame of a pan). Going out, both wait for the fade. */
 .cv::after {
   content: '';
   position: absolute;
@@ -313,12 +315,18 @@
   z-index: 10;
   pointer-events: none;
   opacity: 0;
+  visibility: hidden;
   background: rgb(0 0 0 / 0.28);
-  backdrop-filter: blur(6px);
-  transition: opacity var(--dur) ease-out;
+  transition:
+    opacity var(--dur) ease-out,
+    visibility 0s var(--dur),
+    backdrop-filter 0s var(--dur);
 }
 .cv.dim::after {
   opacity: 1;
+  visibility: visible;
+  backdrop-filter: blur(6px);
+  transition: opacity var(--dur) ease-out;
 }
 
 /* ---- the board: a calm flat surface with small, quiet dots (a 1x grid fading into a 4x one with zoom) ---- */
