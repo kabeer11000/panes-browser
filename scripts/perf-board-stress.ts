@@ -24,6 +24,8 @@
  *               during a run (another person working) do not restart it, as they restart `bun run dev`
  * --ai <dir>    local AI on, as a person with it set up has it: models from <dir>, the llama.cpp runtime copied from
  *               this computer's Panes (%APPDATA%/panes/ai/runtime); titles, grouping and meaning search run for the tabs
+ * --chromium    extra Chromium switches for the run, space separated, e.g. "--use-angle=swiftshader" (a software GPU:
+ *               the worst graphics a machine can have) or "--force-device-scale-factor=1.5"
  * --hold        set up the tabs, then leave Panes running for a look instead of measuring (Ctrl+C ends it)
  * --video       an mp4 file: one tab plays it (looped, with sound) through the run, as a card that keeps changing
  * --throttle    slow the interface's CPU by this factor (CDP Emulation.setCPUThrottlingRate; 4: an older laptop)
@@ -37,7 +39,7 @@
  * A frame counts as dropped when it took longer than 17.5 ms (a 60 Hz refresh missed).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -66,6 +68,44 @@ const HOLD = flag('hold')
 const DEV_URL = str('dev-url')
 const BUILD = flag('build')
 const AI_MODELS = str('ai')
+const CHROMIUM = (str('chromium') ?? '').split(' ').filter(Boolean)
+
+/**
+ * One run at a time on this machine: a run with --build rewrites out/, which another run (or a second person's agent)
+ * may be running from. The lock holds this run's pid; one left by a run that died is taken over.
+ */
+const LOCK = join(tmpdir(), 'panes-perf-board.lock')
+function takeLock(): void {
+  for (;;) {
+    try {
+      writeFileSync(LOCK, String(process.pid), { flag: 'wx' })
+      return
+    } catch {
+      let alive = false
+      try {
+        const pid = Number(readFileSync(LOCK, 'utf8'))
+        process.kill(pid, 0)
+        alive = pid !== process.pid
+      } catch {
+        alive = false
+      }
+      if (!alive) {
+        rmSync(LOCK, { force: true })
+        continue
+      }
+      console.log('another board stress run is going: waiting for it')
+      Bun.sleepSync(5000)
+    }
+  }
+}
+if (!ATTACH) takeLock()
+process.on('exit', () => {
+  try {
+    if (readFileSync(LOCK, 'utf8') === String(process.pid)) rmSync(LOCK, { force: true })
+  } catch {
+    // not ours, or gone
+  }
+})
 /** The interface page: the dev server's root, or index.html in a build. */
 const isUi = (url: string): boolean =>
   /^http:\/\/localhost:\d+\/$/.test(url) || /^file:.*\/index\.html$/.test(url.split('#')[0])
@@ -170,9 +210,13 @@ if (!ATTACH) {
     })
   )
   if (AI_MODELS)
-    cpSync(join(process.env.APPDATA ?? '', 'panes', 'ai', 'runtime'), join(profile, 'ai', 'runtime'), {
-      recursive: true
-    })
+    cpSync(
+      join(process.env.APPDATA ?? '', 'panes', 'ai', 'runtime'),
+      join(profile, 'ai', 'runtime'),
+      {
+        recursive: true
+      }
+    )
   const env = {
     ...process.env,
     PANES_OFFSCREEN: '1',
@@ -184,27 +228,31 @@ if (!ATTACH) {
     if (b.status !== 0) throw new Error('the build failed')
   }
   dev = BUILD
-    ? spawn(join(repo, 'node_modules', 'electron', 'dist', 'electron.exe'), ['.', `--remote-debugging-port=${PORT}`], {
-        cwd: repo,
-        env,
-        stdio: 'ignore'
-      })
-    : DEV_URL
     ? spawn(
         join(repo, 'node_modules', 'electron', 'dist', 'electron.exe'),
-        ['.', `--remote-debugging-port=${PORT}`],
+        ['.', `--remote-debugging-port=${PORT}`, ...CHROMIUM],
         {
           cwd: repo,
-          env: { ...env, ELECTRON_RENDERER_URL: DEV_URL },
+          env,
           stdio: 'ignore'
         }
       )
-    : spawn('bun', ['run', 'dev', ...(VITE_CONFIG ? ['--', '-c', VITE_CONFIG] : [])], {
-        cwd: repo,
-        env,
-        stdio: 'ignore',
-        shell: true
-      })
+    : DEV_URL
+      ? spawn(
+          join(repo, 'node_modules', 'electron', 'dist', 'electron.exe'),
+          ['.', `--remote-debugging-port=${PORT}`],
+          {
+            cwd: repo,
+            env: { ...env, ELECTRON_RENDERER_URL: DEV_URL },
+            stdio: 'ignore'
+          }
+        )
+      : spawn('bun', ['run', 'dev', ...(VITE_CONFIG ? ['--', '-c', VITE_CONFIG] : [])], {
+          cwd: repo,
+          env,
+          stdio: 'ignore',
+          shell: true
+        })
   await waitForPort(180_000)
 }
 
@@ -277,7 +325,13 @@ async function openBoard(): Promise<void> {
   }
   if (!(await onBoard())) throw new Error('the board did not open')
 }
-await openBoard()
+try {
+  await openBoard()
+} catch (err) {
+  // its own Panes must not outlive it (an orphan keeps the port, and the next run attaches to the wrong one)
+  if (!ATTACH) cleanup()
+  throw err
+}
 const size = await evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })')
 const cx = Math.round(size.w / 2)
 const cy = Math.round(size.h / 2)
@@ -534,14 +588,16 @@ try {
       `${VIDEO ? ', a video playing' : ''}${AI_MODELS ? ', local AI on' : ''}${THROTTLE > 1 ? `, interface CPU /${THROTTLE}` : ''}`
   )
   if (VIDEO) {
-    await evaluate(`window.api.createTab(${JSON.stringify(`http://127.0.0.1:${pages.port}/video`)})`)
+    await evaluate(
+      `window.api.createTab(${JSON.stringify(`http://127.0.0.1:${pages.port}/video`)})`
+    )
     // tabs need a gesture to play with sound: play it as a click would
     let playing = false
     for (let i = 0; i < 40 && !playing; i++) {
       await sleep(500)
-      const t = ((await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as typeof targets).find(
-        (x) => x.type === 'page' && x.url.endsWith('/video')
-      )
+      const t = (
+        (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as typeof targets
+      ).find((x) => x.type === 'page' && x.url.endsWith('/video'))
       if (!t) continue
       const v = await connect(t.webSocketDebuggerUrl)
       const r = (await v.send('Runtime.evaluate', {
