@@ -50,7 +50,7 @@ export function registerAi(d: {
   const keys = new KeyStore()
   const runtime = new LocalRuntime(() => d.settings.get().aiModelsDir)
   const ai = (): AiSettings => d.settings.get().ai
-  const router = new AiRouter({ settings: ai, runtime, keys })
+  const router = new AiRouter({ settings: ai, runtime, keys, held: () => d.tabs.boardMoving() })
   const index = new EmbeddingIndex(router, () => ai().localProvider === 'local')
   const features = new AiFeatures({
     router,

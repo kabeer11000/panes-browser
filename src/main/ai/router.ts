@@ -18,10 +18,19 @@ const WARM_EVERY_MS = 30_000
 
 export type Priority = 'high' | 'low'
 
-/** Runs one job at a time; at most QUEUE_MAX wait, and when more come the oldest waiting one is dropped. */
-class Lane {
-  private queue: Array<{ run: () => Promise<void>; drop: () => void }> = []
+/** While the board moves, background jobs wait and check again this often. */
+const HOLD_MS = 250
+
+/**
+ * Runs one job at a time; at most QUEUE_MAX wait, and when more come the oldest waiting one is dropped. A background
+ * (low) job waits while `held` says so: a local model working through 500 new tabs' titles took the CPU and the GPU
+ * a pan or a zoom of the board needed (19% of its frames dropped on 4 cores). One already running is not stopped.
+ */
+export class Lane {
+  private queue: Array<{ run: () => Promise<void>; drop: () => void; low: boolean }> = []
   private busy = false
+
+  constructor(private held: () => boolean = () => false) {}
 
   submit<T>(job: () => Promise<T>, priority: Priority): Promise<T | null> {
     return new Promise((resolve) => {
@@ -33,7 +42,8 @@ class Lane {
             resolve(null) // the caller logged it; a failed job is no answer
           }
         },
-        drop: () => resolve(null)
+        drop: () => resolve(null),
+        low: priority === 'low'
       }
       if (priority === 'high') this.queue.unshift(entry)
       else this.queue.push(entry)
@@ -45,7 +55,13 @@ class Lane {
   private async pump(): Promise<void> {
     if (this.busy) return
     this.busy = true
-    for (let next = this.queue.shift(); next; next = this.queue.shift()) await next.run()
+    for (;;) {
+      // a high job (a person waiting) goes at once; the front is a low one only when none is queued
+      while (this.queue[0]?.low && this.held()) await new Promise((r) => setTimeout(r, HOLD_MS))
+      const next = this.queue.shift()
+      if (!next) break
+      await next.run()
+    }
     this.busy = false
   }
 }
@@ -72,8 +88,8 @@ export interface Embedded {
  * provider they chose. A call never throws: it gives an answer or null, and a failure is logged once.
  */
 export class AiRouter {
-  private chatLane = new Lane()
-  private embedLane = new Lane()
+  private chatLane: Lane
+  private embedLane: Lane
   private warned = new Set<string>()
   private lastWarm = 0
 
@@ -82,8 +98,13 @@ export class AiRouter {
       settings: () => AiSettings
       runtime: LocalRuntime
       keys: KeyStore
+      /** The board is moving (a pan, a zoom): background jobs wait (see Lane). */
+      held?: () => boolean
     }
-  ) {}
+  ) {
+    this.chatLane = new Lane(deps.held)
+    this.embedLane = new Lane(deps.held)
+  }
 
   settings(): AiSettings {
     return this.deps.settings()
