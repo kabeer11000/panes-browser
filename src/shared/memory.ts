@@ -3,6 +3,8 @@ import type { Settings } from './types'
 /** Memory saver choices; a preset is just a named pair of the two numbers below. */
 export const IDLE_CHOICES_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 240] as const
 export const MAX_LOADED_CHOICES = [0, 3, 5, 8, 12, 20, 30] as const // 0 means no limit
+/** Panes' own memory limit, MB (Settings, Memory); 0 means no limit. */
+export const MEMORY_LIMIT_CHOICES_MB = [0, 1024, 1536, 2048, 3072, 4096, 6144, 8192] as const
 export const OTHER_SPACE_IDLE_MIN = 2
 /** How many recently used tabs load in the background after a restart, so they open at once; 0 is off. */
 export const PRELOAD_CHOICES = [0, 3, 5, 10] as const
@@ -311,3 +313,14 @@ export const releaseHelper = (o: {
   now: number
   roomy: boolean
 }): boolean => o.exists && !o.visible && !o.roomy && o.now - o.lastUsedAt >= HELPER_IDLE_MS
+
+/**
+ * Over Panes' own memory limit (Settings, `memoryLimitMb`): how much to free now, MB, as memoryNeedMb does for the
+ * computer as a whole. Down to BUDGET_TARGET of the limit, not just under it, so one sweep is not followed by another
+ * as soon as a page grows again. 0: no limit, or under it.
+ */
+export const BUDGET_TARGET = 0.9
+export function budgetNeedMb(usedMb: number, limitMb: number): number {
+  if (limitMb <= 0 || usedMb <= limitMb) return 0
+  return Math.round(usedMb - limitMb * BUDGET_TARGET)
+}

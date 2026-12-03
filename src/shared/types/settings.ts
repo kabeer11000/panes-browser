@@ -173,6 +173,8 @@ export interface Settings {
   unloadIdleMin: number
   /** Most tabs kept loaded at once; 0 means no limit. */
   maxLoadedTabs: number
+  /** Most memory Panes itself may use, MB, its local AI included (MEMORY_LIMIT_CHOICES_MB); 0 means no limit. */
+  memoryLimitMb: number
   /** Tabs in spaces you are not using rest (stop running) after a couple of minutes, instead of the usual wait. */
   unloadOtherSpaces: boolean
   /** Sites whose tabs are never unloaded (host names; subdomains match too). */

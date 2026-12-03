@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   IDLE_CHOICES_MIN,
   MAX_LOADED_CHOICES,
+  MEMORY_LIMIT_CHOICES_MB,
   MEMORY_PRESETS,
   normalizeSites,
   PRELOAD_CHOICES,
@@ -172,6 +173,20 @@ export function MemorySection({ s, update }: Props): React.JSX.Element {
                 label: n === 0 ? 'No limit' : `${n} tabs`
               }))}
               onChange={(v) => void update({ maxLoadedTabs: v })}
+            />
+          </Row>
+          <Row
+            label="Limit Panes' memory"
+            hint="Past this, Panes frees memory by itself: the local AI first, then the tabs you used least, heaviest first. Pages on screen and playing are kept."
+          >
+            <Select
+              label="Limit Panes' memory"
+              value={s.memoryLimitMb}
+              options={MEMORY_LIMIT_CHOICES_MB.map((mb) => ({
+                value: mb as number,
+                label: mb === 0 ? 'No limit' : `${mb / 1024} GB`
+              }))}
+              onChange={(v) => void update({ memoryLimitMb: v })}
             />
           </Row>
           <Row

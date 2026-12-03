@@ -10,6 +10,7 @@ import {
 import {
   IDLE_CHOICES_MIN,
   MAX_LOADED_CHOICES,
+  MEMORY_LIMIT_CHOICES_MB,
   normalizeSites,
   normalizeZoom,
   PRELOAD_CHOICES
@@ -126,6 +127,9 @@ export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   }
   if ((MAX_LOADED_CHOICES as readonly unknown[]).includes(patch.maxLoadedTabs)) {
     out.maxLoadedTabs = patch.maxLoadedTabs
+  }
+  if ((MEMORY_LIMIT_CHOICES_MB as readonly unknown[]).includes(patch.memoryLimitMb)) {
+    out.memoryLimitMb = patch.memoryLimitMb
   }
   if (typeof patch.debugPanes === 'boolean') out.debugPanes = patch.debugPanes
   if ((PRELOAD_CHOICES as readonly unknown[]).includes(patch.preloadTabs)) {

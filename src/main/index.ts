@@ -377,6 +377,11 @@ function createWindow(): void {
   new FindFloat(win, tabs) // Ctrl+F in the tab view: a bar over the page's top right (findFloat.ts)
 
   const ai = registerAi({ settings, tabs, history, downloads })
+  // the local AI servers count against Panes' own memory limit, and go first when it is passed
+  tabs.setOutsideMemory({
+    mb: () => ai.runtime.memoryMb(),
+    relieve: () => ai.runtime.relieve(false)
+  })
   // files from a shared space's room, opened in a tab: sandboxed (CanvasContent.serveShared)
   tabSession.protocol.handle('panes-shared', (req) => ai.content.serveShared(req.url))
   suggester.setSemantic((q, exclude) => ai.features.semantic(q, exclude))
@@ -1233,7 +1238,9 @@ function createWindow(): void {
   registerOffscreenInput(win) // input for pages drawn off screen (OffscreenPage)
   // helper views unused a while give back their renderer processes when memory is short (releaseHelper)
   setInterval(() => {
-    const roomy = memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)
+    // over Panes' own memory limit counts as short, as the computer being short does
+    const roomy =
+      memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2) && !tabs.overMemoryLimit()
     for (const h of [tabCard, sitePanel, passwordPopover]) h.release(roomy)
     ai.runtime.relieve(roomy) // the local AI servers too (~650 MB embedder, ~2 GB chat)
   }, 60_000).unref()

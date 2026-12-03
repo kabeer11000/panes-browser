@@ -81,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   offscreenPages: false,
   unloadIdleMin: 30,
   maxLoadedTabs: 0,
+  memoryLimitMb: 0,
   unloadOtherSpaces: false,
   neverUnloadSites: [],
   preloadTabs: 5,

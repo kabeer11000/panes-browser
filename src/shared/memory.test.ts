@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { overLoadedLimit } from './memory'
+import { BUDGET_TARGET, budgetNeedMb, overLoadedLimit } from './memory'
 
 describe('overLoadedLimit', () => {
   test('only over a set limit with the saver on', () => {
@@ -416,5 +416,18 @@ describe('the pages used last stay loaded', () => {
   })
   test('off, they go like any other', () => {
     expect(pickUnloads(tabs, { ...policy, keepWarm: 0 }, now).length).toBe(6)
+  })
+})
+
+describe('budgetNeedMb', () => {
+  test('no limit, or under it: nothing to free', () => {
+    expect(budgetNeedMb(5000, 0)).toBe(0)
+    expect(budgetNeedMb(1900, 2048)).toBe(0)
+    expect(budgetNeedMb(2048, 2048)).toBe(0)
+  })
+  test('over it: down to the target share of the limit', () => {
+    expect(budgetNeedMb(2500, 2048)).toBe(Math.round(2500 - 2048 * BUDGET_TARGET))
+    // just over still frees a margin, so the next sweep does not come straight after
+    expect(budgetNeedMb(2049, 2048)).toBeGreaterThan(200)
   })
 })

@@ -28,6 +28,7 @@ import { memoryRoomy } from '@shared/memory'
 import { chatContextTokens, idleLimitMs, serverArgs } from '@shared/ai/server'
 import type { AiStatus, ServerStatus } from '@shared/ai/types'
 import { exe, fetchVerified, freePort, run, tarCommand } from '../fetchVerified'
+import { privateBytes } from '../processMemory'
 
 const ROLES: ModelRole[] = ['embed', 'chat']
 const GPU_HEALTH_MS = 15_000
@@ -427,6 +428,16 @@ export class LocalRuntime {
     s.usedAt = Date.now()
     s.idle = setTimeout(() => this.stop(role), idleLimitMs(role, totalmem(), roomyNow()))
     s.idle.unref()
+  }
+
+  /** What the running servers hold, MB (private memory; Windows only, 0 elsewhere). */
+  memoryMb(): number {
+    let bytes = 0
+    for (const r of ROLES) {
+      const pid = this.servers[r].proc?.pid
+      if (pid) bytes += privateBytes(pid)
+    }
+    return bytes / 1024 ** 2
   }
 
   /**

@@ -10,6 +10,7 @@ import {
   overLoadedLimit,
   pickRests,
   pidsToTrim,
+  budgetNeedMb,
   memoryNeedMb,
   memoryRoomy,
   pickUnloads,
@@ -41,6 +42,34 @@ const CONNECTED_RECHECK_MS = 3 * 60_000
 
 export class TabManager extends TabsCanvas {
   // ---- memory saver ----
+
+  /**
+   * Memory Panes holds outside Chromium's processes (the local AI servers), and how to give it back: told by index.ts
+   * once the AI is up. Counted against Panes' own memory limit (Settings, memoryLimitMb).
+   */
+  private outside: { mb: () => number; relieve: () => void } = { mb: () => 0, relieve: () => {} }
+  setOutsideMemory(o: { mb: () => number; relieve: () => void }): void {
+    this.outside = o
+  }
+  /** At the last sweep, Panes was over its own memory limit. */
+  private overBudget = false
+  overMemoryLimit(): boolean {
+    return this.overBudget
+  }
+
+  /**
+   * How far over its own memory limit Panes is now, MB (0: under it, or no limit). Over it, the local AI servers left
+   * idle go first (they come back in a second when asked), then the tabs make up the rest.
+   */
+  private budgetNeed(): number {
+    const limit = this.deps.settings.get().memoryLimitMb
+    if (limit <= 0) return 0
+    let kb = 0
+    for (const m of app.getAppMetrics()) kb += m.memory.privateBytes ?? m.memory.workingSetSize
+    const chromium = kb / 1024
+    if (chromium + this.outside.mb() > limit) this.outside.relieve()
+    return budgetNeedMb(chromium + this.outside.mb(), limit)
+  }
 
   protected memoryPolicy(): MemoryPolicy {
     const st = this.deps.settings.get()
@@ -137,8 +166,10 @@ export class TabManager extends TabsCanvas {
     const facts = this.memoryFacts()
     const freeMb = freemem() / 1024 ** 2
     const totalMb = totalmem() / 1024 ** 2
-    const needMb = force ? 0 : memoryNeedMb(freeMb, totalMb)
-    const roomy = !force && memoryRoomy(freeMb, totalMb)
+    const budget = force ? 0 : this.budgetNeed()
+    this.overBudget = budget > 0
+    const needMb = force ? 0 : Math.max(memoryNeedMb(freeMb, totalMb), budget)
+    const roomy = !force && !this.overBudget && memoryRoomy(freeMb, totalMb)
     const ids = pickUnloads(facts, this.memoryPolicy(), Date.now(), force, needMb, roomy)
     for (const id of ids) this.unload(id)
     if (ids.length > 0) this.refresh()
