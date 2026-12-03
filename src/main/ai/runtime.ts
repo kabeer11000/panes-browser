@@ -12,7 +12,7 @@ import {
   writeFileSync
 } from 'fs'
 import { copyFile, rename, rm } from 'fs/promises'
-import { availableParallelism, constants, setPriority, totalmem } from 'os'
+import { availableParallelism, constants, freemem, setPriority, totalmem } from 'os'
 import { basename, dirname, join, resolve } from 'path'
 import {
   cpuOnlyHolds,
@@ -24,7 +24,8 @@ import {
   type ModelSpec,
   type RuntimeBuild
 } from '@shared/ai/models'
-import { chatContextTokens, chatIdleMs, serverArgs } from '@shared/ai/server'
+import { memoryRoomy } from '@shared/memory'
+import { chatContextTokens, idleLimitMs, serverArgs } from '@shared/ai/server'
 import type { AiStatus, ServerStatus } from '@shared/ai/types'
 import { exe, fetchVerified, freePort, run, tarCommand } from '../fetchVerified'
 
@@ -33,8 +34,9 @@ const GPU_HEALTH_MS = 15_000
 // a GPU build that is still running at GPU_HEALTH_MS gets this long in all before the CPU one takes over
 const GPU_SLOW_MS = 45_000
 const CPU_HEALTH_MS = 120_000
-// both servers give their RAM back when unused; the omnibox warms the embedder again on focus
-const IDLE_MS: Record<ModelRole, number> = { chat: chatIdleMs(totalmem()), embed: 15 * 60_000 }
+// both servers give their RAM back when unused (sooner when memory is not roomy, see idleLimitMs); the omnibox warms
+// the embedder again on focus
+const roomyNow = (): boolean => memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)
 const CRASH_WINDOW_MS = 10 * 60_000
 const CRASH_LIMIT = 3
 const NOTIFY_MS = 200
@@ -52,6 +54,8 @@ interface Server {
   message: string
   starting: Promise<Endpoint> | null
   idle: NodeJS.Timeout | null
+  /** When a job last asked for it (ensure), ms since epoch. */
+  usedAt: number
   crashes: number[]
   /** Set while Panes itself is stopping the process, so its exit is not counted as a crash. */
   stopping: boolean
@@ -65,6 +69,7 @@ const newServer = (): Server => ({
   message: '',
   starting: null,
   idle: null,
+  usedAt: 0,
   crashes: [],
   stopping: false
 })
@@ -419,8 +424,21 @@ export class LocalRuntime {
   private touchIdle(role: ModelRole): void {
     const s = this.servers[role]
     if (s.idle) clearTimeout(s.idle)
-    s.idle = setTimeout(() => this.stop(role), IDLE_MS[role])
+    s.usedAt = Date.now()
+    s.idle = setTimeout(() => this.stop(role), idleLimitMs(role, totalmem(), roomyNow()))
     s.idle.unref()
+  }
+
+  /**
+   * Memory got tight after a server's last job (its idle timer was set while there was room): stop each one unused
+   * for longer than the tight limit now. Called every minute; a server starting or never used is left alone.
+   */
+  relieve(roomy: boolean): void {
+    const now = Date.now()
+    for (const r of ROLES) {
+      const s = this.servers[r]
+      if (s.proc && !s.starting && now - s.usedAt >= idleLimitMs(r, totalmem(), roomy)) this.stop(r)
+    }
   }
 
   private async start(role: ModelRole): Promise<Endpoint> {

@@ -1235,6 +1235,7 @@ function createWindow(): void {
   setInterval(() => {
     const roomy = memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)
     for (const h of [tabCard, sitePanel, passwordPopover]) h.release(roomy)
+    ai.runtime.relieve(roomy) // the local AI servers too (~650 MB embedder, ~2 GB chat)
   }, 60_000).unref()
   // the screen-share picker opens with its list already there, not half a second to a second and a half later
   setTimeout(() => permissionManager.warm(), 6_000).unref()

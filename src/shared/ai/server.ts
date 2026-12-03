@@ -20,6 +20,21 @@ export const chatContextTokens = (totalRam: number): number =>
 /** How long the chat model stays loaded after its last job: shorter on a small machine, where 2 GB is a lot. */
 export const chatIdleMs = (totalRam: number): number =>
   totalRam <= SMALL_RAM_BYTES ? 2 * 60_000 : 5 * 60_000
+/** How long the embedder stays loaded after its last job, with memory to spare. */
+export const EMBED_IDLE_MS = 15 * 60_000
+/**
+ * With memory not roomy (memoryRoomy), either server leaves after this long unused. The GPU embedder alone holds
+ * ~650 MB (Vulkan's own buffers, whatever the batch size; ~190 MB on the CPU build) and the chat model ~2 GB, more
+ * than a dozen frozen tabs; it starts again in about a second when next asked.
+ */
+export const TIGHT_IDLE_MS = 2 * 60_000
+
+/** How long a server of `role` may sit unused before it is stopped, on a machine with `totalRam` bytes. */
+export const idleLimitMs = (role: ModelRole, totalRam: number, roomy: boolean): number => {
+  const base = role === 'chat' ? chatIdleMs(totalRam) : EMBED_IDLE_MS
+  return roomy ? base : Math.min(base, TIGHT_IDLE_MS)
+}
+
 // an indexed page is at most ~1900 characters (~600 tokens); a smaller batch halves the embedder's compute buffers
 export const EMBED_TOKENS = 1024
 

@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { aiThreads, chatContextTokens, chatIdleMs, serverArgs } from './server'
+import {
+  aiThreads,
+  chatContextTokens,
+  chatIdleMs,
+  EMBED_IDLE_MS,
+  idleLimitMs,
+  serverArgs,
+  TIGHT_IDLE_MS
+} from './server'
 
 const base = { modelPath: '/m/x.gguf', port: 5123, apiKey: 'k'.repeat(64) }
 const after = (a: string[], flag: string): string => a[a.indexOf(flag) + 1]
@@ -59,6 +67,17 @@ describe('small machines', () => {
     expect(chatContextTokens(8 * GB)).toBe(4096)
     expect(chatContextTokens(16 * GB)).toBe(8192)
     expect(chatIdleMs(8 * GB)).toBeLessThan(chatIdleMs(16 * GB))
+  })
+  test('memory not roomy: both servers leave after the tight limit, never later than they would anyway', () => {
+    expect(idleLimitMs('embed', 16 * GB, true)).toBe(EMBED_IDLE_MS)
+    expect(idleLimitMs('embed', 16 * GB, false)).toBe(TIGHT_IDLE_MS)
+    expect(idleLimitMs('chat', 16 * GB, true)).toBe(chatIdleMs(16 * GB))
+    expect(idleLimitMs('chat', 16 * GB, false)).toBe(TIGHT_IDLE_MS)
+    for (const role of ['chat', 'embed'] as const)
+      for (const ram of [4, 8, 16, 64])
+        expect(idleLimitMs(role, ram * GB, false)).toBeLessThanOrEqual(
+          idleLimitMs(role, ram * GB, true)
+        )
   })
   test('the chat server gets the context it is given', () => {
     const c = serverArgs({

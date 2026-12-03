@@ -15,7 +15,7 @@ import { applyIdentity } from '../identity'
 import { torIdentity, wantsChromeIdentity, type FixedIdentity } from '@shared/identity'
 import { kindOf } from '@shared/tabkind'
 import type { PrivateKind } from '@shared/privacy'
-import { pickPreloads } from '@shared/memory'
+import { memoryRoomy, pickPreloads } from '@shared/memory'
 import { PRELOAD_LOAD_MAX_MS } from '@shared/preloadQueue'
 import { join } from 'path'
 import { leaves, removeTab, remapLayout } from '@shared/layout'
@@ -24,7 +24,7 @@ import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
 import { KeptByInputs } from '@shared/sessionText'
 import { savedTime, type SessionRow } from '@shared/sessionRows'
-import { homedir } from 'os'
+import { freemem, homedir, totalmem } from 'os'
 import { resolveInput } from '@shared/url'
 import {
   HOLD_AFTER_READY_MS,
@@ -1115,7 +1115,9 @@ export abstract class TabsLifecycle extends TabsBase {
    * After a restart, load the tabs used most recently (Settings, preloadTabs) in the background, so they open at
    * once instead of loading when picked. Opening Panes comes first: it starts only once the window is up and the
    * page on screen has loaded, then takes one tab at a time with a pause between, each hidden and throttled. Once
-   * loaded they rest like any hidden tab (caches given back, then frozen; see pickRests).
+   * loaded they rest like any hidden tab (caches given back, then frozen; see pickRests). Only with memory to spare
+   * (memoryRoomy, checked before each): short of it, a tab loaded ahead would only be unloaded again by the memory
+   * saver, its loading wasted and other programs pushed to disk meanwhile.
    */
   protected async preloadRecent(): Promise<void> {
     const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms).unref())
@@ -1150,6 +1152,7 @@ export abstract class TabsLifecycle extends TabsBase {
       // machine for ten seconds) made the board and pages on screen stutter
       await until(() => powerMonitor.getSystemIdleTime() >= PRELOAD_IDLE_S, 10 * 60_000)
       if (!t.pending || this.win.isDestroyed()) continue
+      if (!memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)) return
       t.lastShownAt = Date.now() // fresh: the memory saver does not unload it straight away
       this.ensureLoaded(id, t)
       await until(() => !t.awaiting, 10_000)
