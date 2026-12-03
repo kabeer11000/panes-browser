@@ -20,6 +20,10 @@
  * --dev-url     a dev server already running (e.g. http://localhost:5173): start only an Electron on its build, not
  *               a second `bun run dev` (a second build rewrites out/ and restarts the first copy's Electron)
  * --vite-config an electron-vite config to start with (when nothing else is running)
+ * --build       build once (electron-vite build) and run that, minified and not watched: edits made to the sources
+ *               during a run (another person working) do not restart it, as they restart `bun run dev`
+ * --ai <dir>    local AI on, as a person with it set up has it: models from <dir>, the llama.cpp runtime copied from
+ *               this computer's Panes (%APPDATA%/panes/ai/runtime); titles, grouping and meaning search run for the tabs
  * --hold        set up the tabs, then leave Panes running for a look instead of measuring (Ctrl+C ends it)
  * --video       an mp4 file: one tab plays it (looped, with sound) through the run, as a card that keeps changing
  * --throttle    slow the interface's CPU by this factor (CDP Emulation.setCPUThrottlingRate; 4: an older laptop)
@@ -33,7 +37,7 @@
  * A frame counts as dropped when it took longer than 17.5 ms (a 60 Hz refresh missed).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -60,6 +64,11 @@ const JSON_OUT = str('json')
 const VITE_CONFIG = str('vite-config')
 const HOLD = flag('hold')
 const DEV_URL = str('dev-url')
+const BUILD = flag('build')
+const AI_MODELS = str('ai')
+/** The interface page: the dev server's root, or index.html in a build. */
+const isUi = (url: string): boolean =>
+  /^http:\/\/localhost:\d+\/$/.test(url) || /^file:.*\/index\.html$/.test(url.split('#')[0])
 const VIDEO = str('video')
 const THROTTLE = num('throttle', 1)
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -99,7 +108,7 @@ async function waitForPort(ms: number): Promise<void> {
     try {
       const r = await fetch(`http://127.0.0.1:${PORT}/json`)
       const t = (await r.json()) as Array<{ type: string; url: string }>
-      if (t.some((x) => x.type === 'page' && /^http:\/\/localhost:\d+\/$/.test(x.url))) return
+      if (t.some((x) => x.type === 'page' && isUi(x.url))) return
     } catch {
       /* not up yet */
     }
@@ -142,16 +151,45 @@ if (!ATTACH) {
       onboarded: true,
       browseWith: 'canvas',
       memorySaver: MAX_LOADED > 0,
-      maxLoadedTabs: MAX_LOADED
+      maxLoadedTabs: MAX_LOADED,
+      ...(AI_MODELS
+        ? {
+            aiModelsDir: AI_MODELS,
+            ai: {
+              enabled: true,
+              localProvider: 'local',
+              titles: true,
+              filenames: true,
+              grouping: true,
+              canvas: true,
+              semanticHistory: true,
+              selectionAsk: true
+            }
+          }
+        : {})
     })
   )
+  if (AI_MODELS)
+    cpSync(join(process.env.APPDATA ?? '', 'panes', 'ai', 'runtime'), join(profile, 'ai', 'runtime'), {
+      recursive: true
+    })
   const env = {
     ...process.env,
     PANES_OFFSCREEN: '1',
     PANES_USERDATA: profile,
     REMOTE_DEBUGGING_PORT: String(PORT)
   }
-  dev = DEV_URL
+  if (BUILD) {
+    const b = spawnSync('bun', ['run', 'build:app'], { cwd: repo, stdio: 'ignore', shell: true })
+    if (b.status !== 0) throw new Error('the build failed')
+  }
+  dev = BUILD
+    ? spawn(join(repo, 'node_modules', 'electron', 'dist', 'electron.exe'), ['.', `--remote-debugging-port=${PORT}`], {
+        cwd: repo,
+        env,
+        stdio: 'ignore'
+      })
+    : DEV_URL
     ? spawn(
         join(repo, 'node_modules', 'electron', 'dist', 'electron.exe'),
         ['.', `--remote-debugging-port=${PORT}`],
@@ -204,7 +242,7 @@ const targets = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as
   url: string
   webSocketDebuggerUrl: string
 }>
-const uiTarget = targets.find((t) => t.type === 'page' && /^http:\/\/localhost:\d+\/$/.test(t.url))
+const uiTarget = targets.find((t) => t.type === 'page' && isUi(t.url))
 if (!uiTarget) throw new Error('no interface page')
 const ui = await connect(uiTarget.webSocketDebuggerUrl)
 const version = (await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json()) as {
@@ -282,7 +320,7 @@ interface ProcSample {
 /** Processes of this Panes: the main one (its debugging port on the command line) and its children, by kind. */
 function processes(): ProcSample {
   const ps = `$m = Get-CimInstance Win32_Process -Filter "name='electron.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port=${PORT}' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1
-if ($m) { Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $m.ProcessId -or $_.ParentProcessId -eq $m.ProcessId } | ForEach-Object { $t = if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; if ($_.CommandLine -match '--utility-sub-type=([A-Za-z.]+)') { $t = $t + ':' + ($Matches[1] -split '\\.')[-1] }; "$t|$([long]$_.PrivatePageCount)|$([long]$_.UserModeTime + [long]$_.KernelModeTime)" } }`
+if ($m) { Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $m.ProcessId -or $_.ParentProcessId -eq $m.ProcessId } | ForEach-Object { $t = if ($_.Name -ne 'electron.exe') { $_.Name -replace '\.exe$','' } elseif ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; if ($_.CommandLine -match '--utility-sub-type=([A-Za-z.]+)') { $t = $t + ':' + ($Matches[1] -split '\\.')[-1] }; "$t|$([long]$_.PrivatePageCount)|$([long]$_.UserModeTime + [long]$_.KernelModeTime)" } }`
   const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8' })
   const cpuMs: Record<string, number> = {}
   const memMb: Record<string, number> = {}
@@ -493,7 +531,7 @@ const began = Date.now()
 try {
   console.log(
     `board stress: up to ${TABS} tabs, +${ADD} every ${EVERY} ms, at most ${MAX_LOADED || 'unlimited'} loaded; ${size.w}x${size.h}` +
-      `${VIDEO ? ', a video playing' : ''}${THROTTLE > 1 ? `, interface CPU /${THROTTLE}` : ''}`
+      `${VIDEO ? ', a video playing' : ''}${AI_MODELS ? ', local AI on' : ''}${THROTTLE > 1 ? `, interface CPU /${THROTTLE}` : ''}`
   )
   if (VIDEO) {
     await evaluate(`window.api.createTab(${JSON.stringify(`http://127.0.0.1:${pages.port}/video`)})`)
