@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { macButtonsY } from './macButtons'
+import { buttonsHost, macButtonsRight, macButtonsY } from './macButtons'
 
 const plain = { s: 1, d: 1, addr: 1 }
 
@@ -20,5 +20,61 @@ describe('macButtonsY', () => {
   test('never above the window', () => {
     expect(macButtonsY('sidebar', { s: 0.8, d: 0.6, addr: 1 })).toBe(3)
     expect(macButtonsY('tabbar', { s: 0.1, d: 0.1, addr: 1 })).toBe(0)
+  })
+})
+
+const none = {
+  board: false,
+  preview: false,
+  immersive: false,
+  horizontal: false,
+  sidebar: false,
+  stripHidden: false,
+  right: false
+}
+
+describe('buttonsHost', () => {
+  test('the board hosts them, and nothing does under its preview', () => {
+    expect(buttonsHost({ ...none, board: true })).toBe('board')
+    expect(buttonsHost({ ...none, board: true, preview: true })).toBeNull()
+    expect(buttonsHost({ ...none, board: true, right: true })).toBe('board')
+  })
+
+  test('nothing hosts them on the welcome', () => {
+    expect(buttonsHost({ ...none, immersive: true, sidebar: true })).toBeNull()
+  })
+
+  test('tabs along the top host them, whatever else', () => {
+    expect(buttonsHost({ ...none, horizontal: true, stripHidden: true })).toBe('tabbar')
+    expect(buttonsHost({ ...none, horizontal: true, right: true })).toBe('tabbar')
+  })
+
+  test('the sidebar hosts them on the left, even with the top bar hidden', () => {
+    expect(buttonsHost({ ...none, sidebar: true })).toBe('sidebar')
+    expect(buttonsHost({ ...none, sidebar: true, stripHidden: true })).toBe('sidebar')
+  })
+
+  test('at the right, the top bar beside the sidebar hosts them, and nothing while it is hidden', () => {
+    expect(buttonsHost({ ...none, sidebar: true, right: true })).toBe('strip')
+    expect(buttonsHost({ ...none, sidebar: true, right: true, stripHidden: true })).toBeNull()
+  })
+
+  test('with no sidebar the top bar hosts them, and nothing while it is hidden', () => {
+    expect(buttonsHost(none)).toBe('strip')
+    expect(buttonsHost({ ...none, stripHidden: true })).toBeNull()
+    expect(buttonsHost({ ...none, right: true })).toBe('strip')
+  })
+})
+
+describe('macButtonsRight', () => {
+  test('right-to-left languages', () => {
+    for (const l of ['ar', 'he', 'iw', 'fa', 'ur', 'ar-EG', 'he_IL', 'AR'])
+      expect(macButtonsRight(l)).toBe(true)
+  })
+
+  test('left-to-right languages, including ones that only start alike', () => {
+    for (const l of ['en-US', 'de', 'fr', 'zh-CN', 'ja', 'hu', 'fil', 'arn', 'ure', '']) {
+      expect(macButtonsRight(l)).toBe(false)
+    }
   })
 })

@@ -450,6 +450,8 @@ export interface PanesApi {
   closeWindow(): void
   /** macOS: put the window's own buttons at y (macButtons.ts), or hide them with null (nothing hosts them). */
   setMacButtons(y: number | null): void
+  /** macOS: the window went into full screen or came out (its buttons are then in the bar macOS slides down). */
+  onFullScreen(cb: (on: boolean) => void): () => void
   getSettings(): Promise<Settings>
   onSettings(cb: (settings: Settings) => void): () => void
   openInternal(
@@ -472,6 +474,8 @@ export interface PanesApi {
   stopFind(): void
   onFindResult(cb: (result: FindResult) => void): () => void
   platform: NodeJS.Platform
+  /** macOS: the window's buttons are at its right (a right-to-left language, shared/macButtons.ts). */
+  macButtonsRight: boolean
 }
 
 /** A page to open from a list: its address, and the title and icon its tab shows until it is visited. */

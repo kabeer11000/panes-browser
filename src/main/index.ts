@@ -15,7 +15,12 @@ import {
 import type { CaptureKind } from '@shared/capture'
 import { parseWorkerNote } from '@shared/swNotify'
 import { isFormatKey } from '@shared/noteMarks'
-import { MAC_BUTTONS_X, macButtonsY } from '@shared/macButtons'
+import {
+  MAC_BUTTONS_RIGHT_ARG,
+  MAC_BUTTONS_X,
+  macButtonsRight,
+  macButtonsY
+} from '@shared/macButtons'
 import { createServer } from 'http'
 import { existsSync, statSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -101,14 +106,15 @@ import { TabManager } from './tabs'
 import { PRELOAD_IDLE_S } from './tabs/common'
 import { registerTouchpad } from './touchpad'
 import { NavGestures } from './gestures'
+import { registerMacButtons } from './macButtons'
 import { askDevicesWith, installBluetoothPicker, installDevicePickers } from './devices'
+import { registerPopupBlocker } from './popups'
 import { forgetCertExceptions, installCertBypass } from './certs'
 import { registerScreenTimeIpc, ScreenTimeService } from './screenTime'
 import { parseShareData, type ShareData } from '@shared/webShare'
 import { registerShare, SHARE_RELAY } from './share'
 import { registerReceived } from './received'
 import { freemem, totalmem } from 'os'
-import { registerPopupBlocker } from './popups'
 import { memoryRoomy } from '@shared/memory'
 import { registerOffscreenInput } from './offscreenPage'
 import { countBoot, countIpc, countScreen, countSite, startUsage } from './usage'
@@ -211,7 +217,12 @@ function createWindow(): void {
           }
         }
       : { frame: false }),
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      // the buttons are at the right in a right-to-left language: the interface leaves room there instead
+      additionalArguments: isMac && macButtonsRight(app.getLocale()) ? [MAC_BUTTONS_RIGHT_ARG] : []
+    }
   })
   if (offscreenTest) parkOffscreen(win)
   watchWindow(win)
@@ -665,6 +676,8 @@ function createWindow(): void {
   })
   for (const ses of [tabSession, privateSession, torSession]) installDevicePickers(ses)
   installBluetoothPicker()
+  // pop-ups opened without a click: blocked unless the site is allowed, and offered on the card (main/popups.ts)
+  registerPopupBlocker(permissionManager, (wc, url) => tabs.openBlockedPopup(wc, url))
   installCertBypass()
   // HTTP authentication (a site's or a proxy's user name and password): asked on the permission card. Without a
   // handler Electron cancels, and such sites only ever showed "401 Unauthorized".
@@ -676,8 +689,6 @@ function createWindow(): void {
       .askCertificate(wc, url, list)
       .then((i) => callback(i === null ? undefined : list[i]))
   })
-  // pop-ups opened without a click: blocked unless the site is allowed, and offered on the card (main/popups.ts)
-  registerPopupBlocker(permissionManager, (wc, url) => tabs.openBlockedPopup(wc, url))
   app.on('login', (event, wc, details, authInfo, callback) => {
     event.preventDefault()
     if (!wc && !authInfo.isProxy) return callback()
@@ -1031,14 +1042,7 @@ function createWindow(): void {
   ipcMain.on('win:minimize', () => win.minimize())
   ipcMain.on('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
   ipcMain.on('win:close', () => win.close())
-  // macOS draws its buttons over every view in the window: they follow the bar that hosts them, and go while nothing
-  // does (the board's preview, an auto-hidden top bar), as the window controls do on the other platforms
-  ipcMain.on('win:buttons', (_e, y: unknown) => {
-    if (!isMac) return
-    const shown = typeof y === 'number' && Number.isFinite(y)
-    if (shown) win.setWindowButtonPosition({ x: MAC_BUTTONS_X, y: Math.min(Math.max(y, 0), 100) })
-    win.setWindowButtonVisibility(shown)
-  })
+  registerMacButtons(win)
   ipcMain.on('ui:bounds', (_e, rects: Record<number, Rect>) => tabs.setRects(rects))
   ipcMain.on('tabs:split-with', (_e, id: number) => tabs.splitWith(id))
   ipcMain.on('tabs:split-many', (_e, ids: unknown) => tabs.splitMany(numbers(ids)))

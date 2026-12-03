@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardStep, browseWith, type BrowseSeen } from '@shared/browse'
 import { leaves } from '@shared/layout'
-import { macButtonsY, type ButtonsHost } from '@shared/macButtons'
+import { buttonsHost as buttonsHostOf, macButtonsY } from '@shared/macButtons'
 import { NONE, click, type Selection } from '@shared/selection'
 import { stackEntries, type StackEntry } from '@shared/stack'
 import { KIND_THEME, WELCOME_THEME, isWelcome, type TabKind } from '@shared/tabkind'
@@ -786,19 +786,15 @@ function App(): React.JSX.Element {
   useKindEase(kind)
   // macOS: the window's own buttons sit centred on the bar that hosts them, where the other platforms draw
   // WindowControls, and go while nothing does (the board's preview covers the window, a hidden top bar, the welcome)
-  const buttonsHost: ButtonsHost | null = board
-    ? previewKind
-      ? null
-      : 'board'
-    : immersive
-      ? null
-      : horizontal
-        ? 'tabbar'
-        : showSidebar
-          ? 'sidebar'
-          : stripHidden
-            ? null
-            : 'strip'
+  const buttonsHost = buttonsHostOf({
+    board,
+    preview: !!previewKind,
+    immersive,
+    horizontal,
+    sidebar: showSidebar,
+    stripHidden,
+    right: window.api.macButtonsRight
+  })
   useEffect(() => {
     if (window.api.platform !== 'darwin') return
     window.api.setMacButtons(

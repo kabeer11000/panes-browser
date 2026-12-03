@@ -626,8 +626,18 @@
   gap: 4px;
 }
 /* the native traffic lights sit at its left on macOS (shared/macButtons.ts) */
-[data-platform='darwin'] .cv-top {
+[data-platform='darwin']:not([data-fullscreen], [data-mac-buttons='right']) .cv-top {
   padding-left: 70px;
+}
+/* and it is where the window is dragged from, as a Mac title bar is: its own room, between and around its controls */
+[data-platform='darwin'] .cv-top:not(.under) {
+  -webkit-app-region: drag;
+}
+[data-platform='darwin'] .cv-top > *,
+.popover-open .cv-top,
+/* a drag region takes the clicks of anything drawn over it: the right-click menu can open over the bar or the top edge */
+.cv-ctx {
+  -webkit-app-region: no-drag;
 }
 .cv-top .winctl {
   gap: 5px;

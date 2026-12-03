@@ -8,8 +8,11 @@
   height: calc(34px * var(--d));
   padding: calc(4px * var(--d)) 8px 0 10px;
 }
-[data-platform='darwin'] .tabbar {
+[data-platform='darwin']:not([data-fullscreen], [data-mac-buttons='right']) .tabbar {
   padding-left: calc(80px / var(--s)); /* the traffic lights, the same room at any scale */
+}
+[data-platform='darwin'][data-mac-buttons='right']:not([data-fullscreen]) .tabbar {
+  padding-right: calc(80px / var(--s));
 }
 .tabbar-sep {
   flex: none;

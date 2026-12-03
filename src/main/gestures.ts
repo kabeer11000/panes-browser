@@ -92,6 +92,9 @@ export class NavGestures {
   ) {
     settings.onChange(() => this.apply())
     win.on('closed', () => (this.view = null))
+    // macOS hands over a whole swipe, done, as Safari's back and forward: only when "Swipe between pages" in the
+    // Trackpad settings uses three fingers (or two or three). Left is back, as in Chrome.
+    if (process.platform === 'darwin') win.on('swipe', (_e, dir) => this.macSwipe(dir))
     // after startup: the raw input reader loads a native module
     setTimeout(() => this.apply(), 3000)
   }
@@ -148,6 +151,13 @@ export class NavGestures {
     if (e.action === 'back') nav?.goBack()
     else if (e.action === 'forward') nav?.goForward()
     else this.tabs.step(e.action === 'prevTab' ? -1 : 1)
+  }
+
+  private macSwipe(dir: string): void {
+    if (!this.settings.get().swipeHistory || (dir !== 'left' && dir !== 'right')) return
+    const nav = this.tabs.swipeTarget()?.wc.navigationHistory
+    if (dir === 'left' && nav?.canGoBack()) nav.goBack()
+    else if (dir === 'right' && nav?.canGoForward()) nav.goForward()
   }
 
   private ask(): void {

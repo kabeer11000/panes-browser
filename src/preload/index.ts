@@ -20,6 +20,7 @@ import type {
 import type { CanvasState } from '@shared/ai/canvas'
 import type { TabKind } from '@shared/tabkind'
 import { TabsMirror, type TabsPatch } from '@shared/tabPatch'
+import { MAC_BUTTONS_RIGHT_ARG } from '@shared/macButtons'
 
 function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
   const listener = (_e: unknown, ...args: unknown[]): void => cb(...(args as A))
@@ -299,6 +300,7 @@ const api: PanesApi = {
   toggleMaximizeWindow: () => ipcRenderer.send('win:maximize'),
   closeWindow: () => ipcRenderer.send('win:close'),
   setMacButtons: (y) => ipcRenderer.send('win:buttons', y),
+  onFullScreen: (cb) => subscribe<[boolean]>('win:fullscreen', cb),
   onPasswordPrompt: (cb) => subscribe<[PasswordPrompt | null]>('pw:prompt', cb),
   answerPassword: (answer, edits) => ipcRenderer.send('pw:answer', answer, edits),
   onUpdateState: (cb) => subscribe<[UpdateState]>('ui:update', cb),
@@ -307,6 +309,7 @@ const api: PanesApi = {
   revealPendingPassword: () => ipcRenderer.invoke('pw:reveal-pending') as Promise<string | null>,
   setPromptAnchor: (anchor) => ipcRenderer.send('pw:anchor', anchor),
   platform: process.platform,
+  macButtonsRight: process.argv.includes(MAC_BUTTONS_RIGHT_ARG),
   isOffscreenTab: (tabId) => typeof tabId === 'number' && isOffscreenTab(tabId)
 }
 
