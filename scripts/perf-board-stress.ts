@@ -21,6 +21,11 @@
  *               a second `bun run dev` (a second build rewrites out/ and restarts the first copy's Electron)
  * --vite-config an electron-vite config to start with (when nothing else is running)
  * --hold        set up the tabs, then leave Panes running for a look instead of measuring (Ctrl+C ends it)
+ * --video       an mp4 file: one tab plays it (looped, with sound) through the run, as a card that keeps changing
+ * --throttle    slow the interface's CPU by this factor (CDP Emulation.setCPUThrottlingRate; 4: an older laptop)
+ *
+ * A weak machine: run it under `cmd /c start /affinity 0xF /b /wait bun scripts/perf-board-stress.ts ...` (4 cores):
+ * every Panes process inherits the affinity.
  *
  * The pages are served from a tiny local server (no network): each has its own title, colour and a little text, so
  * cards have distinct pictures.
@@ -55,6 +60,8 @@ const JSON_OUT = str('json')
 const VITE_CONFIG = str('vite-config')
 const HOLD = flag('hold')
 const DEV_URL = str('dev-url')
+const VIDEO = str('video')
+const THROTTLE = num('throttle', 1)
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const repo = resolve(import.meta.dir, '..')
 
@@ -63,7 +70,14 @@ const pages = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
   fetch(req) {
-    const n = Number(new URL(req.url).pathname.split('/').pop()) || 0
+    const path = new URL(req.url).pathname
+    if (VIDEO && path === '/clip.mp4') return new Response(Bun.file(VIDEO))
+    if (path === '/video')
+      return new Response(
+        `<!doctype html><title>Video</title><body style="margin:0;background:#000"><video src="/clip.mp4" autoplay loop playsinline style="width:100%"></video>`,
+        { headers: { 'content-type': 'text/html' } }
+      )
+    const n = Number(path.split('/').pop()) || 0
     const hue = (n * 47) % 360
     const html = `<!doctype html><meta charset="utf-8"><title>Stress page ${n}</title>
 <style>body{margin:0;font:16px system-ui;background:hsl(${hue} 60% 92%);color:#222}
@@ -211,11 +225,12 @@ const evaluate = async <T>(expression: string): Promise<T> => {
   return r.result?.value as T
 }
 await ui.send('Performance.enable')
+if (THROTTLE > 1) await ui.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE })
 
 // ---- the board ----
 const onBoard = (): Promise<boolean> => evaluate('!!document.querySelector(".cv-board")')
 async function openBoard(): Promise<void> {
-  for (let i = 0; i < 60 && !(await onBoard()); i++) {
+  for (let i = 0; i < 240 && !(await onBoard()); i++) {
     if (i % 8 === 0)
       await evaluate(
         `[...document.querySelectorAll('button[aria-label="Canvas"]')].find((b) => b.offsetParent)?.click()`
@@ -477,8 +492,31 @@ async function round(): Promise<void> {
 const began = Date.now()
 try {
   console.log(
-    `board stress: up to ${TABS} tabs, +${ADD} every ${EVERY} ms, at most ${MAX_LOADED || 'unlimited'} loaded; ${size.w}x${size.h}`
+    `board stress: up to ${TABS} tabs, +${ADD} every ${EVERY} ms, at most ${MAX_LOADED || 'unlimited'} loaded; ${size.w}x${size.h}` +
+      `${VIDEO ? ', a video playing' : ''}${THROTTLE > 1 ? `, interface CPU /${THROTTLE}` : ''}`
   )
+  if (VIDEO) {
+    await evaluate(`window.api.createTab(${JSON.stringify(`http://127.0.0.1:${pages.port}/video`)})`)
+    // tabs need a gesture to play with sound: play it as a click would
+    let playing = false
+    for (let i = 0; i < 40 && !playing; i++) {
+      await sleep(500)
+      const t = ((await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as typeof targets).find(
+        (x) => x.type === 'page' && x.url.endsWith('/video')
+      )
+      if (!t) continue
+      const v = await connect(t.webSocketDebuggerUrl)
+      const r = (await v.send('Runtime.evaluate', {
+        expression: `(async () => { const v = document.querySelector('video'); await v.play(); return !v.paused })()`,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true
+      })) as { result?: { value?: boolean } }
+      playing = r.result?.value === true
+    }
+    console.log(playing ? 'video playing' : 'video did not start')
+    await closePreview()
+  }
   // in small bursts: each new tab loads before the memory saver lets it go
   for (let n = 0; n < START; n += 10) {
     await addTabs(Math.min(10, START - n))
