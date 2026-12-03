@@ -45,9 +45,14 @@ export function applyPerformance(): void {
   if (offscreenTest) {
     // keeps painting while off-screen and behind other windows (see offscreenTest)
     disableFeatures.push('CalculateNativeWinOcclusion')
-    app.commandLine.appendSwitch('disable-renderer-backgrounding')
-    app.commandLine.appendSwitch('disable-background-timer-throttling')
     app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+    // These two reach every page, not just the window's: hidden tabs then ran their timers at full speed (100 a
+    // second where a person's Panes allows one), which a measure of hidden tabs' cost must not have.
+    // `PANES_OFFSCREEN=pages` leaves them off; the window's own page is on screen either way, so it is not slowed.
+    if (process.env['PANES_OFFSCREEN'] !== 'pages') {
+      app.commandLine.appendSwitch('disable-renderer-backgrounding')
+      app.commandLine.appendSwitch('disable-background-timer-throttling')
+    }
   }
   if (disableFeatures.length > 0) {
     app.commandLine.appendSwitch('disable-features', disableFeatures.join(','))

@@ -23,6 +23,7 @@ import { opensInNormalTab, otherKindLinkItem, PerKind, type PrivateKind } from '
 import { fetchIconData } from '../privateSessions'
 import { isOffscreen } from '../offscreenPage'
 import { applyIdentity, followIdentity } from '../identity'
+import { pageStays } from '../closingPage'
 import { type Edge } from '@shared/layout'
 import { showContextMenu } from '../contextMenu'
 import { encodeJpeg } from '../jpegEncoder'
@@ -108,6 +109,7 @@ export abstract class TabsEvents extends TabsLayout {
       // tab closes only on Leave. A navigation away keeps the system's question: it is answered there and then.
       if (this.unloadAsked.has(wc) && this.confirm) {
         this.unloadStayed.add(wc) // the close's timer leaves it be while it is asked
+        pageStays(wc)
         void this.confirm(
           {
             title: 'Leave site?',
@@ -131,7 +133,10 @@ export abstract class TabsEvents extends TabsLayout {
         detail: 'Changes you made may not be saved.'
       })
       if (choice === 0) e.preventDefault()
-      else if (this.unloadAsked.has(wc)) this.unloadStayed.add(wc)
+      else if (this.unloadAsked.has(wc)) {
+        this.unloadStayed.add(wc)
+        pageStays(wc)
+      }
     })
     // A page whose renderer died (crashed, out of memory) shows a "this page crashed" page with Reload, as Chrome's
     // sad tab does, instead of its last frame frozen on screen.

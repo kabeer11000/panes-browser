@@ -12,6 +12,7 @@ import { NO_CAPTURE, NO_HOLD } from '@shared/capture'
 import { FRESH_MEMO } from '@shared/attention'
 import { isOffscreen, OffscreenPage } from '../offscreenPage'
 import { applyIdentity } from '../identity'
+import { closePage } from '../closingPage'
 import { torIdentity, wantsChromeIdentity, type FixedIdentity } from '@shared/identity'
 import { kindOf } from '@shared/tabkind'
 import type { PrivateKind } from '@shared/privacy'
@@ -371,7 +372,7 @@ export abstract class TabsLifecycle extends TabsBase {
     const wc = liveContents(tab) // already gone when the page closed itself
     if (!wc) return
     this.closedByUs.add(wc)
-    wc.close()
+    closePage(wc)
   }
 
   create(
@@ -672,7 +673,7 @@ export abstract class TabsLifecycle extends TabsBase {
           })
           .catch(() => undefined)
       }
-      page.close({ waitForBeforeUnload: true })
+      closePage(page, { waitForBeforeUnload: true })
       setTimeout(() => {
         this.unloadAsked.delete(page)
         const stayed = this.unloadStayed.delete(page)
