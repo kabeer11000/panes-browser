@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { SpaceChat as Chat, SharePerson } from '@shared/types'
 import {
+  canChange,
   chatRows,
+  DELETED_TEXT,
   isMine,
   recentWriters,
   unreadAfter,
@@ -38,6 +40,7 @@ const time = (at: number): string =>
 
 /** How long a new message peeks out of the lip before it tucks back in. */
 const PEEK_MS = 4500
+const CLEAR_ARM_MS = 3000
 /** The panel's motion, Ask's (AskDock.tsx). */
 const SPRING = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 } as const
 
@@ -150,10 +153,22 @@ function Messages({
     if (el && atEnd.current) el.scrollTop = el.scrollHeight
   }, [messages])
   const rows = chatRows(messages, me)
+  /** The clock the Edit buttons go by (the edit window), read as the pointer or focus comes into the list. */
+  const [now, setNow] = useState(() => Date.now())
+  const tick = (): void => setNow(Date.now())
+  /** The message being edited here, and its words so far. */
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const share = window.api.share
+  const save = (): void => {
+    if (editing?.text.trim()) share?.editChat(spaceId, editing.id, editing.text)
+    setEditing(null)
+  }
   return (
     <div
       ref={list}
       className="cv-chat-list"
+      onPointerEnter={tick}
+      onFocus={tick}
       onScroll={(e) => {
         const el = e.currentTarget
         atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
@@ -166,12 +181,17 @@ function Messages({
           <span>Say hello to everyone in this space, or drop a file to share it.</span>
         </div>
       )}
-      {rows.map((r) =>
-        r.kind === 'day' ? (
-          <div key={r.key} className="cv-chat-day">
-            <span>{r.label}</span>
-          </div>
-        ) : (
+      {rows.map((r) => {
+        if (r.kind === 'day')
+          return (
+            <div key={r.key} className="cv-chat-day">
+              <span>{r.label}</span>
+            </div>
+          )
+        const edit = editing?.id === r.m.id && !r.m.deleted ? editing : null
+        const canEdit = !edit && canChange('edit', r.m, me, now)
+        const canDel = !edit && canChange('del', r.m, me, now)
+        return (
           <div
             key={r.m.id}
             className={
@@ -193,18 +213,96 @@ function Messages({
                   <time>{time(r.m.at)}</time>
                 </div>
               )}
-              {r.m.file ? (
+              {r.m.deleted ? (
+                <p className="cv-chat-gone">{DELETED_TEXT}</p>
+              ) : edit ? (
+                <div className="cv-chat-editing">
+                  <textarea
+                    autoFocus
+                    rows={2}
+                    value={edit.text}
+                    maxLength={2000}
+                    aria-label="Edit message"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => setEditing({ id: r.m.id, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        save()
+                      } else if (e.key === 'Escape') setEditing(null)
+                    }}
+                  />
+                  <small>Enter to save, Esc to cancel</small>
+                </div>
+              ) : r.m.file ? (
                 <FileMsg m={r.m} mine={r.mine} spaceId={spaceId} people={people} />
               ) : (
                 <p title={r.first ? undefined : time(r.m.at)}>
                   <InlineMarkdown text={r.m.text} />
+                  {r.m.edited !== undefined && (
+                    <span className="cv-chat-edited" title={`Edited ${time(r.m.edited)}`}>
+                      edited
+                    </span>
+                  )}
                 </p>
               )}
             </div>
+            {(canEdit || canDel) && (
+              <span className="cv-chat-acts">
+                {canEdit && (
+                  <button
+                    type="button"
+                    title="Edit"
+                    aria-label="Edit message"
+                    onClick={() => setEditing({ id: r.m.id, text: r.m.text })}
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+                      <path
+                        d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                )}
+                {canDel && (
+                  <button
+                    type="button"
+                    title={r.mine ? 'Delete' : 'Delete for everyone'}
+                    aria-label={r.mine ? 'Delete message' : `Delete ${r.m.name}'s message`}
+                    onClick={() => share?.deleteChat(spaceId, r.m.id)}
+                  >
+                    <TrashGlyph />
+                  </button>
+                )}
+              </span>
+            )}
           </div>
         )
-      )}
+      })}
     </div>
+  )
+}
+
+function TrashGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+    </svg>
   )
 }
 
@@ -280,9 +378,20 @@ export function SpaceChat({
     if (open || lastMine) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a message arrived from elsewhere: show it now
     setPeek((p) => ({ m: last, more: p ? p.more + 1 : 0 }))
+  }, [last, open, lastMine])
+  // its own timer: the chat changing meanwhile (an edit, a message taken back) must not keep it out
+  useEffect(() => {
+    if (!peek) return
     const t = window.setTimeout(() => setPeek(null), PEEK_MS)
     return () => window.clearTimeout(t)
-  }, [last, open, lastMine])
+  }, [peek])
+  /** The owner's Clear: armed by a first click, done by a second within CLEAR_ARM_MS. */
+  const [clearArmed, setClearArmed] = useState(false)
+  useEffect(() => {
+    if (!clearArmed) return
+    const t = window.setTimeout(() => setClearArmed(false), CLEAR_ARM_MS)
+    return () => window.clearTimeout(t)
+  }, [clearArmed])
   if (!shared || !chat) return null
   const unread = open ? 0 : unreadAfter(chat.messages, seen, chat.me)
   const writers = recentWriters(chat.messages, chat.me)
@@ -423,6 +532,25 @@ export function SpaceChat({
                     <Face key={p.id} name={p.name} color={p.color} size={22} />
                   ))}
                 </span>
+              )}
+              {chat.me.owner && chat.messages.length > 0 && (
+                <button
+                  type="button"
+                  className={'cv-chat-clear' + (clearArmed ? ' armed' : '')}
+                  title={
+                    clearArmed ? 'Click again to clear the chat for everyone' : 'Clear the chat'
+                  }
+                  aria-label={
+                    clearArmed ? 'Confirm: clear the chat for everyone' : 'Clear the chat'
+                  }
+                  onClick={() => {
+                    if (!clearArmed) return setClearArmed(true)
+                    setClearArmed(false)
+                    window.api.share?.clearChat(spaceId)
+                  }}
+                >
+                  {clearArmed ? 'Clear for everyone' : <TrashGlyph />}
+                </button>
               )}
               <button type="button" title="Hide (Esc)" aria-label="Hide the chat" onClick={close}>
                 <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">

@@ -1000,6 +1000,74 @@
 .cv-chat-msg.mine.last p {
   border-bottom-right-radius: 16px;
 }
+/* a message's own Edit and Delete, beside its bubble on hover; taken back, edited, being edited */
+.cv-chat-acts {
+  flex: none;
+  align-self: center;
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cv-chat-msg.mine .cv-chat-acts {
+  order: -1;
+}
+.cv-chat-msg:hover .cv-chat-acts,
+.cv-chat-acts:focus-within {
+  opacity: 1;
+}
+.cv-chat-acts button {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--fg-dim);
+}
+.cv-chat-acts button:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cv-chat-edited {
+  margin-left: 6px;
+  font-size: 10.5px;
+  opacity: 0.65;
+}
+.cv-chat-msg p.cv-chat-gone,
+.cv-chat-msg.mine p.cv-chat-gone {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-dim);
+  font-style: italic;
+}
+.cv-chat-editing {
+  width: 100%;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cv-chat-editing textarea {
+  resize: vertical;
+  padding: 7px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--stage-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.42;
+  outline: none;
+}
+.cv-chat-editing small {
+  margin: 0 4px;
+  color: var(--fg-dim);
+  font-size: 10.5px;
+}
+.cv-chat-head .cv-chat-clear.armed {
+  color: var(--danger, #e5484d);
+  font-weight: 600;
+}
 /* one field: attach, the words, send */
 .cv-chat-say {
   padding: 10px 12px 12px;

@@ -34,7 +34,11 @@ import {
 } from '@shared/share/servers'
 import {
   chatOf,
+  chatOwner,
   chatToTell,
+  clearIn,
+  deleteIn,
+  editIn,
   sayIn,
   watchChat,
   type ChatFile,
@@ -712,6 +716,8 @@ export class ShareService {
     r.last = null
     this.onLocalSave(spaceId, board)
     this.writeMeta(spaceId)
+    // who shared it owns the room's chat (may take back anyone's message, clear it): see chat.ts, opAllowed
+    r.doc.transact(() => r.doc.getMap('meta').set('owner', this.who), LOCAL)
     this.d.spaces.setShared(spaceId, true)
     // this person counts ids in their own block from now on
     const moved = { ...board, seq: sharedSeq(board.seq, r.doc.clientID) }
@@ -917,7 +923,30 @@ export class ShareService {
 
   /** This person in a room's chat: this session's document id, and the lasting id their messages carry. */
   private chatMe(doc: Y.Doc): ChatMe {
-    return { client: doc.clientID, from: this.who, name: this.me.name, color: this.me.color }
+    const from = this.who
+    return {
+      client: doc.clientID,
+      from,
+      name: this.me.name,
+      color: this.me.color,
+      ...(chatOwner(doc) === from ? { owner: true } : {})
+    }
+  }
+
+  /** Change, take back or clear in a space's chat, as this person (the rules are checked again in chat.ts). */
+  editChat(spaceId: number, id: string, text: string): void {
+    const room = this.rooms.get(spaceId)
+    if (room) editIn(room.doc, this.who, id, text, LOCAL)
+  }
+
+  deleteChat(spaceId: number, id: string): void {
+    const room = this.rooms.get(spaceId)
+    if (room) deleteIn(room.doc, this.who, id, LOCAL)
+  }
+
+  clearChat(spaceId: number): void {
+    const room = this.rooms.get(spaceId)
+    if (room) clearIn(room.doc, this.who, LOCAL)
   }
 
   /** Say something in a shared space's chat, as this person. */
@@ -1032,6 +1061,16 @@ export function registerShare(d: ShareDeps): ShareService {
   ipcMain.handle('share:chat', (e, id: unknown) => (mine(e) ? svc.chat(num(id)) : null))
   ipcMain.on('share:say', (e, id: unknown, text: unknown, file: unknown) => {
     if (mine(e) && typeof text === 'string') svc.say(num(id), text, file ?? undefined)
+  })
+  ipcMain.on('share:chat-edit', (e, id: unknown, msg: unknown, text: unknown) => {
+    if (mine(e) && typeof msg === 'string' && typeof text === 'string')
+      svc.editChat(num(id), msg, text)
+  })
+  ipcMain.on('share:chat-delete', (e, id: unknown, msg: unknown) => {
+    if (mine(e) && typeof msg === 'string') svc.deleteChat(num(id), msg)
+  })
+  ipcMain.on('share:chat-clear', (e, id: unknown) => {
+    if (mine(e)) svc.clearChat(num(id))
   })
   ipcMain.on('share:signal', (e, id: unknown, to: unknown, data: unknown) => {
     if (mine(e) && typeof data === 'string') svc.signal(num(id), num(to), data)

@@ -248,6 +248,10 @@ export interface PanesApi {
     onChat(cb: (spaceId: number, chat: SpaceChat) => void): () => void
     /** With `file`: offer that file in the chat (renderer/fileSend.ts keeps it while Panes is open). */
     say(spaceId: number, text: string, file?: import('../share/chat').ChatFile): void
+    /** Change one's own message's words; take back a message (one's own, or anyone's for the owner); clear (owner). */
+    editChat(spaceId: number, id: string, text: string): void
+    deleteChat(spaceId: number, id: string): void
+    clearChat(spaceId: number): void
     /** A WebRTC signal to someone in the room (by their relay address), and the ones that come. */
     signal(spaceId: number, to: number, data: string): void
     onSignal(cb: (spaceId: number, from: number, data: string) => void): () => void

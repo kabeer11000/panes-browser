@@ -21,6 +21,10 @@ export interface ChatMessage {
    * the room), never kept in the room. `text` says the same in words, for where files are not taken (the web board).
    */
   file?: ChatFile
+  /** When its writer last changed it (ms, their clock); absent when never (see applyChatOps). */
+  edited?: number
+  /** Taken back by its writer or the room's owner: drawn as a quiet stub, its words and file gone. */
+  deleted?: true
 }
 
 export interface ChatFile {
@@ -46,14 +50,20 @@ export const CHAT_KEEP = 500
 export const CHAT_TEXT_MAX = 2000
 /** How many are read out at a time (the latest). */
 export const CHAT_SHOWN = 200
+/** How long after writing a message its writer may still change its words. Taking it back has no limit. */
+export const CHAT_EDIT_MS = 15 * 60_000
+/** What a message taken back reads as (also where it is not drawn apart: the web board, older Panes' notices). */
+export const DELETED_TEXT = 'Message deleted'
 
 const chatArray = (doc: Y.Doc): Y.Array<unknown> => doc.getArray('chat')
+/** A lasting id, and a message's id: the same shape. */
+const LASTING_ID = /^[A-Za-z0-9_-]{6,40}$/
 
 /** One message from the document, checked (anyone in the room may write anything there); null for anything else. */
 export function cleanMessage(v: unknown): ChatMessage | null {
   const o = v as Record<string, unknown> | null
   if (!o || typeof o !== 'object') return null
-  if (typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(o.id)) return null
+  if (typeof o.id !== 'string' || !LASTING_ID.test(o.id)) return null
   if (typeof o.text !== 'string' || !o.text.trim()) return null
   if (typeof o.at !== 'number' || !Number.isFinite(o.at)) return null
   const file = o.file === undefined ? null : cleanFile(o.file)
@@ -69,8 +79,6 @@ export function cleanMessage(v: unknown): ChatMessage | null {
   }
 }
 
-const LASTING_ID = /^[A-Za-z0-9_-]{6,40}$/
-
 /** This person, as the chat tells their messages from others'. */
 export interface ChatMe {
   /** Their document id now (this session). */
@@ -80,6 +88,8 @@ export interface ChatMe {
   /** Their name and colour now: how a message written before messages carried `from` is known as theirs. */
   name?: string
   color?: string
+  /** They own the room (they shared the space): they may take back anyone's message and clear the chat. */
+  owner?: boolean
 }
 
 /** Whether this person wrote the message, in this session or an earlier one. */
@@ -96,7 +106,7 @@ function sameWriter(a: ChatMessage, b: ChatMessage): boolean {
   return a.from && b.from ? a.from === b.from : a.by === b.by
 }
 
-/** The latest messages, oldest first. */
+/** The latest messages, oldest first, with the changes made to them since (applyChatOps). */
 export function chatOf(doc: Y.Doc, shown = CHAT_SHOWN): ChatMessage[] {
   const all = chatArray(doc).toArray()
   const out: ChatMessage[] = []
@@ -104,7 +114,201 @@ export function chatOf(doc: Y.Doc, shown = CHAT_SHOWN): ChatMessage[] {
     const m = cleanMessage(all[i])
     if (m) out.push(m)
   }
+  // a clear whose last message is older than these leaves them all (they came after it)
+  return applyChatOps(out, readOps(doc), chatOwner(doc))
+}
+
+/*
+ * Changes after the fact: a writer's edit, a message taken back, the owner's clear. They live in their own map
+ * ('chatOps'; older Panes never read it, and show the messages as written) under `kind:target:from`: one per person,
+ * kind and message, the latest winning, so no one's change can overwrite another person's. Every reader applies only
+ * the changes the rules allow (opAllowed), whoever wrote them into the room: a change in someone's name to a message
+ * that is not theirs is left out everywhere, not only in the sender's window. A change that came before its message
+ * (or whose message has not reached this reader yet) waits in the map until the message is here.
+ *
+ * ponytail: everyone in a room holds one key and `from` is what the writer says it is, so a modified client that
+ * copies someone's `from` can still speak for them (and Yjs lets it delete array items outright). Per-person signing
+ * keys, with the owner's pinned in the invite link, would close that; until then the rules hold for every Panes and
+ * web board, not against a hostile one.
+ */
+export type ChatOpKind = 'edit' | 'del' | 'clear'
+export interface ChatOp {
+  kind: ChatOpKind
+  /** The message changed; for a clear, the last one cleared (everything up to it in the room's order goes). */
+  target: string
+  /** Who made the change (their lasting id). */
+  from: string
+  /** When (ms, their clock). */
+  at: number
+  /** An edit's new words. */
+  text?: string
+}
+
+const KINDS: readonly string[] = ['edit', 'del', 'clear'] satisfies ChatOpKind[]
+const chatOps = (doc: Y.Doc): Y.Map<unknown> => doc.getMap('chatOps')
+const opKey = (op: Pick<ChatOp, 'kind' | 'target' | 'from'>): string =>
+  `${op.kind}:${op.target}:${op.from}`
+
+/** The room's owner (the lasting id of whoever shared the space), or null in a room made before owners were kept. */
+export function chatOwner(doc: Y.Doc): string | null {
+  const o = doc.getMap('meta').get('owner')
+  return typeof o === 'string' && LASTING_ID.test(o) ? o : null
+}
+
+/** One change from the map, checked (anyone in the room may write anything there); null for anything else. */
+export function cleanOp(key: string, v: unknown): ChatOp | null {
+  const [kind, target, from, extra] = key.split(':')
+  if (extra !== undefined || !kind || !KINDS.includes(kind)) return null
+  if (!target || !from || !LASTING_ID.test(target) || !LASTING_ID.test(from)) return null
+  const o = v as Record<string, unknown> | null
+  if (!o || typeof o !== 'object' || typeof o.at !== 'number' || !Number.isFinite(o.at)) return null
+  const op: ChatOp = { kind: kind as ChatOpKind, target, from, at: o.at }
+  if (kind !== 'edit') return op
+  const text = typeof o.text === 'string' ? o.text.trim().slice(0, CHAT_TEXT_MAX) : ''
+  return text ? { ...op, text } : null
+}
+
+function readOps(doc: Y.Doc): ChatOp[] {
+  const out: ChatOp[] = []
+  chatOps(doc).forEach((v, k) => {
+    const op = cleanOp(k, v)
+    if (op) out.push(op)
+  })
   return out
+}
+
+/**
+ * Whether a change may be made to a message: its words by its writer, within CHAT_EDIT_MS and not a file's; taking
+ * it back by its writer or the owner; clearing by the owner. A message from before lasting ids (no `from`) is no
+ * one's to change, only the owner's to take back. The same rule for the window's buttons and for every reader.
+ */
+export function opAllowed(
+  op: Pick<ChatOp, 'kind' | 'from' | 'at'>,
+  m: ChatMessage,
+  owner: string | null
+): boolean {
+  const writer = !!m.from && op.from === m.from
+  const isOwner = !!owner && op.from === owner
+  if (op.kind === 'edit') return writer && !m.file && op.at >= m.at && op.at - m.at <= CHAT_EDIT_MS
+  if (op.kind === 'del') return writer || isOwner
+  return isOwner
+}
+
+/** Whether this person may make that change to a message now (the window's Edit and Delete). */
+export function canChange(
+  kind: 'edit' | 'del',
+  m: ChatMessage,
+  me: ChatMe,
+  now = Date.now()
+): boolean {
+  if (m.deleted || !me.from) return false
+  return opAllowed({ kind, from: me.from, at: now }, m, me.owner ? me.from : null)
+}
+
+/**
+ * Messages (oldest first, in the room's order) with the changes the rules allow: everything up to the owner's latest
+ * clear goes, a message taken back is a stub (whatever edits it had, and without its file), an edit puts its words in
+ * place. Pure.
+ */
+export function applyChatOps(
+  messages: ChatMessage[],
+  ops: ChatOp[],
+  owner: string | null
+): ChatMessage[] {
+  if (!ops.length) return messages
+  const index = new Map(messages.map((m, i) => [m.id, i]))
+  let cut = -1
+  const gone = new Set<string>()
+  const edits = new Map<string, ChatOp>()
+  for (const op of ops) {
+    const i = index.get(op.target)
+    if (i === undefined || !opAllowed(op, messages[i]!, owner)) continue
+    if (op.kind === 'clear') cut = Math.max(cut, i)
+    else if (op.kind === 'del') gone.add(op.target)
+    else if (op.at > (edits.get(op.target)?.at ?? -Infinity)) edits.set(op.target, op)
+  }
+  return messages.slice(cut + 1).map((m) => {
+    if (gone.has(m.id)) {
+      const { id, name, color, at, by, from } = m
+      return {
+        id,
+        name,
+        color,
+        at,
+        by,
+        ...(from ? { from } : {}),
+        text: DELETED_TEXT,
+        deleted: true
+      }
+    }
+    const e = edits.get(m.id)
+    return e?.text ? { ...m, text: e.text, edited: e.at } : m
+  })
+}
+
+/** Write a change, when the rules allow it on this side too; false when they do not, or there is nothing to do. */
+function writeOp(doc: Y.Doc, op: ChatOp, origin: unknown): boolean {
+  const m = chatOf(doc, CHAT_KEEP).find((x) => x.id === op.target)
+  if (!m || (op.kind !== 'clear' && m.deleted) || !opAllowed(op, m, chatOwner(doc))) return false
+  if (op.kind === 'edit' && op.text === m.text) return false
+  const value = op.text === undefined ? { at: op.at } : { text: op.text, at: op.at }
+  doc.transact(() => chatOps(doc).set(opKey(op), value), origin)
+  return true
+}
+
+/** Change the words of one's own message (within CHAT_EDIT_MS). */
+export function editIn(
+  doc: Y.Doc,
+  from: string,
+  id: string,
+  text: string,
+  origin?: unknown,
+  now = Date.now()
+): boolean {
+  const t = text.trim().slice(0, CHAT_TEXT_MAX)
+  return !!t && writeOp(doc, { kind: 'edit', target: id, from, at: now, text: t }, origin)
+}
+
+/** Take back a message: one's own, or anyone's for the owner. Its file offer goes with it. */
+export function deleteIn(
+  doc: Y.Doc,
+  from: string,
+  id: string,
+  origin?: unknown,
+  now = Date.now()
+): boolean {
+  return writeOp(doc, { kind: 'del', target: id, from, at: now }, origin)
+}
+
+/** Clear the chat for everyone (the owner): everything said so far goes. */
+export function clearIn(doc: Y.Doc, from: string, origin?: unknown, now = Date.now()): boolean {
+  const last = chatOf(doc, 1).at(-1)
+  return !!last && writeOp(doc, { kind: 'clear', target: last.id, from, at: now }, origin)
+}
+
+/**
+ * Old messages out of the document for good, as a message is said: past CHAT_KEEP, and those the owner cleared (by
+ * the rules, as read here), with the changes to them. Changes waiting for a message not here yet are kept.
+ */
+function dropOld(doc: Y.Doc): void {
+  const arr = chatArray(doc)
+  const all = arr.toArray()
+  const idAt = (i: number): unknown => (all[i] as { id?: unknown } | null)?.id
+  let n = Math.max(0, all.length - CHAT_KEEP)
+  const ops = readOps(doc)
+  const owner = chatOwner(doc)
+  for (const op of ops) {
+    if (op.kind !== 'clear') continue
+    const i = all.findIndex((_, j) => idAt(j) === op.target)
+    const m = i >= 0 ? cleanMessage(all[i]) : null
+    if (m && opAllowed(op, m, owner)) n = Math.max(n, i + 1)
+  }
+  if (!n) return
+  const gone = new Set<unknown>()
+  for (let i = 0; i < n; i++) gone.add(idAt(i))
+  arr.delete(0, n)
+  const map = chatOps(doc)
+  for (const op of ops) if (gone.has(op.target)) map.delete(opKey(op))
 }
 
 const newId = (): string => {
@@ -140,7 +344,7 @@ export function sayIn(
   const arr = chatArray(doc)
   doc.transact(() => {
     arr.push([msg])
-    if (arr.length > CHAT_KEEP) arr.delete(0, arr.length - CHAT_KEEP)
+    dropOld(doc)
   }, origin)
   return msg
 }
@@ -148,7 +352,7 @@ export function sayIn(
 /** How many messages came after `seen` (a message id) from others; all of theirs when `seen` is not among them. */
 export function unreadAfter(messages: ChatMessage[], seen: string | null, me: ChatMe): number {
   const i = seen ? messages.findIndex((m) => m.id === seen) : -1
-  return messages.slice(i + 1).filter((m) => !isMine(m, me)).length
+  return messages.slice(i + 1).filter((m) => !m.deleted && !isMine(m, me)).length
 }
 
 /**
@@ -164,18 +368,22 @@ export function chatToTell(
   live: boolean
 ): ChatMessage | null {
   const latest = messages.at(-1)
-  if (!live || heard === undefined || !latest || latest.id === heard || isMine(latest, me))
-    return null
-  return latest
+  if (!live || heard === undefined || !latest || latest.id === heard) return null
+  return latest.deleted || isMine(latest, me) ? null : latest
 }
 
-/** Watch a room's chat: called with the latest messages now and after every change. */
+/** Watch a room's chat: called with the latest messages now and after every change (to them or their edits). */
 export function watchChat(doc: Y.Doc, cb: (messages: ChatMessage[]) => void): () => void {
   const arr = chatArray(doc)
+  const ops = chatOps(doc)
   const on = (): void => cb(chatOf(doc))
   arr.observe(on)
+  ops.observe(on)
   on()
-  return () => arr.unobserve(on)
+  return () => {
+    arr.unobserve(on)
+    ops.unobserve(on)
+  }
 }
 
 /** A row of the chat as drawn: a day's heading, or a message with its place in a run from one person. */
