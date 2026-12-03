@@ -51,6 +51,12 @@ export class TabManager extends TabsCanvas {
   setOutsideMemory(o: { mb: () => number; relieve: () => void }): void {
     this.outside = o
   }
+  /** Saving power (on battery, the processor held back, locked: main/power.ts): hidden tabs freeze sooner. */
+  private restSoon: () => boolean = () => false
+  setRestSoon(f: () => boolean): void {
+    this.restSoon = f
+  }
+
   /** At the last sweep, Panes was over its own memory limit. */
   private overBudget = false
   overMemoryLimit(): boolean {
@@ -223,7 +229,11 @@ export class TabManager extends TabsCanvas {
         framePids: framePids(wc)
       })
     }
-    const { purge, freeze } = pickRests(restFacts, this.memoryPolicy(), Date.now())
+    const { purge, freeze } = pickRests(
+      restFacts,
+      { ...this.memoryPolicy(), restSoon: this.restSoon() },
+      Date.now()
+    )
     const send = (t: Tab, method: string, params: object): Promise<unknown> => {
       const wc = liveContents(t)
       return wc?.debugger.isAttached()

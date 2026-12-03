@@ -451,7 +451,10 @@ export class FarGl {
       stencil: false,
       preserveDrawingBuffer: false,
       desynchronized: false,
-      powerPreference: 'high-performance'
+      // the low-power graphics on battery or integrated graphics (main/power.ts stamps data-gpu): asking for the fast
+      // one woke a laptop's discrete GPU whenever the board opened, on battery too
+      powerPreference:
+        document.documentElement.dataset.gpu === 'low-power' ? 'low-power' : 'high-performance'
     })
     if (!gl) throw new Error('no WebGL2')
     this.gl = gl

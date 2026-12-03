@@ -40,6 +40,8 @@ export function registerAi(d: {
   tabs: TabManager
   history: HistoryStore
   downloads: DownloadManager
+  /** Background AI jobs wait besides while the board moves: saving power, the screen locked (main/power.ts). */
+  holdBackground?: () => boolean
 }): {
   features: AiFeatures
   runtime: LocalRuntime
@@ -57,7 +59,7 @@ export function registerAi(d: {
     runtime,
     keys,
     apple,
-    held: () => d.tabs.boardMoving()
+    held: () => d.tabs.boardMoving() || !!d.holdBackground?.()
   })
   const index = new EmbeddingIndex(router, () => ai().localProvider === 'local')
   const features = new AiFeatures({

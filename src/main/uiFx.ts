@@ -9,7 +9,15 @@ import { pathToFileURL } from 'url'
  * Each page also keeps them for its next start (public/boot.js reads them before the first paint).
  */
 export function registerUiFx(
-  state: () => { fx: 'low' | 'full'; glass: boolean; tips: boolean; keys: boolean; motion: boolean }
+  state: () => {
+    fx: 'low' | 'full'
+    glass: boolean
+    tips: boolean
+    keys: boolean
+    motion: boolean
+    /** The graphics the board's GPU layer asks for (shared/power.ts). */
+    gpu: 'low-power' | 'high-performance'
+  }
 ): {
   refresh: () => void
 } {
@@ -23,14 +31,14 @@ export function registerUiFx(
   }
   const apply = (wc: WebContents): void => {
     if (!isUi(wc)) return
-    const { fx, glass, tips, keys, motion } = state()
+    const { fx, glass, tips, keys, motion, gpu } = state()
     const m = motion ? 'on' : 'off'
     const g = glass ? 'on' : 'off'
     const t = tips ? 'on' : 'off'
     const k = keys ? 'on' : 'off'
     void wc
       .executeJavaScript(
-        `(() => { const d = document.documentElement.dataset; d.fx = '${fx}'; d.glass = '${g}'; d.tips = '${t}'; d.keys = '${k}'; d.motion = '${m}';` +
+        `(() => { const d = document.documentElement.dataset; d.fx = '${fx}'; d.glass = '${g}'; d.tips = '${t}'; d.keys = '${k}'; d.motion = '${m}'; d.gpu = '${gpu}';` +
           ` try { localStorage.setItem('panes:fx', '${fx}'); localStorage.setItem('panes:glass', '${g}'); localStorage.setItem('panes:motion', '${m}');` +
           ` localStorage.setItem('panes:tips', '${t}'); localStorage.setItem('panes:keys', '${k}') } catch (e) {} })()`
       )

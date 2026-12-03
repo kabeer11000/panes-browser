@@ -82,6 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unloadIdleMin: 30,
   maxLoadedTabs: 0,
   memoryLimitMb: 0,
+  savePowerOnBattery: true,
   unloadOtherSpaces: false,
   neverUnloadSites: [],
   preloadTabs: 5,

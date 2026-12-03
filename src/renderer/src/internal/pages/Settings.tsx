@@ -857,6 +857,18 @@ export function Settings(): React.JSX.Element {
         </div>
         <div className="set-cat" data-cat="performance" hidden={!q && cat !== 'performance'}>
           <MemorySection s={s} update={update} />
+          <Group title="Power">
+            <Row
+              label="Save power on battery"
+              hint="On battery, or when the processor is held back: lighter effects, background AI waits, hidden tabs rest sooner, and the board uses the graphics that need least power. Integrated graphics always get the lighter effects."
+            >
+              <Toggle
+                label="Save power on battery"
+                on={s.savePowerOnBattery}
+                onChange={(v) => void update({ savePowerOnBattery: v })}
+              />
+            </Row>
+          </Group>
           <Group title="Loading">
             <Row
               label="Preload pages"

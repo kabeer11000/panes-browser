@@ -46,6 +46,7 @@ import { Adblock } from './adblock'
 import { YouTube } from './youtube'
 import { applyPerformance, offscreenTest, runningMode } from './performance'
 import { registerUiFx } from './uiFx'
+import { PowerWatch } from './power'
 import { registerSitePrefs } from './sitePrefs'
 import { FindFloat } from './findFloat'
 import { loadAi } from './ai/sdk'
@@ -323,9 +324,13 @@ function createWindow(): void {
   const youtube = new YouTube(settings, adblock)
   youtube.attach(tabSession)
   youtube.attach(privateSession)
-  // efficient mode and frosted glass, on every one of Panes' own pages (uiFx.ts)
+  // on battery, the processor held back, locked, integrated graphics: Panes does less (main/power.ts)
+  const power = new PowerWatch(() => settings.get().savePowerOnBattery)
+  settings.onChange(() => power.recheck())
+  // efficient mode and frosted glass, on every one of Panes' own pages (uiFx.ts); saving power lightens them too
   const uiFx = registerUiFx(() => ({
-    fx: runningMode() === 'efficient' ? 'low' : 'full',
+    fx: runningMode() === 'efficient' || power.plan().lightFx ? 'low' : 'full',
+    gpu: power.plan().gpu,
     glass: settings.get().frostedGlass,
     tips: settings.get().tooltips,
     keys: settings.get().menuShortcuts,
@@ -389,7 +394,15 @@ function createWindow(): void {
   })
   new FindFloat(win, tabs) // Ctrl+F in the tab view: a bar over the page's top right (findFloat.ts)
 
-  const ai = registerAi({ settings, tabs, history, downloads })
+  const ai = registerAi({
+    settings,
+    tabs,
+    history,
+    downloads,
+    holdBackground: () => power.plan().holdBackgroundAi
+  })
+  tabs.setRestSoon(() => power.plan().restSoon)
+  power.onChange(() => uiFx.refresh())
   // the local AI servers count against Panes' own memory limit, and go first when it is passed
   tabs.setOutsideMemory({
     mb: () => ai.runtime.memoryMb(),

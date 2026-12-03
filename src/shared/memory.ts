@@ -237,7 +237,11 @@ export interface RestFacts extends TabFacts {
  */
 export function pickRests(
   tabs: readonly RestFacts[],
-  policy: Pick<MemoryPolicy, 'enabled' | 'neverSites'> & { otherSpaces?: boolean },
+  policy: Pick<MemoryPolicy, 'enabled' | 'neverSites'> & {
+    otherSpaces?: boolean
+    /** Saving power (on battery, the processor held back, locked: shared/power.ts): frozen after REST_PURGE_MS. */
+    restSoon?: boolean
+  },
   now: number
 ): { purge: number[]; freeze: number[] } {
   if (!policy.enabled) return { purge: [], freeze: [] }
@@ -247,7 +251,7 @@ export function pickRests(
   const purgeAt = (t: RestFacts): number =>
     early(t) ? OTHER_SPACE_IDLE_MIN * 60_000 : REST_PURGE_MS
   const freezeAt = (t: RestFacts): number =>
-    early(t) ? OTHER_SPACE_IDLE_MIN * 60_000 : REST_FREEZE_MS
+    early(t) ? OTHER_SPACE_IDLE_MIN * 60_000 : policy.restSoon ? REST_PURGE_MS : REST_FREEZE_MS
   const restful = (t: RestFacts): boolean =>
     t.loaded && !t.visible && !t.busy && !siteListed(t.host, policy.neverSites)
   // a process is purged only when every page in it may be

@@ -232,6 +232,14 @@ describe('pickRests', () => {
     expect(pickRests([rt(1)], on, at)).toEqual({ purge: [1], freeze: [1] })
   })
 
+  test('saving power: frozen as soon as its caches go, not two minutes later', () => {
+    const soon = { ...on, restSoon: true }
+    expect(pickRests([rt(1)], soon, REST_PURGE_MS - 1)).toEqual({ purge: [], freeze: [] })
+    expect(pickRests([rt(1)], soon, REST_PURGE_MS)).toEqual({ purge: [1], freeze: [1] })
+    // a site that may notify is still never frozen
+    expect(pickRests([rt(1, { notifies: true })], soon, REST_PURGE_MS).freeze).toEqual([])
+  })
+
   test('each step happens once per hidden spell', () => {
     expect(pickRests([rt(1, { rest: 'purged' })], on, at)).toEqual({ purge: [], freeze: [1] })
     expect(pickRests([rt(1, { rest: 'frozen' })], on, at)).toEqual({ purge: [], freeze: [] })
