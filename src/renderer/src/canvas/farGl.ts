@@ -15,6 +15,7 @@ import {
   growTo,
   LayerCopy,
   slotsFor,
+  snapPx,
   type Rgba,
   type Shadow
 } from '@shared/farView'
@@ -220,8 +221,11 @@ void main() {
   float cover = clamp(0.5 - d, 0.0, 1.0);
   // the box's own colour: its fill, or its picture
   vec4 c = vFill; // straight
+  // the picture, read once: in uniform control flow (vTex is the same across the card), so its mip level is right;
+  // the words row below reuses it (a second read there, in a branch on the pixel, picked wrong mips and sparkled)
+  vec4 t = vec4(0.0);
   if (vTex.x > -0.5) {
-    vec4 t = boxPic(); // premultiplied, opaque where drawn
+    t = boxPic(); // premultiplied, opaque where drawn
     c = vec4(t.rgb + c.rgb * c.a * (1.0 - t.a), t.a + c.a * (1.0 - t.a));
     c.rgb = c.a > 0.0 ? c.rgb / c.a : c.rgb;
   }
@@ -251,10 +255,8 @@ void main() {
   }
   if (asleep) col *= mix(uAsleep.y, 1.0, hot);
   // the words in the row under the box, over the lift's shadow, not faded with an asleep picture (as the element's title row is)
-  if (vUnder > 0.0 && uWords > 0.5 && vP.y > vHalf.y && vP.y < vHalf.y + vUnder && abs(vP.x) < vHalf.x) {
-    vec4 t = boxPic();
+  if (vUnder > 0.0 && uWords > 0.5 && vP.y > vHalf.y && vP.y < vHalf.y + vUnder && abs(vP.x) < vHalf.x)
     col = t + col * (1.0 - t.a);
-  }
   if (dimmed) col *= uDim;
   if (selected) {
     // outside the box's edge (square to its own radius), as the selection's box-shadow ring
@@ -724,7 +726,7 @@ export class FarGl {
     gl.useProgram(this.prog)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    gl.uniform3f(this.u.uView, view.x, view.y, view.k)
+    gl.uniform3f(this.u.uView, snapPx(view.x, dpr), snapPx(view.y, dpr), view.k)
     gl.uniform1f(this.u.uDpr, dpr)
     gl.uniform2f(this.u.uRes, this.canvas.width, this.canvas.height)
     const s = view.k * dpr

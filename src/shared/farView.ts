@@ -360,3 +360,10 @@ export function bufferSide(need: number, have: number, step = BUFFER_STEP): numb
   if (have >= need && have - need < 2 * step) return have
   return Math.max(1, Math.ceil(need / step)) * step
 }
+
+/**
+ * A pan offset (css px) snapped to a whole device pixel. The layer draws a card's picture from a whole device pixel
+ * (exact slots) while its rounded edge follows the view: unsnapped, the slow end of a fling stepped the picture a
+ * pixel at a time inside a gliding outline. The board's elements take the same snap, so both layers stay together.
+ */
+export const snapPx = (v: number, dpr: number): number => Math.round(v * dpr) / dpr

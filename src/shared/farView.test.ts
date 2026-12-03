@@ -12,6 +12,7 @@ import {
   smallCap,
   smallSlot,
   SlotPool,
+  snapPx,
   SpatialIndex
 } from './farView'
 
@@ -307,6 +308,17 @@ describe('bufferSide', () => {
         const got = bufferSide(need, have)
         expect(got).toBeGreaterThanOrEqual(need)
         expect(got - need).toBeLessThan(2 * BUFFER_STEP)
+      }
+  })
+})
+
+describe('snapPx', () => {
+  test('lands on a whole device pixel at any scale', () => {
+    for (const dpr of [1, 1.25, 1.5, 2])
+      for (const v of [0, 0.3, 10.49, -7.77, 1234.5678]) {
+        const s = snapPx(v, dpr)
+        expect(Math.abs(s * dpr - Math.round(s * dpr))).toBeLessThan(1e-9)
+        expect(Math.abs(s - v)).toBeLessThanOrEqual(0.5 / dpr + 1e-9)
       }
   })
 })

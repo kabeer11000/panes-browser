@@ -4,6 +4,7 @@ import { boardMoved, boardMoving, onBoardMotion, tellMainOfMotion } from './boar
 import { LABEL_EASE_MS, labelScale, labelScaleAt } from '@shared/boardView'
 import { noteBoardFrame } from './strain'
 import { dotAlpha, placeGrid } from '@shared/gridDots'
+import { snapPx } from '@shared/farView'
 import { Camera } from '@shared/boardPhysics'
 import { SPRINGS, type SpringParams } from '@shared/spring'
 import { reducedMotion } from '@renderer/motion'
@@ -244,7 +245,10 @@ export function useViewport(
   const paint = useCallback((): void => {
     const v = view.current
     const l = layer.current
-    if (l) l.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.k})`
+    if (l) {
+      const dpr = window.devicePixelRatio || 1 // the same snap as the GPU layer's (snapPx)
+      l.style.transform = `translate3d(${snapPx(v.x, dpr)}px, ${snapPx(v.y, dpr)}px, 0) scale(${v.k})`
+    }
     for (const f of painters.current) f(v)
     const r = root.current
     warm() // the board is on its own layer only while it moves
