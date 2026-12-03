@@ -134,6 +134,14 @@ export interface InternalApi {
   screenTime(): Promise<import('../screenTime').ScreenSummary | null>
   screenTimeLimit(site: string, minutes: number | null): Promise<boolean>
   screenTimeMore(site: string): Promise<boolean>
+  /** A limit easing down week by week to `goal` minutes a day (null: none; shared/wellbeing.ts). */
+  screenTimePlan(site: string, goal: number | null): Promise<boolean>
+  /** The pause shown when a site is opened again and again within an hour, on or off. */
+  screenTimePause(site: string, on: boolean): Promise<boolean>
+  /** Past the pause: going back to the site is the same visit. */
+  screenTimeContinue(site: string): Promise<boolean>
+  /** A focus session of `minutes` started, or (null) ended. */
+  screenTimeFocus(minutes: number | null): Promise<boolean>
   screenTimeClear(): Promise<boolean>
   historyRemove(id: number): Promise<void>
   historyRemoveMany(ids: number[]): Promise<void>

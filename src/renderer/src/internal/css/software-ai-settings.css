@@ -739,6 +739,43 @@ a.int-btn {
   font: inherit;
   font-size: 12.5px;
 }
+.u-row.st-site {
+  gap: 10px;
+}
+/* a site opened often enough to suggest the pause */
+.st-pause.suggest {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.st-insight {
+  margin: 0 2px 14px;
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+.st-focus {
+  margin-bottom: 26px;
+}
+.st-focus-choices {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.st-intent {
+  width: 100%;
+  height: 38px;
+  margin: 0 0 14px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-4);
+  outline: 0;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font: inherit;
+  text-align: center;
+}
+.st-intent:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 .st-foot {
   margin: 14px 2px 0;
   color: var(--fg-dim);
