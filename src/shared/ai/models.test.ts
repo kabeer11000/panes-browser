@@ -5,8 +5,7 @@ import {
   CPU_ONLY_DAYS,
   MODELS,
   RUNTIME_BUILDS,
-  runtimeBuildsFor,
-  slowForLocal
+  runtimeBuildsFor
 } from './models'
 
 const all = [...RUNTIME_BUILDS, ...Object.values(MODELS)]
@@ -64,15 +63,5 @@ describe('cpuOnlyHolds', () => {
     expect(nextGpuFails({ cpuOnly: true, at: now - day }, now)).toBe(2)
     expect(nextGpuFails({ cpuOnly: true, at: now - CPU_ONLY_DAYS * day, fails: 3 }, now)).toBe(1)
     expect(nextGpuFails(null, now)).toBe(1)
-  })
-})
-
-describe('slowForLocal', () => {
-  const GB = 2 ** 30
-  test('under 8 GB or fewer than 4 threads is slow; an ordinary laptop is not', () => {
-    expect(slowForLocal(4 * GB, 8)).toBe(true)
-    expect(slowForLocal(16 * GB, 2)).toBe(true)
-    expect(slowForLocal(8 * GB, 8)).toBe(false)
-    expect(slowForLocal(7.8 * GB, 4)).toBe(false) // 8 GB as the system reports it
   })
 })

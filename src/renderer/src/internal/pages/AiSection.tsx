@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { aiFitNote } from '@shared/ai/fit'
 import { MODELS } from '@shared/ai/models'
 import { resolveChatTarget, type ChatTarget } from '@shared/ai/policy'
 import {
@@ -145,7 +146,7 @@ function describe(
   return {
     tone: 'ok',
     label: 'Local model ready',
-    hint: `Running ${accel}. Nothing leaves this computer.${st.slowDevice ? ' Answers may be slow on this computer; an online model is quicker.' : ''}`
+    hint: `Running ${accel}. Nothing leaves this computer.`
   }
 }
 
@@ -280,6 +281,7 @@ export function AiSection({
   const hasKey = (p: KeyedProvider): boolean => !!st?.keys.find((k) => k.provider === p)?.hasKey
   const local = ai.localProvider === 'local'
   const d = st ? describe(st, ai) : null
+  const fitNote = st?.fit ? aiFitNote(st.fit) : null
   const downloading = !!st?.download
   const pct =
     st?.download && st.download.total > 0 ? (st.download.received / st.download.total) * 100 : 0
@@ -293,11 +295,21 @@ export function AiSection({
         >
           <Toggle label="Use AI" on={ai.enabled} onChange={(v) => setAi({ enabled: v })} />
         </Row>
+        {/* told before it is turned on, and while it runs: only for the model on this computer */}
+        {fitNote && ai.localProvider === 'local' && (
+          <p className="u-hint warn" role="note">
+            {fitNote}
+          </p>
+        )}
         <Row
           label="Smart tidy"
           hint="Tidy on the board sorts your tabs into named sections by topic, from their titles and addresses, on this computer, with or without AI. Off, it groups them by site."
         >
-          <Toggle label="Smart tidy" on={s.smartTidy} onChange={(v) => void update({ smartTidy: v })} />
+          <Toggle
+            label="Smart tidy"
+            on={s.smartTidy}
+            onChange={(v) => void update({ smartTidy: v })}
+          />
         </Row>
       </Group>
 

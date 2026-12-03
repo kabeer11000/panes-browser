@@ -13,8 +13,8 @@ import { ChatService } from './chat'
 import { KeyStore } from './providers'
 import { checkGeminiKey, SignIn } from './signin'
 import { AiRouter } from './router'
-import { totalmem, availableParallelism } from 'os'
-import { slowForLocal } from '@shared/ai/models'
+import { availableParallelism, freemem, totalmem } from 'os'
+import { aiFit, type AiFit } from '@shared/ai/fit'
 import { aiRoot, defaultModelsDir, dirSize, LocalRuntime } from './runtime'
 import { AppleAi } from './apple'
 import { CanvasContent } from './canvasContent'
@@ -172,7 +172,15 @@ export function registerAi(d: {
       chatgptReauth: signin.reauth,
       dataBytes: size.bytes,
       apple: apple.status(),
-      slowDevice: slowForLocal(totalmem(), availableParallelism())
+      ...((): { fit: AiFit; slowDevice: boolean } => {
+        const fit = aiFit({
+          memBytes: totalmem(),
+          cpus: availableParallelism(),
+          freeBytes: freemem(),
+          cpuOnly: runtime.onProcessor()
+        })
+        return { fit, slowDevice: fit.level !== 'ok' }
+      })()
     }
   }
   runtime.onChange(() => {

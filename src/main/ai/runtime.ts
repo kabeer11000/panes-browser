@@ -192,6 +192,11 @@ export class LocalRuntime {
     }
   }
 
+  /** The model runs on the processor (the graphics card build failed): for the settings' note (shared/ai/fit.ts). */
+  onProcessor(): boolean {
+    return this.cpuOnly() || this.accel === 'cpu'
+  }
+
   private cpuOnly(): boolean {
     return this.gpuFailedNow || cpuOnlyHolds(this.readState(), Date.now())
   }

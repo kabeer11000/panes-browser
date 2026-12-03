@@ -1,3 +1,4 @@
+import type { AiFit } from './fit'
 /**
  * Where a model call goes. `local` is Panes' own llama.cpp servers; `openai-compatible` is a server the person runs
  * (Ollama, LM Studio). `chatgpt` is a placeholder for signing in with a ChatGPT account (a later phase): it is not
@@ -183,8 +184,10 @@ export interface AiStatus {
   installBytes: number
   /** The runtime flavour in use: GPU (Vulkan) or CPU. Null before the first start. */
   accel: 'gpu' | 'cpu' | null
-  /** This computer is on the slow side for the local model (see slowForLocal): a short note says so. */
+  /** This computer is on the slow side for the local model (fit is not ok): a short note says so. */
   slowDevice?: boolean
+  /** How well this computer runs the local model, and why (shared/ai/fit.ts). */
+  fit?: AiFit
   /** The last failure, for a retry prompt. */
   error: string | null
   keys: AiKeyInfo[]
