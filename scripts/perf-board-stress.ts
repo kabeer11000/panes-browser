@@ -26,6 +26,8 @@
  *               this computer's Panes (%APPDATA%/panes/ai/runtime); titles, grouping and meaning search run for the tabs
  * --chromium    extra Chromium switches for the run, space separated, e.g. "--use-angle=swiftshader" (a software GPU:
  *               the worst graphics a machine can have) or "--force-device-scale-factor=1.5"
+ * --background  open the tabs as a person opening links behind the page does: one tab shows a page of links, and each
+ *               is middle-clicked (real input over CDP), so every tab is opened in the background, not shown
  * --hold        set up the tabs, then leave Panes running for a look instead of measuring (Ctrl+C ends it)
  * --video       an mp4 file: one tab plays it (looped, with sound) through the run, as a card that keeps changing
  * --throttle    slow the interface's CPU by this factor (CDP Emulation.setCPUThrottlingRate; 4: an older laptop)
@@ -69,6 +71,11 @@ const DEV_URL = str('dev-url')
 const BUILD = flag('build')
 const AI_MODELS = str('ai')
 const CHROMIUM = (str('chromium') ?? '').split(' ').filter(Boolean)
+const BACKGROUND = flag('background')
+/** The links page (--background): link i of LINK_COLS columns, LINK_W x LINK_H px each from the top left. */
+const LINK_COLS = 40
+const LINK_W = 32
+const LINK_H = 24
 
 /**
  * One run at a time on this machine: a run with --build rewrites out/, which another run (or a second person's agent)
@@ -121,6 +128,18 @@ const pages = Bun.serve({
   fetch(req) {
     const path = new URL(req.url).pathname
     if (VIDEO && path === '/clip.mp4') return new Response(Bun.file(VIDEO))
+    if (path === '/links') {
+      const from = Number(new URL(req.url).searchParams.get('from')) || 0
+      const n = Number(new URL(req.url).searchParams.get('n')) || 0
+      const links = Array.from({ length: n }, (_, i) => {
+        const x = (i % LINK_COLS) * LINK_W
+        const y = Math.floor(i / LINK_COLS) * LINK_H
+        return `<a href="/p/${from + i}" style="position:absolute;left:${x}px;top:${y}px;width:${LINK_W - 2}px;height:${LINK_H - 2}px;background:#ddd">${from + i}</a>`
+      }).join('')
+      return new Response(`<!doctype html><title>Links</title><body style="margin:0">${links}`, {
+        headers: { 'content-type': 'text/html' }
+      })
+    }
     if (path === '/video')
       return new Response(
         `<!doctype html><title>Video</title><body style="margin:0;background:#000"><video src="/clip.mp4" autoplay loop playsinline style="width:100%"></video>`,
@@ -349,9 +368,41 @@ const pinch = (d: number): void => wheel({ deltaY: d, modifiers: 2 })
 
 let tabCount = 0
 async function addTabs(n: number): Promise<void> {
+  if (BACKGROUND) return addInBackground(n)
   const urls = Array.from({ length: n }, (_, i) => pageUrl(tabCount + i))
   tabCount += n
   await evaluate(`(${JSON.stringify(urls)}).forEach((u) => window.api.createTab(u))`)
+}
+
+/** --background: a links page in a tab of its own, each link middle-clicked (a background tab each). */
+let linksPage: Conn | null = null
+async function addInBackground(n: number): Promise<void> {
+  const url = `http://127.0.0.1:${pages.port}/links?from=${tabCount}&n=${n}`
+  if (!linksPage) {
+    await evaluate(`window.api.createTab(${JSON.stringify(url)})`)
+    for (let i = 0; i < 40 && !linksPage; i++) {
+      await sleep(250)
+      const t = (
+        (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as typeof targets
+      ).find((x) => x.type === 'page' && x.url.includes('/links?'))
+      if (t) linksPage = await connect(t.webSocketDebuggerUrl)
+    }
+    if (!linksPage) throw new Error('the links page did not open')
+  } else await linksPage.send('Page.navigate', { url })
+  await sleep(500)
+  for (let i = 0; i < n; i++) {
+    const x = (i % LINK_COLS) * LINK_W + LINK_W / 2
+    const y = Math.floor(i / LINK_COLS) * LINK_H + LINK_H / 2
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await linksPage.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'middle',
+        clickCount: 1
+      })
+  }
+  tabCount += n
 }
 /** Back to the board: a new tab may have opened its preview. */
 async function closePreview(): Promise<void> {
