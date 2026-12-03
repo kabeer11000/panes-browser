@@ -13,6 +13,7 @@ export default defineConfig(
       '**/out',
       '.remember',
       'scripts',
+      'experiments',
       'share/web/public/assets'
     ]
   },
