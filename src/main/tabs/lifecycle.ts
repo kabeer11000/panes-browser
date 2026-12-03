@@ -16,8 +16,9 @@ import { closePage } from '../closingPage'
 import { torIdentity, wantsChromeIdentity, type FixedIdentity } from '@shared/identity'
 import { kindOf } from '@shared/tabkind'
 import type { PrivateKind } from '@shared/privacy'
-import { memoryRoomy, pickPreloads } from '@shared/memory'
+import { memoryRoomy, overLoadedLimit, pickPreloads } from '@shared/memory'
 import { PRELOAD_LOAD_MAX_MS } from '@shared/preloadQueue'
+import { BACKGROUND_LOAD_MAX_MS } from '@shared/backgroundLoads'
 import { join } from 'path'
 import { leaves, removeTab, remapLayout } from '@shared/layout'
 import { landAfterClose } from '@shared/closeNext'
@@ -26,7 +27,7 @@ import { keepHistory, type NavHistory } from '@shared/navHistory'
 import { KeptByInputs } from '@shared/sessionText'
 import { savedTime, type SessionRow } from '@shared/sessionRows'
 import { freemem, homedir, totalmem } from 'os'
-import { resolveInput } from '@shared/url'
+import { displayHost, resolveInput } from '@shared/url'
 import {
   HOLD_AFTER_READY_MS,
   UNLOAD_WAIT_MS,
@@ -389,9 +390,12 @@ export abstract class TabsLifecycle extends TabsBase {
     opener?: number
   ): number {
     const url = opened ? '' : resolveInput(input, this.deps.settings.searchUrl(), homedir())
-    const unloaded = !!(url && lazy)
-
     const id = this.nextId++
+    // opened behind the one in front (not a restored tab, not a page a script opened): a few load at a time, the
+    // rest wait unloaded for their turn (see shared/backgroundLoads.ts)
+    const background = !activate && !!url && !lazy && !opened
+    const queued = background && !this.bgLoads.open(id)
+    const unloaded = !!(url && (lazy || queued))
     const tab: Tab = {
       view: opened?.view ?? (unloaded ? this.inertView() : this.makeView(isPrivate, isTor)),
       private: isPrivate || isTor,
@@ -457,9 +461,11 @@ export abstract class TabsLifecycle extends TabsBase {
         tab.favicon = lazy.favicon
         // a normal tab's icon from before (the session, an import): it may be kept on disk too
         if (!tab.private && !tab.tor) this.deps.favicons?.allow(lazy.favicon)
-      } else {
+      } else if (queued) tab.pending = { url, title: displayHost(url) || url, history: null }
+      else {
         this.go(tab, url)
         this.limitSoon()
+        if (background) this.watchBackgroundLoad(id)
       }
     }
     // a space browsed with the canvas (or while the canvas board is open) keeps the person on the board
@@ -924,6 +930,53 @@ export abstract class TabsLifecycle extends TabsBase {
     const ids = this.own()
     const id = i === 8 ? ids[ids.length - 1] : ids[i] // Ctrl+9 jumps to the last tab
     if (id !== undefined) this.activate(id)
+  }
+
+  /**
+   * A background tab's load (see shared/backgroundLoads.ts): once it ends (loaded, failed, closed, or given up after
+   * BACKGROUND_LOAD_MAX_MS), the next tab waiting its turn starts, if it still waits unloaded, is not on screen (shown,
+   * it loaded then) and the loaded-tab limit has room.
+   */
+  protected watchBackgroundLoad(id: number): void {
+    const tab = this.tabs.get(id)
+    const wc = tab ? liveContents(tab) : null
+    let over = false
+    let timer: NodeJS.Timeout | undefined = undefined
+    const finish = (): void => {
+      if (over) return
+      over = true
+      clearTimeout(timer)
+      if (wc && !wc.isDestroyed()) {
+        wc.off('did-stop-loading', stopped)
+        wc.off('destroyed', finish)
+      }
+      if (this.win.isDestroyed()) return
+      const st = this.deps.settings.get()
+      let loaded = 0
+      for (const t of this.tabs.values()) if (!t.unloaded && !t.pending) loaded++
+      const shown = new Set(this.onScreenIds())
+      const next = this.bgLoads.done(id, (n) => {
+        const t = this.tabs.get(n)
+        return (
+          !!t?.pending &&
+          !shown.has(n) &&
+          !overLoadedLimit(loaded + 1, st.maxLoadedTabs, st.memorySaver)
+        )
+      })
+      const t = next === null ? undefined : this.tabs.get(next)
+      if (next === null || !t) return
+      this.ensureLoaded(next, t)
+      this.watchBackgroundLoad(next)
+    }
+    if (!wc) return finish()
+    // the blank page a new view loads first to set its identity up (applyIdentity) is not the page itself
+    const stopped = (): void => {
+      if (wc.isDestroyed() || !/^(about:blank)?$/.test(wc.getURL())) finish()
+    }
+    wc.on('did-stop-loading', stopped)
+    wc.once('destroyed', finish)
+    timer = setTimeout(finish, BACKGROUND_LOAD_MAX_MS)
+    timer.unref()
   }
 
   /** Start loading a restored tab. Called whenever a tab is about to be shown. */

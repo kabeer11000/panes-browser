@@ -44,6 +44,7 @@ import type { ActiveSite } from '../sites'
 import type { SpaceStore } from '../spaces'
 import { openSessionStore, type SessionStore } from '../sessionStore'
 import { BoardMotion, PreloadQueue } from '@shared/preloadQueue'
+import { BackgroundLoads } from '@shared/backgroundLoads'
 import {
   THUMB_INTERVAL_MS,
   MEMORY_SWEEP_MS,
@@ -377,6 +378,8 @@ export abstract class TabsBase {
   protected stillWaiters: Array<() => void> = []
   /** Tabs loading because the pointer rested on them (prewarm): a few at a time, none while the board moves. */
   protected preloads = new PreloadQueue()
+  /** Tabs opened in the background: a few load at a time, the rest wait unloaded (shared/backgroundLoads.ts). */
+  protected bgLoads = new BackgroundLoads()
   protected message: { id: number; text: string } | null = null
   protected messageId = 0
   protected messageTimer: NodeJS.Timeout | undefined
