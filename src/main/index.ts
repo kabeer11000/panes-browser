@@ -108,6 +108,7 @@ import { parseShareData, type ShareData } from '@shared/webShare'
 import { registerShare, SHARE_RELAY } from './share'
 import { registerReceived } from './received'
 import { freemem, totalmem } from 'os'
+import { registerPopupBlocker } from './popups'
 import { memoryRoomy } from '@shared/memory'
 import { registerOffscreenInput } from './offscreenPage'
 import { countBoot, countIpc, countScreen, countSite, startUsage } from './usage'
@@ -242,7 +243,8 @@ function createWindow(): void {
   mark('page-requested')
 
   const tabSession = session.fromPartition('persist:panes')
-  tabSession.setUserAgent(plainUserAgent(), 'en-US,en;q=0.9')
+  // languages only: Chromium adds the q-values itself (given them too, the header read "en;q=0.9;q=0.9")
+  tabSession.setUserAgent(plainUserAgent(), 'en-US,en')
   rewriteClientHints(tabSession, chromeUserAgent(), () => settings.get().privacySignal)
   serveInternalPages(tabSession)
   // Spell check follows the system language; if that is not one it has a dictionary for, use English.
@@ -251,7 +253,7 @@ function createWindow(): void {
 
   // Private tabs: an in-memory session (no `persist:` prefix), set up like the main one but never saving anything.
   const privateSession = session.fromPartition('private')
-  privateSession.setUserAgent(plainUserAgent(), 'en-US,en;q=0.9')
+  privateSession.setUserAgent(plainUserAgent(), 'en-US,en')
   rewriteClientHints(privateSession, chromeUserAgent(), () => settings.get().privacySignal)
   serveInternalPages(privateSession)
   guardPrivateSession(privateSession, 'private')
@@ -674,6 +676,8 @@ function createWindow(): void {
       .askCertificate(wc, url, list)
       .then((i) => callback(i === null ? undefined : list[i]))
   })
+  // pop-ups opened without a click: blocked unless the site is allowed, and offered on the card (main/popups.ts)
+  registerPopupBlocker(permissionManager, (wc, url) => tabs.openBlockedPopup(wc, url))
   app.on('login', (event, wc, details, authInfo, callback) => {
     event.preventDefault()
     if (!wc && !authInfo.isProxy) return callback()

@@ -97,9 +97,12 @@ async function setIdentity(wc: WebContents, ids: Identities, chrome: boolean): P
   if (current.get(wc) === chrome) return
   current.set(wc, chrome)
   const metadata = chrome ? metadataFor(ids.chrome) : undefined
+  // The plain identity is the session's own user agent (ids.plain), so its override is cleared (an empty user agent)
+  // rather than set again: an override without client-hint metadata left navigator.userAgentData.brands empty and
+  // sent no Sec-CH-UA, which no real Chromium does, and sites reading the hints took Panes for an unknown browser.
   await wc.debugger
     .sendCommand('Emulation.setUserAgentOverride', {
-      userAgent: chrome ? ids.chrome : ids.plain,
+      userAgent: chrome ? ids.chrome : '',
       acceptLanguage: 'en-US,en',
       ...(metadata ? { userAgentMetadata: metadata } : {})
     })

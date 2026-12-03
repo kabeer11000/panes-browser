@@ -13,6 +13,8 @@ export type PermKind =
   | 'files'
   /** Sites it embeds using what they saved (cookies) there: a sign-in inside a comment box (Storage Access). */
   | 'storage'
+  /** Opening pop-ups and tabs without a click (shared/popups.ts); "ask" blocks them and offers each on the card. */
+  | 'popups'
 export type PermDecision = 'allow' | 'block'
 /** What the site settings offer for one kind: a remembered answer, or asking each time. */
 export type PermSetting = PermDecision | 'ask'
@@ -37,7 +39,8 @@ export const PERM_KINDS: readonly PermKind[] = [
   'windows',
   'apps',
   'files',
-  'storage'
+  'storage',
+  'popups'
 ]
 
 export const PERM_LABEL: Record<PermKind, string> = {
@@ -51,7 +54,8 @@ export const PERM_LABEL: Record<PermKind, string> = {
   windows: 'Window placement',
   apps: 'Open apps',
   files: 'File editing',
-  storage: 'Embedded sign-ins'
+  storage: 'Embedded sign-ins',
+  popups: 'Pop-ups'
 }
 
 /** How the prompt names each kind after "wants to use your". */
@@ -66,7 +70,8 @@ const PERM_NOUN: Record<PermKind, string> = {
   windows: 'displays to place windows',
   apps: 'apps',
   files: 'files and folders (to save changes to the ones you pick)',
-  storage: 'sign-ins for the sites it shows inside it'
+  storage: 'sign-ins for the sites it shows inside it',
+  popups: 'pop-ups'
 }
 
 /** How long "Allow this time" lasts. Long enough for a call, short enough that it is not a quiet Allow. */

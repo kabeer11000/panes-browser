@@ -709,6 +709,12 @@ export abstract class TabsEvents extends TabsLayout {
     )
   }
 
+  /** A pop-up the blocker stopped, opened from its card (main/popups.ts): a tab from the page's tab, of its kind. */
+  openBlockedPopup(wc: WebContents, url: string): void {
+    const tab = [...this.tabs.entries()].find(([, t]) => liveContents(t) === wc)
+    if (tab) this.openLink(url, tab[0])
+  }
+
   /** A Panes shortcut a page saw and left alone (preload/pageKeys): Panes acts on it now. */
   pageKey(wc: WebContents, keys: KeyLike): void {
     const tab = [...this.tabs.entries()].find(([, t]) => liveContents(t) === wc)

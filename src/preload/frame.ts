@@ -3,6 +3,7 @@ import { PASSKEY_SHIM } from '@shared/passkeys'
 import { notifyShim } from '@shared/notify'
 import { captureShim } from '@shared/capture'
 import { dialogShim } from '@shared/jsDialogs'
+import { popupShim } from '@shared/popups'
 import { webShareShim } from '@shared/webShare'
 import { unseenShim } from '@shared/unseen'
 import { installAutoscroll } from './autoscroll'
@@ -149,6 +150,16 @@ if (/^https?:$/.test(location.protocol)) {
             ipcRenderer.sendSync('dialog:js', kind, message, value)
         }
       ]
+    })
+  } catch {
+    // a frame torn down as it started
+  }
+  try {
+    // window.open() without a click asks main first: Chrome's pop-up blocker (shared/popups.ts). Only such opens
+    // send anything; an open on a click goes straight through
+    contextBridge.executeInMainWorld({
+      func: popupShim,
+      args: [{ allowed: (url: string): unknown => ipcRenderer.sendSync('popup:blocked', url) }]
     })
   } catch {
     // a frame torn down as it started

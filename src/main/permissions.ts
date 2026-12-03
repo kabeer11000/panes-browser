@@ -452,6 +452,22 @@ export class PermissionManager {
     this.stores.set(session, store)
     store.onChange((change) => this.changed(session, store, change))
 
+    // A file or folder picked for a page that Chromium keeps pages away from (the system's folders, the user folder
+    // itself, Downloads as a whole): Chrome's "can't open this folder" with another try, never access. With no
+    // answer the page's picker just failed.
+    session.on('file-system-access-restricted', (_e, details, callback) => {
+      const wc = details.webContents
+      void this.confirm(
+        {
+          title: `Can't open this ${details.isDirectory ? 'folder' : 'file'}`,
+          detail: `${details.origin.replace(/^https?:\/\//, '')} can't open ${details.path} because it contains system files.`,
+          choices: [
+            { label: `Choose another ${details.isDirectory ? 'folder' : 'file'}`, tone: 'primary' }
+          ]
+        },
+        wc && !wc.isDestroyed() ? wc : null
+      ).then((i) => callback(i === 0 ? 'tryAgain' : 'deny'))
+    })
     session.setPermissionRequestHandler((wc, permission, cb, details) => {
       if (ALWAYS_ALLOWED.has(permission)) {
         if (permission === 'keyboardLock') this.d.onKeyboardLock(wc)

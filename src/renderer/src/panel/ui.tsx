@@ -222,6 +222,13 @@ const PERM_ICON: Record<PermKind, () => React.JSX.Element> = {
       <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
       <rect x="5" y="6" width="6" height="5" rx="1" />
     </Glyph>
+  ),
+  // a window with a smaller one opening over its corner: a pop-up
+  popups: () => (
+    <Glyph>
+      <rect x="1.8" y="4.5" width="9" height="9" rx="1.2" />
+      <path d="M6.5 2.5h7.5v7.5M14 2.5 8.5 8" />
+    </Glyph>
   )
 }
 
