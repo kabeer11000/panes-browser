@@ -71,12 +71,8 @@ export function mirrorShim(
   ): Promise<MediaStream> {
     const stream = await original.call(this, constraints)
     if (!constraints?.video || stream.getVideoTracks().length === 0) return stream
-    let on = false
-    try {
-      on = await bridge.mirror()
-    } catch {
-      on = false
-    }
+    // no answer (the page is going away): the camera as it is
+    const on = await bridge.mirror().catch(() => false)
     if (!on) return stream
     return new g.MediaStream(stream.getTracks().map((t) => (t.kind === 'video' ? flipped(t) : t)))
   }
