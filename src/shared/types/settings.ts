@@ -155,6 +155,11 @@ export interface Settings {
   /** Playing videos show live on their board cards (a tab stream each); off, cards keep a still picture. */
   liveCards: boolean
   /**
+   * Tidy groups the board's tabs by topic without a model, from their titles and addresses (shared/ai/topics.ts),
+   * whether AI is on or off. Off, tabs the AI index has not read are grouped by site.
+   */
+  smartTidy: boolean
+  /**
    * Board cards' pictures taken larger (shared/tabPictures.ts cardPicWidth) and kept larger by the board's GL layer:
    * cards stay sharp zoomed in. Off, smaller pictures for less memory.
    */

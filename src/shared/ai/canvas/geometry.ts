@@ -150,7 +150,7 @@ export function packShelves(
 // ---- what may be clustered ----
 
 /** The tabs that may be sent to the embedding index and clustering: never private or Tor, only web pages. */
-export const clusterable = (tabs: TabLite[]): TabLite[] =>
+export const clusterable = <T extends TabLite>(tabs: T[]): T[] =>
   tabs.filter((t) => !t.private && /^https?:/i.test(t.url))
 
 export const hostOf = (url: string): string => {

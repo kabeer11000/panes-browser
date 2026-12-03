@@ -26,6 +26,7 @@ import {
 } from '@shared/ai/grouping'
 import type { AiContext } from '@shared/ai/types'
 import { cleanTitle } from '@shared/ai/titles'
+import type { TopicTab } from '@shared/ai/topics'
 import { isTabKind } from '@shared/tabkind'
 import { fallbackSummary } from '@shared/ai/canvasPlace'
 import { normalizeUrl } from '@shared/ai/urls'
@@ -43,6 +44,7 @@ import { GROUP_SYSTEM, GROUPS_SYSTEM } from './features'
 import type { EmbeddingIndex } from './index'
 import type { AiRouter } from './router'
 import { aiRoot } from './runtime'
+import groupByTopic from './topicWorker?nodeWorker'
 
 const NORMAL: AiContext = { private: false, tor: false }
 const THUMB_STALE_MS = 2 * 60_000
@@ -107,7 +109,9 @@ export class CanvasService {
   /** Tab ids restart with the app, so a saved board says which run it belongs to. */
   readonly boot = randomBytes(6).toString('hex')
 
-  constructor(private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter }) {
+  constructor(
+    private deps: { tabs: TabManager; index: EmbeddingIndex; router: AiRouter; settings: SettingsStore }
+  ) {
     // the tabs did not come back as saved: the boards drop the cards of missing tabs on their first save, so the
     // boards as they were are kept beside them first
     if (deps.tabs.sessionRecovered) this.boards.keepCopy(`before-restore-${Date.now()}`)
@@ -356,12 +360,15 @@ export class CanvasService {
     return this.deps.router.decide('embed', NORMAL) !== 'deny' && this.deps.index.size > 0
   }
 
-  /** Groups of the space's normal tabs: by meaning when the index has them, by site otherwise. */
-  cluster(spaceId: number): { groups: Group[]; semantic: boolean } {
+  /**
+   * Groups of the space's normal tabs: by meaning when the index has them; else by topic, from their titles and
+   * addresses (Smart tidy, no model), or by site.
+   */
+  async cluster(spaceId: number): Promise<{ groups: Group[]; semantic: boolean }> {
     const tabs = clusterable(this.normalTabs(spaceId))
-    if (!this.semantic()) return { groups: hostClusters(tabs), semantic: false }
+    if (!this.semantic()) return { groups: await this.withoutModel(tabs), semantic: false }
     const withVec: Array<{ id: number; url: string; title: string; vec: Float32Array }> = []
-    const bare: TabLite[] = []
+    const bare: TopicTab[] = []
     for (const t of tabs) {
       const vec = this.deps.index.vectorOf(t.url)
       if (vec) withVec.push({ id: t.id, url: t.url, title: '', vec })
@@ -371,8 +378,31 @@ export class CanvasService {
       ids,
       name: fallbackName(withVec.filter((w) => ids.includes(w.id)).map((w) => w.url))
     }))
-    // pages the index has not read yet: at least tabs of one site stay together
-    return { groups: [...groups, ...hostClusters(bare)], semantic: true }
+    // pages the index has not read yet: grouped without the model
+    return { groups: [...groups, ...(await this.withoutModel(bare))], semantic: true }
+  }
+
+  /** Tabs grouped without a model: by topic in a worker thread (Smart tidy), else by site. By site if the worker fails. */
+  private withoutModel(tabs: TopicTab[]): Promise<Group[]> {
+    if (!this.deps.settings.get().smartTidy || tabs.length < 2)
+      return Promise.resolve(hostClusters(tabs))
+    return new Promise<Group[]>((resolve) => {
+      let done = false
+      const worker = groupByTopic({ workerData: tabs })
+      worker.once('message', (groups: Group[]) => {
+        done = true
+        void worker.terminate()
+        resolve(groups)
+      })
+      const fail = (why: unknown): void => {
+        if (done) return
+        done = true
+        console.warn('[canvas] topic grouping:', why instanceof Error ? why.message : why)
+        resolve(hostClusters(tabs))
+      }
+      worker.once('error', fail)
+      worker.once('exit', (code) => fail(`worker exited (${code})`))
+    })
   }
 
   /**

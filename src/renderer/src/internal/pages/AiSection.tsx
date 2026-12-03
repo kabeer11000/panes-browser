@@ -278,6 +278,12 @@ export function AiSection({
         >
           <Toggle label="Use AI" on={ai.enabled} onChange={(v) => setAi({ enabled: v })} />
         </Row>
+        <Row
+          label="Smart tidy"
+          hint="Tidy on the board sorts your tabs into named sections by topic, from their titles and addresses, on this computer, with or without AI. Off, it groups them by site."
+        >
+          <Toggle label="Smart tidy" on={s.smartTidy} onChange={(v) => void update({ smartTidy: v })} />
+        </Row>
       </Group>
 
       <Reveal open={ai.enabled}>
