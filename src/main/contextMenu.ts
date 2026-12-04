@@ -7,6 +7,7 @@ import {
 } from 'electron'
 import { highlightLink } from '@shared/textFragment'
 import { linkMenuLabels } from '@shared/linkOpen'
+import { mediaActionScript, type MediaAction } from '@shared/mediaAction'
 import { popupMenu } from './menuFloat'
 
 interface Actions {
@@ -131,27 +132,68 @@ export function showContextMenu(
       sep
     )
   }
+  // done to the element itself, as Chrome does (Electron reports the point and the address, not the element)
+  const media = (action: MediaAction) => (): void => {
+    const k = wc.getZoomFactor() || 1
+    void p.frame
+      ?.executeJavaScript(mediaActionScript(action, p.srcURL, p.x / k, p.y / k))
+      .catch(() => undefined)
+  }
   if (p.mediaType === 'image' && p.srcURL) {
     items.push(
+      // a picture that failed to load (or was blocked): asked for again
+      ...(p.hasImageContents ? [] : [{ label: 'Load image', click: media('load-image') }]),
       {
         label: a.onBoard ? 'Open image as a new card' : 'Open image in new tab',
         click: () => a.openTab(p.srcURL)
       },
-      { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
       { label: 'Save image as...', click: () => wc.downloadURL(p.srcURL) },
+      {
+        label: 'Copy image',
+        enabled: p.hasImageContents,
+        click: () => wc.copyImageAt(p.x, p.y)
+      },
       { label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) },
       sep
     )
   }
-  if (p.mediaType === 'video') {
-    // A plain file address can be saved as it is. A stream (a blob: or data: address, as most big sites use) has no
-    // file behind it to fetch, so the entry is shown but off rather than missing.
-    const saveable = /^(https?|file):/i.test(p.srcURL)
+  if (p.mediaType === 'video' || p.mediaType === 'audio') {
+    const f = p.mediaFlags
+    const video = p.mediaType === 'video'
+    const what = video ? 'video' : 'audio'
+    // A plain file address can be saved and opened as it is. A stream (a blob: or data: address, as most big sites
+    // use) has no file behind it to fetch, so those entries are shown but off rather than missing.
+    const plain = /^(https?|file):/i.test(p.srcURL)
     items.push(
-      { label: 'Picture in Picture', click: a.pip },
-      { label: 'Save video as...', enabled: saveable, click: () => wc.downloadURL(p.srcURL) },
-      ...(saveable
-        ? [{ label: 'Copy video address', click: () => clipboard.writeText(p.srcURL) }]
+      // one that failed to load: asked for again
+      ...(f.inError ? [{ label: `Reload ${what}`, click: media('reload') }] : []),
+      ...(f.canLoop
+        ? [{ label: 'Loop', type: 'checkbox' as const, checked: f.isLooping, click: media('loop') }]
+        : []),
+      ...(f.canToggleControls
+        ? [
+            {
+              label: 'Show controls',
+              type: 'checkbox' as const,
+              checked: f.isControlsVisible,
+              click: media('controls')
+            }
+          ]
+        : []),
+      ...(video ? [{ label: 'Picture in Picture', click: a.pip }] : []),
+      sep,
+      {
+        label: a.onBoard ? `Open ${what} as a new card` : `Open ${what} in new tab`,
+        enabled: plain,
+        click: () => a.openTab(p.srcURL)
+      },
+      {
+        label: `Save ${what} as...`,
+        enabled: plain && f.canSave,
+        click: () => wc.downloadURL(p.srcURL)
+      },
+      ...(plain
+        ? [{ label: `Copy ${what} address`, click: () => clipboard.writeText(p.srcURL) }]
         : []),
       sep
     )
