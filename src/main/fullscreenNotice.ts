@@ -1,4 +1,5 @@
 import { WebContentsView, type BrowserWindow } from 'electron'
+import { raiseViews } from './chromeTheme'
 
 const WIDTH = 440
 const HEIGHT = 76
@@ -70,7 +71,7 @@ export class FullscreenNotice {
     const view = this.ensureView()
     this.place()
     // Re-adding moves it above the page view, which fills the window while full screen.
-    this.win.contentView.addChildView(view)
+    raiseViews(this.win, view)
     void this.ready.then(() => {
       if (!this.view) return
       void view.webContents.executeJavaScript(

@@ -21,7 +21,7 @@ import {
 } from '@shared/ask'
 import type { AskShow, ChatStreamEvent } from '@shared/types'
 import type { ChatService } from './ai/chat'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 
 const PAD = 14 // room around a card for its shadow, so the view never clips it
 const CHIP = { width: 304, height: 32 + PAD * 2 }
@@ -189,7 +189,7 @@ export class AskSelection {
       SHOW_GAP
     )
     view.setBounds({ x: at.x, y: at.y, width: size.width, height: size.height })
-    this.d.win.contentView.addChildView(view) // on top of the page views
+    raiseViews(this.d.win, view) // on top of the page views
     paintView(view.webContents)
     view.setVisible(true)
     const full = { ...data, below: at.below }

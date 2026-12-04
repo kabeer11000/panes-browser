@@ -2,7 +2,7 @@ import { is } from '@electron-toolkit/utils'
 import { type BrowserWindow, ipcMain, WebContentsView } from 'electron'
 import { join } from 'path'
 import type { Rect } from '@shared/types'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 
 /** The bar's card and the room around it for its shadow (find.css #root padding). */
@@ -78,7 +78,7 @@ export class FindFloat {
     this.openFor = target.id
     this.place(target.rect)
     // re-added: on top of any page view made since
-    this.win.contentView.addChildView(view)
+    raiseViews(this.win, view)
     paintView(view.webContents)
     view.setVisible(true)
     view.webContents.focus()

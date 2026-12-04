@@ -10,7 +10,7 @@ import { join } from 'path'
 import type { Rect } from '@shared/types'
 import type { SiteSettings } from './sites'
 import { releaseHelper } from '@shared/memory'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 
 const WIDTH = 600
@@ -92,7 +92,7 @@ export class SitePanel {
     this.anchor = anchor
     const view = this.ensureView()
     this.place() // after the view exists: it has no size until placed
-    this.d.win.contentView.addChildView(view) // on top of the page views
+    raiseViews(this.d.win, view) // on top of the page views
     this.lastUsedAt = Date.now()
     // The first time, the view is still loading: shown now, its card drew in the default (light) colours and only
     // then took the window's, a white flash. It is shown once it has loaded and drawn in the window's colours.

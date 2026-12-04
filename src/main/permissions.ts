@@ -55,7 +55,7 @@ import type {
   SitePerm
 } from '@shared/types'
 import { JsonStore } from './store'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 import { listDesktopSources } from './desktopSources'
 
@@ -592,7 +592,7 @@ export class PermissionManager {
     const y = modal ? 0 : Math.max(0, (page?.y ?? 60) + (end ? GAP : INSET) - PAD)
     view.setBounds({ x, y, width, height })
     // Re-adding moves it to the top, above any tab views created since it was last shown.
-    this.d.win.contentView.addChildView(view)
+    raiseViews(this.d.win, view)
     view.setVisible(true)
     if (!changed) return
     paintView(view.webContents)

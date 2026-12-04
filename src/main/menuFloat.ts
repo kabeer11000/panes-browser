@@ -11,7 +11,7 @@ import {
 import { join } from 'path'
 import { fromTemplate } from '@shared/menu'
 import type { MenuShow } from '@shared/types'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 
 /** The menu's way out (ContextMenu's OUT_MS, and a frame): the view goes once it has played. */
 const HIDE_MS = 130
@@ -143,10 +143,7 @@ class MenuFloat {
     const view = this.ensureView()
     this.open = { seq, clicks, callback: o.callback, focus: focused(view.webContents) }
     this.fit()
-    // on top of any view made since; re-adding one already on top detaches and reattaches it, a rebuilt surface just
-    // as the menu starts to grow (a stutter)
-    const kids = this.win.contentView.children
-    if (kids[kids.length - 1] !== view) this.win.contentView.addChildView(view)
+    raiseViews(this.win, view) // on top of any view made since
     paintView(view.webContents)
     view.setVisible(true)
     view.webContents.focus()

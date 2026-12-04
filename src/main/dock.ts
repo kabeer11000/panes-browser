@@ -10,7 +10,7 @@ import {
 } from 'electron'
 import { join } from 'path'
 import type { DockMode, DockOverlayState, DownloadAction } from '@shared/types'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 import type { DownloadManager } from './downloads'
 
@@ -140,8 +140,7 @@ class Dock {
   /** Back on top of the page views, which are added later than this view and would otherwise cover it. */
   raise(): void {
     if (!this.view || !this.overlay || this.win.isDestroyed()) return
-    this.win.contentView.addChildView(this.view)
-    this.win.contentView.addChildView(this.overlay) // the fan covers the bin, so it goes on top of it
+    raiseViews(this.win, this.view, this.overlay) // the fan covers the bin, so it goes on top of it
   }
 
   setMode(mode: DockMode): void {

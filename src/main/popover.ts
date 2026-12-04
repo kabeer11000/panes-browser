@@ -4,7 +4,7 @@ import { join } from 'path'
 import type { PasswordPrompt, PopoverState, PromptAnchor } from '@shared/types'
 import { PROMPT_CARD_WIDTH, PROMPT_PAD } from '@shared/anchor'
 import { releaseHelper } from '@shared/memory'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 
 const GAP = 8 // between the address bar and the card (styles.css --pop-gap)
@@ -110,7 +110,7 @@ export class PromptPopover {
     const y = Math.max(0, Math.round(this.anchor.y + this.anchor.height + GAP) - PROMPT_PAD.top)
     view.setBounds({ x, y, width, height })
     // Re-adding moves it to the top, above any tab views created since it was last shown.
-    this.win.contentView.addChildView(view)
+    raiseViews(this.win, view)
     paintView(view.webContents)
     view.setVisible(true)
     if (!view.webContents.isLoading()) view.webContents.send('popover:state', this.state())

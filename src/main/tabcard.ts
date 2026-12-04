@@ -3,7 +3,7 @@ import { ipcMain, type BrowserWindow, WebContentsView, type WebContents } from '
 import { join } from 'path'
 import type { TabCardInfo, TabHoverAnchor } from '@shared/types'
 import { releaseHelper } from '@shared/memory'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { reviveOnCrash } from './processLog'
 
 const CARD_WIDTH = 264
@@ -60,7 +60,7 @@ class TabCard {
     const view = this.ensureView()
     this.place()
     // Re-adding moves it to the top, above any tab views created since it was last shown.
-    this.win.contentView.addChildView(view)
+    raiseViews(this.win, view)
     paintView(view.webContents)
     view.setVisible(true)
     if (!view.webContents.isLoading()) view.webContents.send('tabcard:state', info)

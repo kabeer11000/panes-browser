@@ -33,7 +33,7 @@ import {
   readerDocument,
   rememberHost
 } from '@shared/printCopy'
-import { paintView } from './chromeTheme'
+import { paintView, raiseViews } from './chromeTheme'
 import { JsonStore } from './store'
 
 interface Deps {
@@ -105,7 +105,7 @@ export class PrintDialog {
     this.pages = 0
     const view = this.ensureView()
     this.fit()
-    this.d.win.contentView.addChildView(view) // above the page views
+    raiseViews(this.d.win, view) // above the page views
     paintView(view.webContents)
     view.setVisible(true)
     view.webContents.focus()

@@ -3,7 +3,7 @@
  * the menu's own view measures the time until the menu element exists and the frames while it grows.
  *
  *   PANES_OFFSCREEN=pages REMOTE_DEBUGGING_PORT=9471 bun run dev      (a scratch PANES_USERDATA)
- *   bun experiments/menu-probe/first-open.ts [--port 9471] [--opens 4]
+ *   bun experiments/menu-probe/first-open.ts [--port 9471] [--opens 4] [--idle seconds]
  */
 const args = process.argv.slice(2)
 const flag = (name: string, def: number): number => {
@@ -12,6 +12,8 @@ const flag = (name: string, def: number): number => {
 }
 const port = flag('port', 9471)
 const opens = flag('opens', 4)
+/** Seconds between opens: a menu opened after the view sat hidden a while (as menus are used). */
+const idle = flag('idle', 0.8)
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 type Target = { type: string; url: string; webSocketDebuggerUrl: string }
 const list = async (): Promise<Target[]> =>
@@ -93,7 +95,7 @@ for (let n = 1; n <= opens; n++) {
       code: 'Escape',
       windowsVirtualKeyCode: 27
     })
-  await sleep(800)
+  await sleep(idle * 1000)
 }
 page.stop(true)
 process.exit(0)
