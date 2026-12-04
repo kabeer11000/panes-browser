@@ -81,7 +81,11 @@ drawing, a picture only once something is picked).
       one never closes the next. Probe: experiments/circle-probe/gesture.ts.
 - [x] P1a Right-drag loop (preload/circleGesture.ts, shared/circle.ts LoopGesture), live page while drawing, the
       picture taken once something is caught. Windows only: on macOS and Linux the menu opens as the button goes down.
-- [ ] P1b New ink and lift motion, bar that grows from the selection, keyboard-first.
+- [x] P1b Ink built a point at a time and smoothed (no per-move rebuild, no filter), a ring that springs from the
+      loop onto what it caught (words' box for a loop), that part lifted, the bar grows from the selection's edge,
+      reduced motion honoured. Warm: 60 fps drawing and picking. The first use in the first seconds after launch
+      still drops frames (as the menu's; main idle; a rehearsal did not help).
+- [ ] P1c Keyboard-first: type into the bar to ask or command.
 - [ ] P2 Instant actions: hide (+always), copy as table, bigger/contrast/dark, read aloud, undo + edits pill.
 - [ ] P3 Site rules: store, re-apply on load, list and remove in site settings.
 - [ ] P4 AI rewrite/reshape/restyle with allowlisted patches, live preview, Original toggle.

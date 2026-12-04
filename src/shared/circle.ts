@@ -145,8 +145,8 @@ export const REGION_TEXT_MAX = 4000
 
 /**
  * Runs inside the page (an isolated world, so the page cannot see or change it): the text of the words whose middle
- * is inside `poly` (CSS pixels of the viewport), in reading order. A tap (`tap`) picks the element under the point
- * instead and returns its box, so the caller can circle that.
+ * is inside `poly` (CSS pixels of the viewport), in reading order, and the box round them. A tap (`tap`) picks the
+ * element under the point instead and returns its box, so the caller can circle that.
  * ponytail: top document only; text inside iframes and closed shadow roots is not read (Lens still sees it).
  */
 export function regionTextInPage(
@@ -209,6 +209,11 @@ export function regionTextInPage(
   )
   const range = document.createRange()
   let lastBlock: Element | null = null
+  // the words caught, as one box: what the ring closes onto
+  let bx0 = Infinity
+  let by0 = Infinity
+  let bx1 = -Infinity
+  let by1 = -Infinity
   for (let n = walker.nextNode(); n && size < max; n = walker.nextNode()) {
     range.selectNodeContents(n)
     const r = range.getBoundingClientRect()
@@ -219,8 +224,13 @@ export function regionTextInPage(
       range.setStart(n, m.index)
       range.setEnd(n, m.index + m[0].length)
       const w = range.getBoundingClientRect()
-      if (w.width > 0 && inside({ x: w.left + w.width / 2, y: w.top + w.height / 2 }))
+      if (w.width > 0 && inside({ x: w.left + w.width / 2, y: w.top + w.height / 2 })) {
         words.push(m[0])
+        bx0 = Math.min(bx0, w.left)
+        by0 = Math.min(by0, w.top)
+        bx1 = Math.max(bx1, w.right)
+        by1 = Math.max(by1, w.bottom)
+      }
     }
     if (words.length === 0) continue
     const block =
@@ -247,7 +257,8 @@ export function regionTextInPage(
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, max)
-  return { text, box: null }
+  const box = text ? { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 } : null
+  return { text, box }
 }
 
 /** One multipart/form-data body with a single file field (what Google Lens's upload takes). */

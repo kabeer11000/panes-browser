@@ -67,9 +67,20 @@ body.picked #dim{background:transparent}
 svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #veil{fill:rgb(8 8 14/.5);opacity:0;transition:opacity .25s}
 body.picked #veil{opacity:1}
-#stroke{fill:none;stroke:url(#g);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;
-  filter:drop-shadow(0 0 6px var(--b)) drop-shadow(0 0 14px rgb(122 162 255/.6))}
+#stroke,#glow{fill:none;stroke:url(#g);stroke-linecap:round;stroke-linejoin:round;transition:opacity .2s}
+#stroke{stroke-width:3.5}
+/* the glow: a wide faint stroke under the ink, not a filter (a filter re-rasterised the whole stroke every frame) */
+#glow{stroke-width:16;stroke-opacity:.22}
 body.picked #stroke{fill:rgb(255 255 255/.04)}
+body.lifted #stroke,body.lifted #glow{opacity:0}
+/* what was caught: a ring that springs from the loop onto it, and the page under it lifted a little */
+#lift{position:absolute;display:none;overflow:hidden;border-radius:12px;pointer-events:none;
+  box-shadow:0 18px 50px rgb(0 0 0/.45),0 2px 8px rgb(0 0 0/.3)}
+#lift img{position:absolute;left:0;top:0}
+#ring{position:absolute;display:none;pointer-events:none;border-radius:13px;padding:2px;
+  background:linear-gradient(120deg,var(--a),var(--b),var(--c),var(--d));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  filter:drop-shadow(0 0 10px rgb(199 125 255/.55))}
 #edge{position:absolute;inset:0;pointer-events:none;border-radius:2px;padding:3px;
   background:conic-gradient(from var(--r,0deg),var(--a),var(--b),var(--c),var(--d),var(--a));
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
@@ -94,8 +105,7 @@ body.picked #hint{opacity:0;transition:opacity .2s}
 @keyframes sweep{from{background-position:120% 0}to{background-position:-120% 0}}
 #bar{position:absolute;display:none;width:min(420px,calc(100% - 24px));padding:10px;border-radius:14px;
   background:rgb(22 22 30/.97);box-shadow:0 12px 40px rgb(0 0 0/.45),inset 0 0 0 1px rgb(255 255 255/.12);
-  cursor:default;animation:pop .28s cubic-bezier(.2,1.2,.3,1) both}
-@keyframes pop{from{opacity:0;scale:.96}}
+  cursor:default}
 #text{max-height:3.9em;overflow:hidden;color:rgb(255 255 255/.82);margin:0 2px 10px;white-space:pre-wrap;
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 #text:empty{display:none}
@@ -116,7 +126,8 @@ button[hidden]{display:none}
 <stop offset="0" stop-color="#7aa2ff"/><stop offset=".35" stop-color="#c77dff"/><stop offset=".7" stop-color="#ff7eb6"/><stop offset="1" stop-color="#ffd166"/>
 <animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="3s" repeatCount="indefinite"/>
 </linearGradient><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
-<rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="stroke"/></svg>
+<rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="glow"/><path id="stroke"/></svg>
+<div id="lift"><img alt=""></div><div id="ring"></div>
 <div id="edge"></div><div id="hint">Circle, scribble or tap anything &middot; Esc to close</div>
 <div id="scan"></div>
 <div id="bar" role="dialog" aria-label="Circle to search"><div id="text"></div><div id="acts">
@@ -126,25 +137,38 @@ button[hidden]{display:none}
 <div id="toast"></div>
 <script>
 const $=(id)=>document.getElementById(id)
-let pts=[],drawing=false,waiter=null
-const d=(p,close)=>p.length?'M'+p.map(q=>q.x.toFixed(1)+' '+q.y.toFixed(1)).join('L')+(close?'Z':''):''
+let pts=[],drawing=false,waiter=null,pd='',loopBox=null
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+const SPRING='cubic-bezier(.2,1.15,.3,1)'
+const f=(q)=>q.x.toFixed(1)+' '+q.y.toFixed(1)
+const d=(p,close)=>p.length?'M'+p.map(f).join('L')+(close?'Z':''):''
+// the ink, built a point at a time (rebuilt whole each move, a long stroke cost more every frame): curves through
+// the midpoints, so it is smooth however the pointer jerked; points under 1.5 px apart add nothing
+const inkTo=(q)=>{
+  const p=pts[pts.length-1]
+  if(!p){pts.push(q);pd='M'+f(q);return}
+  if(Math.abs(q.x-p.x)+Math.abs(q.y-p.y)<1.5)return
+  pts.push(q);pd+='Q'+f(p)+' '+f({x:(p.x+q.x)/2,y:(p.y+q.y)/2})
+}
+const drawInk=(close)=>{const v=close&&pts.length?pd+'L'+f(pts[pts.length-1])+'Z':pd;$('stroke').setAttribute('d',v);$('glow').setAttribute('d',v)}
+const unlift=()=>{document.body.classList.remove('lifted');for(const id of['lift','ring']){const el=$(id);el.style.display='none';for(const an of el.getAnimations())an.cancel()}}
 const settle=(v)=>{const w=waiter;waiter=null;if(w)w(v)}
-window.setShot=(url)=>{$('shot').src=url}
+window.setShot=(url)=>{$('shot').src=url;$('lift').firstChild.src=url}
 addEventListener('pointerdown',(e)=>{
   if(e.button!==0||e.target.closest('#bar'))return
-  drawing=true;pts=[{x:e.clientX,y:e.clientY}]
-  document.body.classList.remove('picked');$('bar').style.display='none';$('scan').style.display='none'
-  $('stroke').setAttribute('d',d(pts));document.body.setPointerCapture?.(e.pointerId)
+  drawing=true;pts=[];loopBox=null;inkTo({x:e.clientX,y:e.clientY})
+  document.body.classList.remove('picked');unlift();$('bar').style.display='none';$('scan').style.display='none'
+  drawInk(false);document.body.setPointerCapture?.(e.pointerId)
 })
 addEventListener('pointermove',(e)=>{
   if(!drawing)return
-  for(const c of e.getCoalescedEvents?.()??[e])pts.push({x:c.clientX,y:c.clientY})
-  $('stroke').setAttribute('d',d(pts))
+  for(const c of e.getCoalescedEvents?.()??[e])inkTo({x:c.clientX,y:c.clientY})
+  drawInk(false)
 })
 addEventListener('pointerup',()=>{
   if(!drawing)return
   drawing=false
-  $('stroke').setAttribute('d',d(pts,true));$('hole').setAttribute('d',d(pts,true))
+  drawInk(true);$('hole').setAttribute('d',d(pts,true))
   document.body.classList.add('picked')
   settle({pts})
 })
@@ -159,24 +183,45 @@ $('acts').addEventListener('click',(e)=>{
 })
 window.lasso=()=>new Promise((r)=>{waiter=r})
 // drawn with the right button over the page itself (preload/circleGesture.ts): its points come from main
-window.ink=(p,first)=>{if(first){pts=[];document.body.classList.add('inking')}for(const q of p)pts.push(q);$('stroke').setAttribute('d',d(pts))}
-window.inkClose=()=>{$('stroke').setAttribute('d',d(pts,true));$('hole').setAttribute('d',d(pts,true));document.body.classList.add('picked');return{pts}}
+window.ink=(p,first)=>{if(first){pts=[];pd='';document.body.classList.add('inking')}for(const q of p)inkTo(q);drawInk(false)}
+window.inkClose=()=>{drawInk(true);$('hole').setAttribute('d',d(pts,true));document.body.classList.add('picked');return{pts}}
 // shown again: its entrance plays anew
 window.show=()=>{document.body.classList.remove('on');void document.body.offsetWidth;document.body.classList.add('on')}
 // put away: nothing of this use is left for the next, and whatever waited on the person hears no
-window.reset=()=>{settle(null);pts=[];drawing=false;document.body.className='';$('shot').removeAttribute('src')
-  $('stroke').setAttribute('d','');$('hole').setAttribute('d','');for(const id of['bar','scan','toast'])$(id).style.display='none'}
+window.reset=()=>{settle(null);pts=[];pd='';loopBox=null;drawing=false;unlift();document.body.className=''
+  $('shot').removeAttribute('src');$('lift').firstChild.removeAttribute('src')
+  for(const id of['stroke','glow','hole'])$(id).setAttribute('d','');for(const id of['bar','scan','toast'])$(id).style.display='none'}
+// under the selection if it fits, else above it; says which, for the side it grows from
 const place=(el,b,w,h)=>{
   const W=innerWidth,H=innerHeight
-  el.style.left=Math.max(12,Math.min(W-w-12,b.x+b.width/2-w/2))+'px'
+  const left=Math.max(12,Math.min(W-w-12,b.x+b.width/2-w/2))
   const below=b.y+b.height+12
-  el.style.top=(below+h<H-12?below:Math.max(12,b.y-h-12))+'px'
+  const down=below+h<H-12
+  el.style.left=left+'px'
+  el.style.top=(down?below:Math.max(12,b.y-h-12))+'px'
+  return{left,down}
 }
+const at=(el,b)=>Object.assign(el.style,{display:'block',left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'})
+// a box with rounded corners, as a path (the veil's hole round what was caught)
+const rr=(b,r)=>{const x=b.x,y=b.y,w=b.width,h=b.height;r=Math.min(r,w/2,h/2)
+  return'M'+(x+r)+' '+y+'H'+(x+w-r)+'A'+r+' '+r+' 0 0 1 '+(x+w)+' '+(y+r)+'V'+(y+h-r)+'A'+r+' '+r+' 0 0 1 '+(x+w-r)+' '+(y+h)
+    +'H'+(x+r)+'A'+r+' '+r+' 0 0 1 '+x+' '+(y+h-r)+'V'+(y+r)+'A'+r+' '+r+' 0 0 1 '+(x+r)+' '+y+'Z'}
+// what was caught: the ink gives way to a ring that springs from the loop onto it, and that part of the page lifts
 window.outline=(b)=>{
-  const p=[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height}]
-  $('stroke').setAttribute('d',d(p,true));$('hole').setAttribute('d',d(p,true));document.body.classList.add('picked')
+  const pad=4,o={x:b.x-pad,y:b.y-pad,width:b.width+pad*2,height:b.height+pad*2}
+  $('hole').setAttribute('d',rr(o,12))
+  const lift=$('lift'),img=lift.firstChild
+  at(lift,o);Object.assign(img.style,{left:-o.x+'px',top:-o.y+'px',width:innerWidth+'px',height:innerHeight+'px'})
+  const ring=$('ring');at(ring,{x:o.x-2,y:o.y-2,width:o.width+4,height:o.height+4})
+  document.body.classList.add('picked','lifted')
+  if(reduce)return
+  ring.style.transformOrigin='0 0'
+  const from=loopBox||{x:o.x+o.width*.03,y:o.y+o.height*.03,width:o.width*.94,height:o.height*.94}
+  ring.animate([{transform:'translate('+(from.x-o.x)+'px,'+(from.y-o.y)+'px) scale('+Math.max(.2,from.width/o.width)+','+Math.max(.2,from.height/o.height)+')',opacity:.4},{transform:'none',opacity:1}],
+    {duration:440,easing:SPRING})
+  lift.animate([{transform:'scale(1)'},{transform:'scale(1.015)'}],{duration:380,easing:SPRING,fill:'forwards'})
 }
-window.scan=(b)=>{const s=$('scan');Object.assign(s.style,{display:'block',left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'})}
+window.scan=(b)=>{loopBox=b;at($('scan'),b)}
 window.offer=(b,text,canAsk,canSearch,lensFirst)=>{
   $('scan').style.display='none'
   $('text').textContent=text
@@ -185,7 +230,11 @@ window.offer=(b,text,canAsk,canSearch,lensFirst)=>{
   document.querySelector('[data-a=lens]').classList.toggle('main',lensFirst)
   document.querySelector('[data-a=search]').classList.toggle('main',!lensFirst)
   const bar=$('bar');bar.style.display='block'
-  place(bar,b,bar.offsetWidth,bar.offsetHeight)
+  const p=place(bar,b,bar.offsetWidth,bar.offsetHeight)
+  // grows out of the selection's edge, from the point nearest it
+  bar.style.transformOrigin=(b.x+b.width/2-p.left)+'px '+(p.down?'0':'100%')
+  if(!reduce)bar.animate([{opacity:0,transform:'translateY('+(p.down?-8:8)+'px) scale(.9)'},{opacity:1,transform:'none'}],
+    {duration:340,easing:SPRING})
   ;(bar.querySelector('button.main:not([hidden])')||bar.querySelector('button:not([hidden])')).focus()
   return new Promise((r)=>{waiter=r})
 }
