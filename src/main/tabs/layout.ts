@@ -289,7 +289,7 @@ export abstract class TabsLayout extends TabsNavigation {
       this.ensureLoaded(id, t)
       t.awaiting = false
       if (changed && !t.unloaded && !this.win.isDestroyed()) {
-        if (!isOffscreen(t.view)) this.win.contentView.addChildView(t.view)
+        if (!isOffscreen(t.view)) this.addPageView(t.view)
         this.onViewAdded?.()
       }
       const wc = liveContents(t)
@@ -345,7 +345,7 @@ export abstract class TabsLayout extends TabsNavigation {
         if (resized(t.view.getBounds(), rect)) void this.warm(id, rect)
         else t.view.setBounds(rect)
         // over the board, like the live page
-        if (!isOffscreen(t.view)) this.win.contentView.addChildView(t.view)
+        if (!isOffscreen(t.view)) this.addPageView(t.view)
         this.onViewAdded?.()
       }
       const wc = liveContents(t)

@@ -3,12 +3,14 @@ import {
   BrowserWindow,
   Notification,
   WebContentsView,
+  type View,
   type MenuItemConstructorOptions,
   type Session,
   type WebContents
 } from 'electron'
 import { type TabGroup } from '@shared/tabgroups'
 import { onScreen } from '@shared/geometry'
+import { pageSlot } from '@shared/viewOrder'
 import { siteKey, siteThemeCss } from '@shared/sitetheme'
 import { inCall, isCapturing } from '@shared/capture'
 import { pageSilenced } from '@shared/mute'
@@ -87,6 +89,24 @@ function viewContents(view: TabView): WebContents | null {
 /** Part of TabManager (src/main/tabs.ts): State, construction and queries. */
 export abstract class TabsBase {
   protected tabs = new Map<number, Tab>() // insertion order is display order
+  /** A page's view onto the window: over the other pages, under everything floating over them (shared/viewOrder.ts). */
+  protected addPageView(view: View): void {
+    const pages = new Set<unknown>([view])
+    for (const t of this.tabs.values()) {
+      pages.add(t.view)
+      if (t.copy) pages.add(t.copy.view)
+    }
+    const kids = this.win.contentView.children
+    this.win.contentView.addChildView(
+      view,
+      pageSlot(
+        kids,
+        view,
+        (v) => pages.has(v),
+        (v) => v instanceof WebContentsView && v.webContents === this.win.webContents
+      )
+    )
+  }
   /** The welcome tour is on screen, alone in the window. */
   activeIsWelcome(): boolean {
     const wc = this.current() && liveContents(this.current()!)

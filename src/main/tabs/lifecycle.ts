@@ -119,7 +119,7 @@ export abstract class TabsLifecycle extends TabsBase {
     view.setVisible(false)
     this.wakeForCalls(view.webContents)
     if (!isOffscreen(view)) {
-      this.win.contentView.addChildView(view)
+      this.addPageView(view)
       this.onViewAdded?.()
     }
     return view
@@ -1009,7 +1009,7 @@ export abstract class TabsLifecycle extends TabsBase {
       this.applyVisibility()
     })
     if (!opened) return
-    this.win.contentView.addChildView(opened.view)
+    this.addPageView(opened.view)
     this.onViewAdded?.()
     tab.copy = { ...opened, ready: false, y: null }
   }
