@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { InternalApi } from '@shared/types'
 import { applyPageTheme, parsePageTheme, type PageTheme } from '@shared/pageTheme'
 import { installSelectionWatch } from './selection'
-import { installCircleGesture } from './circleGesture'
 
 // This script is attached to every tab; it only exposes anything to panes:// pages.
 if (location.protocol === 'panes:') {
@@ -172,5 +171,4 @@ if (location.protocol === 'panes:') {
   contextBridge.exposeInMainWorld('panesInternal', api)
 } else {
   installSelectionWatch()
-  installCircleGesture()
 }

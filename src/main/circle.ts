@@ -12,13 +12,14 @@ import { randomBytes } from 'crypto'
 import {
   boxOf,
   boxPolygon,
+  frameAtInPage,
   isTap,
   LENS_UPLOAD,
+  LoopGesture,
   multipartFile,
   REGION_TEXT_MAX,
   regionTextInPage,
   scalePts,
-  cleanPts,
   INK_MAX,
   type Box,
   type Pt
@@ -55,14 +56,14 @@ interface Deps {
 }
 
 type Action = 'copy' | 'search' | 'lens' | 'ask' | 'hide'
-type Offer = { action: Action } | { pts: Pt[] } | null
+type Offer = { action: Action; q?: string } | { pts: Pt[] } | null
 
 // The overlay: a page of its own (no bundle, no preload), driven from here with executeJavaScript. Each call that
 // waits for the person returns a promise that settles when they act; Esc settles it with null.
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
 :root{color-scheme:dark;--a:#7aa2ff;--b:#c77dff;--c:#ff7eb6;--d:#ffd166}
 html,body{margin:0;height:100%;overflow:hidden;cursor:crosshair;user-select:none;
-  font:13px/1.35 system-ui,'Segoe UI',sans-serif;color:#fff}
+  font:13px/1.35 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
 #shot{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 #dim{position:absolute;inset:0;background:rgb(8 8 14/.38);transition:background .25s}
 body.picked #dim{background:transparent}
@@ -83,44 +84,81 @@ body.lifted #stroke,body.lifted #glow{opacity:0}
   background:linear-gradient(120deg,var(--a),var(--b),var(--c),var(--d));
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
   filter:drop-shadow(0 0 10px rgb(199 125 255/.55))}
-#edge{position:absolute;inset:0;pointer-events:none;border-radius:2px;padding:3px;
-  background:conic-gradient(from var(--r,0deg),var(--a),var(--b),var(--c),var(--d),var(--a));
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
-  opacity:.9}
-body.on #edge{animation:spin 2.4s linear infinite,fade .5s ease-out both}
-body.picked #edge{opacity:0;transition:opacity .3s}
-@property --r{syntax:'<angle>';inherits:false;initial-value:0deg}
-@keyframes spin{to{--r:360deg}}
-@keyframes fade{from{opacity:0}}
-#hint{position:absolute;left:50%;top:16px;translate:-50% 0;padding:8px 14px;border-radius:999px;
-  background:rgb(20 20 28/.86);box-shadow:0 6px 24px rgb(0 0 0/.35),inset 0 0 0 1px rgb(255 255 255/.12);
-  pointer-events:none;white-space:nowrap}
-body.on #hint{animation:drop .35s cubic-bezier(.2,1.2,.3,1) both}
-body.inking #hint{display:none}
+/* an edge glow: colour flowing round the window's edges, strongest at the edge and fading in. Only transforms and
+   opacity move (the compositor's work): the ring it replaces painted the whole window again every frame */
+#glowedge{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .6s cubic-bezier(.2,.8,.2,1)}
+body.on #glowedge{opacity:1}
+body.inking #glowedge{opacity:.7}
+body.picked #glowedge{opacity:.28}
+.e{position:absolute;overflow:hidden}
+.e.t,.e.b{left:0;right:0;height:64px}
+.e.l,.e.r{top:0;bottom:0;width:64px}
+.e.t{top:0;-webkit-mask:linear-gradient(#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
+.e.b{bottom:0;-webkit-mask:linear-gradient(to top,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
+.e.l{left:0;-webkit-mask:linear-gradient(to right,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
+.e.r{right:0;-webkit-mask:linear-gradient(to left,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
+.e i{position:absolute;will-change:transform}
+.e.t i,.e.b i{top:0;bottom:0;left:0;width:200%;
+  background:linear-gradient(90deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff)}
+.e.l i,.e.r i{left:0;right:0;top:0;height:200%;
+  background:linear-gradient(180deg,#ffb36b,#ff7eb6,#b98cff,#7aa2ff,#ffb36b,#ff7eb6,#b98cff,#7aa2ff,#ffb36b)}
+body.on .e.t i{animation:flowx 7s linear infinite}
+body.on .e.b i{animation:flowx 7s linear infinite reverse}
+body.on .e.r i{animation:flowy 7s linear infinite}
+body.on .e.l i{animation:flowy 7s linear infinite reverse}
+@keyframes flowx{from{transform:translateX(-50%)}to{transform:none}}
+@keyframes flowy{from{transform:translateY(-50%)}to{transform:none}}
+/* the material: dark glass, a hairline edge, a lit top edge, a deep soft shadow */
+.mat{background:rgb(28 28 34/.9);
+  box-shadow:0 24px 64px rgb(0 0 0/.5),0 4px 14px rgb(0 0 0/.28),inset 0 0 0 .5px rgb(255 255 255/.18),
+    inset 0 1px 0 rgb(255 255 255/.07)}
+#hint{position:absolute;left:50%;top:18px;translate:-50% 0;display:flex;align-items:center;gap:9px;
+  padding:7px 7px 7px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;font-weight:500}
+#hint kbd{font:inherit;font-size:11.5px;color:rgb(255 255 255/.7);padding:2px 7px;border-radius:999px;
+  background:rgb(255 255 255/.08);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.14)}
+.spark{width:16px;height:16px;flex:none}
+body.on #hint{animation:drop .5s cubic-bezier(.2,1.15,.3,1) both}
+body.inking #hint{opacity:0;transition:opacity .15s}
 body.inking:not(.picked) #dim{background:rgb(8 8 14/.14)}
 body.picked #hint{opacity:0;transition:opacity .2s}
-@keyframes drop{from{opacity:0;translate:-50% -10px}}
-#scan{position:absolute;pointer-events:none;border-radius:10px;overflow:hidden;display:none}
-#scan::after{content:'';position:absolute;inset:0;
-  background:linear-gradient(100deg,transparent 30%,rgb(255 255 255/.28) 50%,transparent 70%);
-  background-size:250% 100%;animation:sweep 1s linear infinite}
-@keyframes sweep{from{background-position:120% 0}to{background-position:-120% 0}}
-#bar{position:absolute;display:none;width:min(420px,calc(100% - 24px));padding:10px;border-radius:14px;
-  background:rgb(22 22 30/.97);box-shadow:0 12px 40px rgb(0 0 0/.45),inset 0 0 0 1px rgb(255 255 255/.12);
-  cursor:default}
-#text{max-height:3.9em;overflow:hidden;color:rgb(255 255 255/.82);margin:0 2px 10px;white-space:pre-wrap;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+@keyframes drop{from{opacity:0;translate:-50% -14px;scale:.92}}
+/* reading what was caught: a colour wash passing over it */
+#scan{position:absolute;pointer-events:none;border-radius:12px;overflow:hidden;display:none}
+#scan::after{content:'';position:absolute;top:0;bottom:0;left:0;width:300%;will-change:transform;
+  background:linear-gradient(100deg,transparent 35%,rgb(122 162 255/.22) 44%,rgb(255 126 182/.26) 50%,rgb(255 179 107/.2) 56%,transparent 65%);
+  animation:sweep 1.1s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes sweep{from{transform:translateX(-66%)}to{transform:none}}
+#bar{position:absolute;display:none;width:min(460px,calc(100% - 24px));padding:6px;border-radius:22px;cursor:default}
+/* a hairline of the same colours round it */
+#bar::before{content:'';position:absolute;inset:-1px;border-radius:23px;padding:1px;pointer-events:none;opacity:.55;
+  background:linear-gradient(120deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+#text{max-height:2.8em;overflow:hidden;color:rgb(255 255 255/.56);margin:6px 12px 8px;white-space:pre-wrap;font-size:12.5px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #text:empty{display:none}
-#acts{display:flex;gap:6px;flex-wrap:wrap}
-button{font:inherit;color:#fff;border:0;border-radius:9px;padding:7px 12px;cursor:pointer;
-  background:rgb(255 255 255/.09);box-shadow:inset 0 0 0 1px rgb(255 255 255/.1);transition:background .12s}
-button:hover,button:focus-visible{background:rgb(255 255 255/.18);outline:none}
-button.main{background:linear-gradient(120deg,var(--a),var(--b));box-shadow:none}
-button.main:hover,button.main:focus-visible{filter:brightness(1.12)}
+#q{display:flex;align-items:center;gap:10px;padding:0 6px 0 12px;height:42px;border-radius:16px;
+  background:rgb(255 255 255/.06);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.1);transition:background .15s,box-shadow .15s}
+#q:focus-within{background:rgb(255 255 255/.09);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.22)}
+#q[hidden]{display:none}
+#q input{flex:1;min-width:0;background:none;border:0;outline:none;color:#fff;font:inherit;font-size:14px;caret-color:#c9a7ff}
+#q input::placeholder{color:rgb(255 255 255/.42)}
+#go{width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;opacity:0;scale:.6;pointer-events:none;
+  background:linear-gradient(135deg,#7aa2ff,#c77dff 55%,#ff7eb6);
+  transition:opacity .18s,scale .3s cubic-bezier(.2,1.15,.3,1)}
+#q.typed #go{opacity:1;scale:1;pointer-events:auto}
+#acts{display:flex;gap:2px;flex-wrap:wrap;padding:6px 2px 2px}
+button{font:inherit;color:rgb(255 255 255/.92);border:0;border-radius:12px;padding:8px 11px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:7px;background:transparent;transition:background .12s,scale .2s cubic-bezier(.2,1.15,.3,1)}
+button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+button:hover{background:rgb(255 255 255/.08)}
+button:active{scale:.96}
+button:focus-visible{outline:none;background:rgb(255 255 255/.1);box-shadow:inset 0 0 0 1px rgb(201 167 255/.6)}
+button.main{background:rgb(255 255 255/.1)}
 button[hidden]{display:none}
-#x{margin-left:auto;padding:7px 10px}
-#toast{position:absolute;left:50%;bottom:28px;translate:-50% 0;padding:8px 14px;border-radius:999px;
-  background:rgb(20 20 28/.92);display:none;animation:drop .25s ease-out both}
+#x{margin-left:auto;width:34px;padding:0;justify-content:center;color:rgb(255 255 255/.55)}
+#toast{position:absolute;left:50%;bottom:28px;translate:-50% 0;display:none;align-items:center;gap:8px;
+  padding:10px 16px 10px 12px;border-radius:999px;font-weight:500;animation:rise .4s cubic-bezier(.2,1.15,.3,1) both}
+@keyframes rise{from{opacity:0;translate:-50% 12px;scale:.94}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <img id="shot" alt=""><div id="dim"></div>
@@ -130,13 +168,13 @@ button[hidden]{display:none}
 </linearGradient><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
 <rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="glow"/><path id="stroke"/></svg>
 <div id="lift"><img alt=""></div><div id="ring"></div>
-<div id="edge"></div><div id="hint">Circle, scribble or tap anything &middot; Esc to close</div>
+<div id="glowedge"><div class="e t"><i></i></div><div class="e r"><i></i></div><div class="e b"><i></i></div><div class="e l"><i></i></div></div>
+<div id="hint" class="mat"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg>Circle or tap anything<kbd>Esc</kbd></div>
 <div id="scan"></div>
-<div id="bar" role="dialog" aria-label="Circle to search"><div id="text"></div><div id="acts">
-<button class="main" data-a="search">Search</button><button data-a="lens">Search image</button>
-<button data-a="copy">Copy</button><button data-a="hide">Hide</button><button data-a="ask">Ask AI</button>
-<button id="x" data-a="close" aria-label="Close">&#x2715;</button></div></div>
-<div id="toast"></div>
+<div id="bar" class="mat" role="dialog" aria-label="Circle to interact"><div id="text"></div>
+<div id="q"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg><input id="qi" placeholder="Ask about this..." aria-label="Ask about this" spellcheck="false"><button id="go" aria-label="Ask"><svg viewBox="0 0 16 16" style="opacity:1"><path d="M8 12.5v-9M4 7l4-4 4 4"/></svg></button></div>
+<div id="acts"><button class="main" data-a="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>Search</button><button data-a="lens"><svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2"/><circle cx="8" cy="8" r="2.2"/></svg>Search image</button><button data-a="copy"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></svg>Copy</button><button data-a="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/><path d="m2.5 13.5 11-11"/></svg>Hide</button><button data-a="ask"><svg viewBox="0 0 16 16"><path d="M8 2c.3 2.6 1.6 4 4.2 4.3v.4C9.6 7 8.3 8.4 8 11h-.4C7.3 8.4 6 7 3.4 6.7v-.4C6 6 7.3 4.6 7.6 2zM12.3 10.5c.1 1 .6 1.6 1.7 1.7-1.1.2-1.6.7-1.7 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.1 1.6-.7 1.8-1.7z"/></svg>Ask AI</button><button id="x" data-a="close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div></div>
+<div id="toast" class="mat"><svg viewBox="0 0 16 16" style="width:16px;height:16px;fill:none;stroke:#9be29b;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="m3.5 8.5 3 3 6-7"/></svg><span id="tt"></span></div>
 <script>
 const $=(id)=>document.getElementById(id)
 let pts=[],drawing=false,waiter=null,pd='',loopBox=null
@@ -174,18 +212,28 @@ addEventListener('pointerup',()=>{
   document.body.classList.add('picked')
   settle({pts})
 })
+// typed into the ask box: Enter asks; empty, Enter searches. Outside it: Delete hides, Ctrl+C copies
+const ask=()=>{const q=$('qi').value.trim();settle(q?{action:'ask',q}:{action:'search'})}
 addEventListener('keydown',(e)=>{
+  const open=$('bar').style.display==='block',inBox=e.target===$('qi')
   if(e.key==='Escape'){e.preventDefault();settle(null)}
-  else if(e.key==='Enter'&&$('bar').style.display==='block'&&!e.target.closest('button')){e.preventDefault();settle({action:'search'})}
-  else if((e.ctrlKey||e.metaKey)&&e.key==='c'&&$('bar').style.display==='block'){e.preventDefault();settle({action:'copy'})}
-  else if((e.key==='Delete'||e.key==='Backspace')&&$('bar').style.display==='block'){e.preventDefault();settle({action:'hide'})}
+  else if(!open)return
+  else if(e.key==='Enter'&&inBox){e.preventDefault();ask()}
+  else if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();settle({action:'search'})}
+  else if(inBox)return
+  else if((e.ctrlKey||e.metaKey)&&e.key==='c'){e.preventDefault();settle({action:'copy'})}
+  else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();settle({action:'hide'})}
+  // a letter typed anywhere in the bar goes to the box
+  else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('q').hidden)$('qi').focus()
 })
+$('qi').addEventListener('input',()=>$('q').classList.toggle('typed',!!$('qi').value.trim()))
+$('go').addEventListener('click',ask)
 $('acts').addEventListener('click',(e)=>{
   const a=e.target.closest('button')?.dataset.a;if(!a)return
   settle(a==='close'?null:{action:a})
 })
 window.lasso=()=>new Promise((r)=>{waiter=r})
-// drawn with the right button over the page itself (preload/circleGesture.ts): its points come from main
+// drawn with the right button over the page itself (CircleSearch.watch): its points come from main
 window.ink=(p,first)=>{if(first){pts=[];pd='';document.body.classList.add('inking')}for(const q of p)inkTo(q);drawInk(false)}
 window.inkClose=()=>{drawInk(true);$('hole').setAttribute('d',d(pts,true));document.body.classList.add('picked');return{pts}}
 // shown again: its entrance plays anew
@@ -228,6 +276,7 @@ window.scan=(b)=>{loopBox=b;at($('scan'),b)}
 window.offer=(b,text,canAsk,canSearch,lensFirst)=>{
   $('scan').style.display='none'
   $('text').textContent=text
+  $('q').hidden=!canAsk||!text;$('qi').value='';$('q').classList.remove('typed')
   document.querySelector('[data-a=ask]').hidden=!canAsk||!text
   document.querySelector('[data-a=search]').hidden=!canSearch||!text
   document.querySelector('[data-a=lens]').classList.toggle('main',lensFirst)
@@ -236,12 +285,17 @@ window.offer=(b,text,canAsk,canSearch,lensFirst)=>{
   const p=place(bar,b,bar.offsetWidth,bar.offsetHeight)
   // grows out of the selection's edge, from the point nearest it
   bar.style.transformOrigin=(b.x+b.width/2-p.left)+'px '+(p.down?'0':'100%')
-  if(!reduce)bar.animate([{opacity:0,transform:'translateY('+(p.down?-8:8)+'px) scale(.9)'},{opacity:1,transform:'none'}],
-    {duration:340,easing:SPRING})
-  ;(bar.querySelector('button.main:not([hidden])')||bar.querySelector('button:not([hidden])')).focus()
+  if(!reduce){
+    bar.animate([{opacity:0,transform:'translateY('+(p.down?-10:10)+'px) scale(.88)'},{opacity:1,transform:'none'}],
+      {duration:420,easing:SPRING})
+    // its parts follow, one after another
+    let i=0;for(const el of bar.querySelectorAll('#text,#q,#acts>button:not([hidden])'))
+      el.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:320,delay:60+i++*28,easing:SPRING,fill:'backwards'})
+  }
+  ;($('q').hidden?bar.querySelector('button.main:not([hidden])')||bar.querySelector('button:not([hidden])'):$('qi')).focus()
   return new Promise((r)=>{waiter=r})
 }
-window.toast=(t)=>{$('bar').style.display='none';const s=$('toast');s.textContent=t;s.style.display='block'}
+window.toast=(t)=>{$('bar').style.display='none';$('tt').textContent=t;$('toast').style.display='flex'}
 </script>`
 
 /**
@@ -256,11 +310,10 @@ export class CircleSearch {
   /** Each use's number: a use that was closed (or replaced) does nothing more, nor closes the next one. */
   private gen = 0
   private running = false
-  /** A loop being drawn with the right button over the page (preload/circleGesture.ts). */
+  /** A loop being drawn with the right button over the page (watch). */
   private ink: {
     gen: number
     t: Target
-    zoom: number
     pts: Pt[]
     shown: Promise<boolean>
   } | null = null
@@ -269,6 +322,59 @@ export class CircleSearch {
     d.win.on('resize', () => this.close())
     // ponytail: one small renderer kept for the overlay (as the menu's), so it never loads at the moment it is wanted
     setTimeout(() => this.overlay(), 5000)
+  }
+
+  /**
+   * A loop drawn with the right button held over a page (Windows only: elsewhere the menu opens as the button goes
+   * down). Seen here, before the page has the mouse, so it works over any frame in the page (a site inside a frame)
+   * and whatever the page does with the right button. The points are the view's (zoom included). A loop let go of
+   * keeps the button's release from the page, so no menu opens (Panes' nor the site's); anything less is a
+   * right-click as ever.
+   */
+  watch(wc: WebContents): void {
+    if (process.platform !== 'win32') return
+    const g = new LoopGesture()
+    let batch: Pt[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // the stroke's points go to the overlay about once a frame, not once per mouse event
+    const flush = (): void => {
+      timer = undefined
+      if (batch.length) this.inkMore(wc, batch)
+      batch = []
+    }
+    const finish = (loop: boolean): void => {
+      clearTimeout(timer)
+      flush()
+      this.inkEnd(wc, loop)
+    }
+    wc.on('before-mouse-event', (e, m) => {
+      const p = { x: m.x, y: m.y }
+      if (m.type === 'mouseDown') {
+        // another button pressed mid-stroke: it was not a loop
+        if (m.button !== 'right' && g.drawing) finish(false)
+        if (m.button === 'right') g.start(p)
+        else g.reset()
+      } else if (m.type === 'mouseMove') {
+        // let go outside the page (no release seen here): over as the pointer comes back without the button
+        if (m.modifiers && !m.modifiers.includes('rightbuttondown')) {
+          if (g.drawing) finish(false)
+          g.reset()
+          return
+        }
+        const s = g.move(p)
+        if (s === 'begin') this.inkBegin(wc, [...g.points])
+        else if (s === 'draw') {
+          batch.push(p)
+          timer ??= setTimeout(flush, 16)
+        }
+      } else if (m.type === 'mouseUp' && m.button === 'right') {
+        const drawing = g.drawing
+        const { loop } = g.end()
+        if (!drawing) return
+        finish(loop)
+        if (loop) e.preventDefault()
+      }
+    })
   }
 
   get open(): boolean {
@@ -330,29 +436,24 @@ export class CircleSearch {
   }
 
   /** The right button held and moved off over the page: the overlay comes up and draws the stroke as it comes. */
-  inkBegin(sender: WebContents, pts: unknown): void {
-    const clean = cleanPts(pts)
-    if (this.running || !clean || this.d.win.isDestroyed()) return
+  private inkBegin(sender: WebContents, first: Pt[]): void {
+    if (this.running || this.d.win.isDestroyed()) return
     const t = this.d.target()
     if (!t || t.wc !== sender || t.bounds.width < 40 || t.bounds.height < 40) return
     const gen = ++this.gen
     this.running = true
-    const zoom = t.wc.getZoomFactor() || 1
-    const first = scalePts(clean, zoom)
     const shown = this.showOver(t, gen)
       .then(async (ok) => {
         if (ok) await this.js(`ink(${JSON.stringify(first)}, true)`)
         return ok
       })
       .catch(() => false)
-    this.ink = { gen, t, zoom, pts: first, shown }
+    this.ink = { gen, t, pts: first, shown }
   }
 
-  inkMore(sender: WebContents, pts: unknown): void {
+  private inkMore(sender: WebContents, more: Pt[]): void {
     const k = this.ink
-    const clean = cleanPts(pts)
-    if (!k || k.t.wc !== sender || !clean || k.pts.length + clean.length > INK_MAX) return
-    const more = scalePts(clean, k.zoom)
+    if (!k || k.t.wc !== sender || k.pts.length + more.length > INK_MAX) return
     k.pts.push(...more)
     // after the overlay is up, in order (each waits on the same promise, run in the order they were added)
     void k.shown.then((ok) => {
@@ -361,11 +462,11 @@ export class CircleSearch {
   }
 
   /** Let go: a loop is circle to interact on what it went round; anything less puts the overlay away. */
-  inkEnd(sender: WebContents, loop: unknown): void {
+  private inkEnd(sender: WebContents, loop: boolean): void {
     const k = this.ink
     if (!k || k.t.wc !== sender) return
     this.ink = null
-    if (loop !== true) {
+    if (!loop) {
       if (k.gen === this.gen) this.close()
       return
     }
@@ -445,18 +546,18 @@ export class CircleSearch {
       const at = tap
         ? { x: (box.x + box.width / 2) / zoom, y: (box.y + box.height / 2) / zoom }
         : null
-      const found = await t.wc
-        .executeJavaScriptInIsolatedWorld(WORLD, [
-          {
-            code: `(${regionTextInPage.toString()})(${JSON.stringify(poly)}, ${JSON.stringify(at)}, ${REGION_TEXT_MAX})`
-          }
-        ])
+      const where = await framed(t.wc, poly, at)
+      if (!live()) return
+      const found = await where
+        .run<ReturnType<typeof regionTextInPage>>(
+          `(${regionTextInPage.toString()})(${JSON.stringify(where.poly)}, ${JSON.stringify(where.at)}, ${REGION_TEXT_MAX})`
+        )
         .catch(() => ({ text: '', box: null }) as ReturnType<typeof regionTextInPage>)
       if (!live()) return
       if (found.box) {
         box = {
-          x: found.box.x * zoom,
-          y: found.box.y * zoom,
+          x: (found.box.x + where.dx) * zoom,
+          y: (found.box.y + where.dy) * zoom,
           width: found.box.width * zoom,
           height: found.box.height * zoom
         }
@@ -471,7 +572,7 @@ export class CircleSearch {
         picked = offer
         continue
       }
-      await this.act(offer.action, text, crop(shot, box, t.bounds), t, js, { poly, at })
+      await this.act(offer.action, text, crop(shot, box, t.bounds), t, js, where, offer.q)
       return
     }
   }
@@ -482,18 +583,18 @@ export class CircleSearch {
     image: NativeImage,
     t: Target,
     js: <T>(code: string) => Promise<T>,
-    where: { poly: Pt[]; at: Pt | null }
+    where: Framed,
+    /** What was typed into the bar's box, asked about what was circled. */
+    q?: string
   ): Promise<void> {
     if (action === 'hide') {
       this.close()
       // the page back in front with the keyboard, for the Undo pill's Ctrl+Z
       t.wc.focus()
-      await t.wc
-        .executeJavaScriptInIsolatedWorld(WORLD, [
-          {
-            code: `(${hideInPage.toString()})(${JSON.stringify(where.poly)}, ${JSON.stringify(where.at)}, ${UNDO_MS})`
-          }
-        ])
+      await where
+        .run(
+          `(${hideInPage.toString()})(${JSON.stringify(where.poly)}, ${JSON.stringify(where.at)}, ${UNDO_MS})`
+        )
         .catch(() => 0)
     } else if (action === 'copy') {
       if (text) await clipboard.writeText(text)
@@ -511,7 +612,7 @@ export class CircleSearch {
       this.d.open(text.replace(/\s+/g, ' ').slice(0, 300), t.kind)
     } else if (action === 'ask') {
       this.close()
-      this.d.ask(text)
+      this.d.ask(q ? `"${text}"\n\n${q}` : text)
     } else {
       await js(`toast('Searching the picture...')`)
       const url = await lens(t.wc, image)
@@ -520,6 +621,46 @@ export class CircleSearch {
       // that same kind, never the normal one, which would tie the upload to the normal profile's Google sign-in
       if (url) this.d.open(url, t.kind)
     }
+  }
+}
+
+/** Where what was circled lives: the top frame, or the frame whose content is under it (a site inside an iframe). */
+interface Framed {
+  /** Runs a script there (the top frame's in Panes' own world; a frame's in its page's, all WebFrameMain offers). */
+  run: <T>(code: string) => Promise<T>
+  /** The lasso and the tap, in that frame's CSS px. */
+  poly: Pt[]
+  at: Pt | null
+  /** Where that frame's content starts in the page (CSS px). */
+  dx: number
+  dy: number
+}
+
+// ponytail: one frame deep (a frame inside a frame inside the page is read as the outer one's iframe)
+async function framed(wc: WebContents, poly: Pt[], at: Pt | null): Promise<Framed> {
+  const top: Framed = {
+    run: <T>(code: string) => wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]) as Promise<T>,
+    poly,
+    at,
+    dx: 0,
+    dy: 0
+  }
+  const c = at ?? {
+    x: boxOf(poly).x + boxOf(poly).width / 2,
+    y: boxOf(poly).y + boxOf(poly).height / 2
+  }
+  const f = await top
+    .run<ReturnType<typeof frameAtInPage>>(`(${frameAtInPage.toString()})(${c.x}, ${c.y})`)
+    .catch(() => null)
+  const frame = f ? wc.mainFrame.frames[f.index] : undefined
+  if (!f || !frame || frame.isDestroyed()) return top
+  const shift = (p: Pt): Pt => ({ x: p.x - f.x, y: p.y - f.y })
+  return {
+    run: <T>(code: string) => frame.executeJavaScript(code) as Promise<T>,
+    poly: poly.map(shift),
+    at: at && shift(at),
+    dx: f.x,
+    dy: f.y
   }
 }
 

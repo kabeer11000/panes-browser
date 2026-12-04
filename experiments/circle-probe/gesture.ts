@@ -2,6 +2,7 @@
  * Circle to interact by a right-button loop (preload/circleGesture.ts, main/circle.ts): right-drags a loop round a
  * paragraph of a test page over CDP and checks the overlay comes up while drawing, the right-click menu does not open,
  * and the bar offers the circled text; then that a plain right-click still opens the menu.
+ * --trap: the page takes the right button for itself. --iframe: its content is in a frame covering it.
  *
  *   PANES_OFFSCREEN=pages PANES_USERDATA=<scratch> REMOTE_DEBUGGING_PORT=9471 bun run dev
  *   bun experiments/circle-probe/gesture.ts [--port 9471]
@@ -32,13 +33,23 @@ async function connect(url: string) {
       ?.value
   return { send, ev }
 }
+// --trap: a page that takes the right button for itself, as web apps with their own menus do (every listener at the
+// window, first, stopping everything); --iframe: the page's content in a frame covering it
+const trap =
+  '<script>for (const t of ["pointerdown","mousedown","pointermove","mousemove","pointerup","mouseup","contextmenu"])' +
+  ' addEventListener(t, (e) => { if (e.button === 2 || e.buttons & 2 || t === "contextmenu") { e.preventDefault(); e.stopImmediatePropagation() } }, true)</script>'
+const content =
+  '<!doctype html><title>Circle probe</title><body style="margin:0;font:20px system-ui">' +
+  (args.includes('--trap') ? trap : '') +
+  '<p style="position:absolute;left:100px;top:100px;width:300px">Panes circles this sentence.</p>' +
+  '<p style="position:absolute;left:100px;top:400px">Not this one.</p>'
 const page = Bun.serve({
   port: 0,
-  fetch: () =>
+  fetch: (req) =>
     new Response(
-      '<!doctype html><title>Circle probe</title><body style="margin:0;font:20px system-ui">' +
-        '<p style="position:absolute;left:100px;top:100px;width:300px">Panes circles this sentence.</p>' +
-        '<p style="position:absolute;left:100px;top:400px">Not this one.</p>',
+      args.includes('--iframe') && !new URL(req.url).pathname.startsWith('/inner')
+        ? '<!doctype html><title>Circle probe</title><body style="margin:0"><iframe src="http://localhost:' + page.port + '/inner" style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>'
+        : content,
       { headers: { 'content-type': 'text/html' } }
     )
 })

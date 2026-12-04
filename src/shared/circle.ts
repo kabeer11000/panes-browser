@@ -100,21 +100,8 @@ export class LoopGesture {
   }
 }
 
-/** At most this many points in one stroke (a page's numbers are not trusted further than that). */
+/** At most this many points in one stroke. */
 export const INK_MAX = 20_000
-
-/** Points from a page (its preload): finite numbers only, at most INK_MAX, else nothing. */
-export function cleanPts(v: unknown): Pt[] | null {
-  if (!Array.isArray(v) || v.length === 0 || v.length > INK_MAX) return null
-  const out: Pt[] = []
-  for (const p of v) {
-    const x = (p as Pt | null)?.x
-    const y = (p as Pt | null)?.y
-    if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y)) return null
-    out.push({ x, y })
-  }
-  return out
-}
 
 /** The four corners of a box, as a polygon. */
 export const boxPolygon = (b: Box): Pt[] => [
@@ -284,3 +271,28 @@ export function multipartFile(
 
 /** Where a picture is sent to be searched. The answer is a redirect to the results page. */
 export const LENS_UPLOAD = 'https://lens.google.com/v3/upload?hl=en&ep=ccm'
+
+/**
+ * Runs in the page's top frame (its source is sent): the frame shown at (x, y), when a frame's content is there (a
+ * site inside an iframe), as its index in window.frames (the order of the frame tree, as WebFrameMain.frames) and
+ * where its content starts, in the page's CSS px; else null.
+ */
+export function frameAtInPage(
+  x: number,
+  y: number
+): { index: number; x: number; y: number } | null {
+  const el = document.elementFromPoint(x, y)
+  if (!(el instanceof HTMLIFrameElement || el instanceof HTMLFrameElement) || !el.contentWindow)
+    return null
+  let index = -1
+  for (let i = 0; i < window.frames.length; i++)
+    if (window.frames[i] === el.contentWindow) index = i
+  if (index < 0) return null
+  const r = el.getBoundingClientRect()
+  const cs = getComputedStyle(el)
+  return {
+    index,
+    x: r.left + el.clientLeft + parseFloat(cs.paddingLeft),
+    y: r.top + el.clientTop + parseFloat(cs.paddingTop)
+  }
+}

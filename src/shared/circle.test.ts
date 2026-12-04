@@ -1,15 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  boxOf,
-  boxPolygon,
-  cleanPts,
-  inPolygon,
-  INK_MAX,
-  isTap,
-  LoopGesture,
-  multipartFile,
-  scalePts
-} from './circle'
+import { boxOf, boxPolygon, inPolygon, isTap, LoopGesture, multipartFile, scalePts } from './circle'
 
 describe('lasso geometry', () => {
   test('box around points', () => {
@@ -124,27 +114,5 @@ describe('LoopGesture', () => {
     g.end()
     expect(g.move({ x: 90, y: 0 })).toBe('none')
     expect(g.drawing).toBe(false)
-  })
-})
-
-describe('cleanPts', () => {
-  test('points with finite numbers pass, copied bare', () => {
-    expect(cleanPts([{ x: 1, y: 2, extra: 'x' }])).toEqual([{ x: 1, y: 2 }])
-  })
-
-  test('anything else from a page is refused whole', () => {
-    expect(cleanPts(null)).toBeNull()
-    expect(cleanPts([])).toBeNull()
-    expect(cleanPts('pts')).toBeNull()
-    expect(
-      cleanPts([
-        { x: 1, y: 2 },
-        { x: NaN, y: 0 }
-      ])
-    ).toBeNull()
-    expect(cleanPts([{ x: 1, y: Infinity }])).toBeNull()
-    expect(cleanPts([{ x: '1', y: 2 }])).toBeNull()
-    expect(cleanPts([null])).toBeNull()
-    expect(cleanPts(Array.from({ length: INK_MAX + 1 }, () => ({ x: 0, y: 0 })))).toBeNull()
   })
 })

@@ -10,7 +10,8 @@ import {
   powerMonitor,
   screen,
   session,
-  shell
+  shell,
+  webContents
 } from 'electron'
 import type { CaptureKind } from '@shared/capture'
 import { parseWorkerNote } from '@shared/swNotify'
@@ -1186,10 +1187,10 @@ function createWindow(): void {
     aiOn: () => settings.get().ai.enabled
   })
   tabs.onCircle = () => void circle.start()
-  // a loop drawn with the right button over the page on screen (preload/circleGesture.ts); circle checks the sender
-  ipcMain.on('circle:ink-begin', (e, pts: unknown) => circle.inkBegin(e.sender, pts))
-  ipcMain.on('circle:ink', (e, pts: unknown) => circle.inkMore(e.sender, pts))
-  ipcMain.on('circle:ink-end', (e, loop: unknown) => circle.inkEnd(e.sender, loop))
+  // a loop drawn with the right button over the page on screen, seen before the page has the mouse; circle acts only
+  // for the page in front
+  for (const wc of webContents.getAllWebContents()) circle.watch(wc)
+  app.on('web-contents-created', (_e, wc) => circle.watch(wc))
   const reader = new Reader({
     win,
     active: () => tabs.activeContents(),
