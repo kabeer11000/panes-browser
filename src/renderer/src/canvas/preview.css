@@ -130,6 +130,49 @@
   }
 }
 
+/* A tab just opened behind the page (a link opened in the background): it springs into the row and an accent ring
+   pings round it twice, so a tab opened out of sight is not missed. Transform and opacity only; the pill measures
+   the slots by offsetLeft, which a transform leaves alone. */
+.cv-expand .cv-recent button.arrived {
+  position: relative;
+  animation: cv-recent-arrive 0.5s cubic-bezier(0.2, 1.35, 0.3, 1) backwards;
+}
+.cv-expand .cv-recent button.arrived::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: cv-recent-ping 0.7s ease-out 0.25s 2;
+}
+@keyframes cv-recent-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes cv-recent-ping {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-expand .cv-recent button.arrived {
+    animation: none;
+  }
+  .cv-expand .cv-recent button.arrived::after {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 /* A page drawn off screen draws itself here (preload/osr.ts): over its picture, transparent until its first frame. */
 .cv-live-slot > canvas.cv-live-osr {
   position: absolute;

@@ -183,3 +183,17 @@ export function stripItems<T extends { id: number }>(
   }
   return out
 }
+
+/**
+ * Tabs that just came into the preview's recent row because a page opened them (a link opened in the background): they
+ * are announced there, as nothing else shows a tab opened behind the page. `before` is the row as it was; a tab
+ * already in it, the open one, or one nothing opened (switched to, restored) is not.
+ */
+export function arrivals(
+  before: ReadonlySet<number>,
+  row: readonly number[],
+  openId: number,
+  openerOf: (id: number) => number | undefined
+): number[] {
+  return row.filter((id) => id !== openId && !before.has(id) && openerOf(id) !== undefined)
+}

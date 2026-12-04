@@ -4,7 +4,7 @@ import { TabStream } from '@renderer/components/TabStream'
 import { tabFrameSize } from '@shared/capture'
 import { flushSync } from 'react-dom'
 import type { PageMenuPick, Rect } from '@shared/types'
-import { pageCaps, stripItems, zoomPercent } from '@shared/ai/previewBar'
+import { arrivals, pageCaps, stripItems, zoomPercent } from '@shared/ai/previewBar'
 import type { CardModel } from './model'
 import { displayHost } from '@shared/url'
 import { READER } from './model'
@@ -57,6 +57,8 @@ export type { ExpandSource } from './ExpandedTypes'
 let hideTimer = 0
 /** How long the header keeps a strip tab's name after the pointer leaves it (the gap to the next tab takes less). */
 const POINT_LEAVE_MS = 120
+/** How long a tab opened behind the page is announced in the recent row (its pop and two pings, preview.css). */
+const ARRIVE_MS = 1900
 function hideLiveSoon(): void {
   window.clearTimeout(hideTimer)
   hideTimer = window.setTimeout(() => window.api.canvas.liveHide(), 0)
@@ -1013,6 +1015,28 @@ export function Expanded({
   const splitKey = panes ? panes.map((p) => p.tab).join(',') : ''
   // the recent strip: a tab of the split open here only moves the keyboard to its pane (the preview is not rebuilt,
   // nothing reloads); any other tab opens in the preview
+  // Tabs opened behind this page (a link opened in the background) announce themselves in the recent row, as nothing
+  // else shows them: each pops in and pings for ARRIVE_MS. Only ones that come while this page is open.
+  const [arrived, setArrived] = useState<ReadonlySet<number>>(() => new Set())
+  const rowSeen = useRef<Set<number> | null>(null)
+  const arriveTimers = useRef<number[]>([])
+  const recentKey = recent?.map((r) => r.id).join(',') ?? ''
+  useEffect(() => {
+    const row = recentKey ? recentKey.split(',').map(Number) : []
+    const before = rowSeen.current
+    rowSeen.current = new Set(row)
+    if (!before) return
+    const fresh = arrivals(before, row, m.id, (id) => allTabs.find((t) => t.id === id)?.opener)
+    if (fresh.length === 0) return
+    setArrived((a) => new Set([...a, ...fresh]))
+    arriveTimers.current.push(
+      window.setTimeout(
+        () => setArrived((a) => new Set([...a].filter((id) => !fresh.includes(id)))),
+        ARRIVE_MS
+      )
+    )
+  }, [recentKey, allTabs, m.id])
+  useEffect(() => () => arriveTimers.current.forEach((t) => window.clearTimeout(t)), [])
   const pickRecent = (id: number): void => {
     if (panes?.some((p) => p.tab === id)) window.api.canvas.focusPane(id)
     else onSwitch?.(id)
@@ -1029,6 +1053,7 @@ export function Expanded({
         on={inOpenPair ? r.id === focusTab : r.id === m.id}
         // switched to from another tab here: that one (always next to this one) lights up briefly
         came={swapped && r.id === swapFrom && r.id !== m.id}
+        arrived={arrived.has(r.id)}
         peek={peeks?.get(r.id)}
         // the page stays on screen until the next one is ready to take its place
         onPick={pickRecent}

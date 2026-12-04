@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  pageCaps,
+  arrivals,
   keptBoardRow,
   mruRow,
   offeredPage,
+  pageCaps,
   RECENT_ON_BOARD,
   recentOthers,
   restRect,
@@ -223,5 +224,28 @@ describe('offeredPage', () => {
   })
   test('a Tor tab done loading with no name is left out like any other', () => {
     expect(offeredPage({ ...tab, title: '', tor: true, loading: false })).toBe(false)
+  })
+})
+
+describe('arrivals', () => {
+  const openers = new Map<number, number | undefined>([
+    [1, undefined],
+    [2, 1],
+    [3, 1],
+    [4, undefined]
+  ])
+  const of = (id: number): number | undefined => openers.get(id)
+
+  test('a tab a page opened, new to the row, is announced', () => {
+    expect(arrivals(new Set([1, 4]), [1, 2, 4], 1, of)).toEqual([2])
+  })
+
+  test('tabs already in the row, the open one, and ones nothing opened are not', () => {
+    expect(arrivals(new Set([1, 2]), [1, 2, 4], 1, of)).toEqual([])
+    expect(arrivals(new Set(), [2], 2, of)).toEqual([])
+  })
+
+  test('several opened at once are all announced, in row order', () => {
+    expect(arrivals(new Set([1]), [1, 3, 2], 1, of)).toEqual([3, 2])
   })
 })

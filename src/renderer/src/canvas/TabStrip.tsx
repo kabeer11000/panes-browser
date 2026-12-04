@@ -35,6 +35,7 @@ export function StripTab({
   tab,
   on,
   came = false,
+  arrived = false,
   peek,
   onPick,
   onHover,
@@ -49,6 +50,8 @@ export function StripTab({
   on: boolean
   /** The tab just left for the open one: a brief highlight as the preview comes, so you see where it went. */
   came?: boolean
+  /** Just opened behind the page (a link opened in the background): it pops in and pings, so it is not missed. */
+  arrived?: boolean
   peek?: string
   onPick: (id: number) => void
   /** Pointed at, or left (null): the preview names it in its header instead of a tooltip over the strip. */
@@ -68,7 +71,7 @@ export function StripTab({
       role="tab"
       data-rid={m.id}
       aria-selected={on}
-      className={on ? 'on' : came ? 'came' : undefined}
+      className={on ? 'on' : arrived ? 'arrived' : came ? 'came' : undefined}
       title={onHover ? undefined : peek ? `${name}: ${peek}` : name}
       aria-label={said}
       onPointerEnter={onHover ? () => onHover(m) : undefined}
