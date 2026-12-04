@@ -21,7 +21,7 @@ import {
 import { FindBar } from '@renderer/components/FindBar'
 import { anchorAt, anchorOver, askSearchKind } from './askSearch'
 import { kindOf, type TabKind } from '@shared/tabkind'
-import { setPreviewKind } from '@renderer/kindEase'
+import { previewKindNow, setPreviewKind } from '@renderer/kindEase'
 import { TorProgress } from '@renderer/components/TorProgress'
 import { useTorReady } from '@renderer/torNow'
 import { NowPlaying, StripInbox, StripTab } from './TabStrip'
@@ -299,8 +299,13 @@ export function Expanded({
   const focusPage = onPartner ? allTabs.find((t) => t.id === focusTab) : page
   // the window's look follows the page in front here (in a split, the pane with the keyboard) the moment it changes,
   // not on main's next push (kindEase.ts); with the preview gone the board is never private
+  // Switched in from another page, that page stays on screen until this one is ready (main holds it): the window keeps
+  // its look until then too, so a private page's colours never frame the normal page still showing, or the reverse.
+  // (read as this mounts, before the page it replaces lets the look go)
+  const [heldKind] = useState(() => (swapped ? previewKindNow() : null))
   const frontKind = kindOf(focusPage)
-  useEffect(() => setPreviewKind(frontKind), [frontKind])
+  const shownKind = swapped && live === 'loading' && heldKind ? heldKind : frontKind
+  useEffect(() => setPreviewKind(shownKind), [shownKind])
   useEffect(() => () => setPreviewKind(null), [])
   // the address the page is at now (it moves on as the person browses in it), else the card's. A tab waking up
   // passes through about:blank for a moment on its way back: the card's address stands in, so the header holds still.

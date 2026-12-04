@@ -16,6 +16,9 @@ export function setPreviewKind(k: TabKind | null): void {
   for (const f of subs) f()
 }
 
+/** The kind the window shows for the preview now (null: no preview). */
+export const previewKindNow = (): TabKind | null => previewKind
+
 const subscribe = (f: () => void): (() => void) => {
   subs.add(f)
   return () => void subs.delete(f)

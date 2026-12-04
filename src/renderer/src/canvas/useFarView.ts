@@ -515,9 +515,15 @@ export function useFarView({
     }
     // During the ease, read again every frame: a style change only marks its start, and the computed colours at that
     // moment are still the old kind's (the board's sections stayed purple after leaving a Tor page).
+    // Not while a preview at rest covers the board (preview.css): it is not drawn then, and each read re-probes every
+    // section's style, about 100 ms of a switch between a private and a normal page. Read once as the ease ends (the
+    // observer below), or every frame again as soon as the preview starts closing over it.
+    const cv = root.current
+    const hidden = (): boolean =>
+      !!cv && cv.hasAttribute('data-covered') && !cv.hasAttribute('data-closing')
     let raf = 0
     const follow = (): void => {
-      again()
+      if (!hidden()) again()
       raf = html.hasAttribute('data-kind-ease') ? requestAnimationFrame(follow) : 0
     }
     const mo = new MutationObserver(() => {
