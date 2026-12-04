@@ -13,18 +13,26 @@ import { MAC_BUTTONS_X } from '@shared/macButtons'
  */
 export function registerMacButtons(win: BrowserWindow): void {
   if (process.platform !== 'darwin') return
-  // what the interface last asked for: the buttons' y, or null for hidden
-  let wanted: number | null = null
+  // what the interface last asked for: the buttons' y, or null for hidden; undefined until it has asked (the window's
+  // own trafficLightPosition holds till then)
+  let wanted: number | null | undefined
   const apply = (): void => {
-    if (win.isDestroyed() || win.isFullScreen()) return
-    if (wanted !== null) win.setWindowButtonPosition({ x: MAC_BUTTONS_X, y: wanted })
+    if (wanted === undefined || win.isDestroyed() || win.isFullScreen()) return
+    // shown or hidden first: macOS 26 lays its title bar out again when the buttons are, back where it keeps them (high
+    // up at the window's corner), and Electron does not put them back. The position, set after, does.
     win.setWindowButtonVisibility(wanted !== null)
+    if (wanted !== null) win.setWindowButtonPosition({ x: MAC_BUTTONS_X, y: wanted })
   }
   ipcMain.on('win:buttons', (e, y: unknown) => {
     if (e.sender !== win.webContents) return
     wanted = typeof y === 'number' && Number.isFinite(y) ? Math.min(Math.max(y, 0), 100) : null
     apply()
   })
+  // macOS 26 can lay the title bar out again as the window becomes key or stops being: put them back each time
+  // (the same place again changes nothing on screen)
+  win.on('focus', apply)
+  win.on('blur', apply)
+  win.on('show', apply)
   const tell = (on: boolean): void => {
     if (!win.isDestroyed()) win.webContents.send('win:fullscreen', on)
   }

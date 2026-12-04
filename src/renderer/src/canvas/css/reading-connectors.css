@@ -627,7 +627,7 @@
 }
 /* the native traffic lights sit at its left on macOS (shared/macButtons.ts) */
 [data-platform='darwin']:not([data-fullscreen], [data-mac-buttons='right']) .cv-top {
-  padding-left: 70px;
+  padding-left: calc(70px + var(--mac-room, 0px));
 }
 /* and it is where the window is dragged from, as a Mac title bar is: its own room, between and around its controls */
 [data-platform='darwin'] .cv-top:not(.under) {

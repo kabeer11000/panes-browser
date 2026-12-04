@@ -71,5 +71,13 @@ export function macButtonsRight(locale: string): boolean {
   return /^(ar|fa|he|iw|ur|ps|sd|yi|ug|ckb|dv)([-_]|$)/i.test(locale)
 }
 
+/**
+ * Whether macOS draws the bigger, wider-spaced buttons (macOS 26 and later: 14pt at a 23pt pitch, against 12pt at 20pt
+ * before), from process.getSystemVersion(). The bars leave that much more room (--mac-room, shell.css).
+ */
+export function macButtonsWide(systemVersion: string): boolean {
+  return Number.parseInt(systemVersion, 10) >= 26
+}
+
 /** The command-line switch that tells the interface's preload the buttons are at the right. */
 export const MAC_BUTTONS_RIGHT_ARG = '--panes-mac-buttons-right'

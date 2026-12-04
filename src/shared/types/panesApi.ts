@@ -482,6 +482,8 @@ export interface PanesApi {
   platform: NodeJS.Platform
   /** macOS: the window's buttons are at its right (a right-to-left language, shared/macButtons.ts). */
   macButtonsRight: boolean
+  /** macOS 26 and later: the window's buttons are bigger and further apart (shared/macButtons.ts) */
+  macButtonsWide: boolean
 }
 
 /** A page to open from a list: its address, and the title and icon its tab shows until it is visited. */

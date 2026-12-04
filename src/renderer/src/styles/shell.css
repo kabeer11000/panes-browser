@@ -245,9 +245,13 @@ button {
   height: calc(26px * var(--d));
   border-radius: var(--r-3);
 }
+/* macOS 26 draws its buttons bigger and further apart: they end 8px further right */
+[data-mac-wide] {
+  --mac-room: 8px;
+}
 /* in full screen macOS keeps the buttons in the bar it slides down: no room for them here */
 [data-platform='darwin']:not([data-fullscreen], [data-mac-buttons='right']) .sidebar-top {
-  padding-left: calc(74px / var(--s)); /* native traffic lights, the same room at any scale */
+  padding-left: calc((74px + var(--mac-room, 0px)) / var(--s)); /* native traffic lights, the same room at any scale */
 }
 .main {
   flex: 1;
@@ -309,7 +313,7 @@ button {
 }
 [data-platform='darwin']:not([data-fullscreen]) .strip {
   /* room for the traffic lights at any scale, mirrored so the address bar stays centred */
-  padding-inline: calc(80px / var(--s));
+  padding-inline: calc((80px + var(--mac-room, 0px)) / var(--s));
 }
 .stage-wrap {
   flex: 1;

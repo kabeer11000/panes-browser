@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buttonsHost, macButtonsRight, macButtonsY } from './macButtons'
+import { buttonsHost, macButtonsRight, macButtonsWide, macButtonsY } from './macButtons'
 
 const plain = { s: 1, d: 1, addr: 1 }
 
@@ -76,5 +76,14 @@ describe('macButtonsRight', () => {
     for (const l of ['en-US', 'de', 'fr', 'zh-CN', 'ja', 'hu', 'fil', 'arn', 'ure', '']) {
       expect(macButtonsRight(l)).toBe(false)
     }
+  })
+})
+
+describe('macButtonsWide', () => {
+  test('is macOS 26 and later', () => {
+    expect(macButtonsWide('26.1.0')).toBe(true)
+    expect(macButtonsWide('27.0')).toBe(true)
+    expect(macButtonsWide('15.6.1')).toBe(false)
+    expect(macButtonsWide('')).toBe(false)
   })
 })

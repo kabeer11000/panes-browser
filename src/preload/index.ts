@@ -20,7 +20,7 @@ import type {
 import type { CanvasState } from '@shared/ai/canvas'
 import type { TabKind } from '@shared/tabkind'
 import { TabsMirror, type TabsPatch } from '@shared/tabPatch'
-import { MAC_BUTTONS_RIGHT_ARG } from '@shared/macButtons'
+import { MAC_BUTTONS_RIGHT_ARG, macButtonsWide } from '@shared/macButtons'
 
 function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
   const listener = (_e: unknown, ...args: unknown[]): void => cb(...(args as A))
@@ -311,6 +311,7 @@ const api: PanesApi = {
   setPromptAnchor: (anchor) => ipcRenderer.send('pw:anchor', anchor),
   platform: process.platform,
   macButtonsRight: process.argv.includes(MAC_BUTTONS_RIGHT_ARG),
+  macButtonsWide: process.platform === 'darwin' && macButtonsWide(process.getSystemVersion()),
   isOffscreenTab: (tabId) => typeof tabId === 'number' && isOffscreenTab(tabId)
 }
 

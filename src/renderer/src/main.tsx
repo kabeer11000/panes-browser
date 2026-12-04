@@ -21,6 +21,7 @@ document.documentElement.dataset.platform = window.api.platform
 // macOS: the bars leave room for the window's buttons on their side, and none in full screen (shell.css)
 if (window.api.platform === 'darwin') {
   if (window.api.macButtonsRight) document.documentElement.dataset.macButtons = 'right'
+  if (window.api.macButtonsWide) document.documentElement.toggleAttribute('data-mac-wide', true)
   window.api.onFullScreen((on) => document.documentElement.toggleAttribute('data-fullscreen', on))
 }
 installSpringTokens()
