@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { SpaceChat as Chat, SharePerson } from '@shared/types'
+import type { UiMenuItem } from '@shared/types/panesApi'
 import {
   canChange,
   chatRows,
@@ -145,12 +146,15 @@ const Messages = memo(function Messages({
   messages,
   me,
   spaceId,
-  people
+  people,
+  onReply
 }: {
   messages: ChatMessage[]
   me: ChatMe
   spaceId: number
   people: SharePerson[]
+  /** Reply to a message (its writer named in the box). */
+  onReply: (m: ChatMessage) => void
 }): React.JSX.Element {
   const list = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
@@ -210,6 +214,7 @@ const Messages = memo(function Messages({
             people={r.m.file ? people : NOBODY}
             setEditing={setEditing}
             onSave={edit ? save : undefined}
+            onReply={onReply}
           />
         )
       })}
@@ -228,7 +233,8 @@ const MessageRow = memo(function MessageRow({
   spaceId,
   people,
   setEditing,
-  onSave
+  onSave,
+  onReply
 }: {
   m: ChatMessage
   mine: boolean
@@ -243,12 +249,33 @@ const MessageRow = memo(function MessageRow({
   setEditing: (e: { id: string; text: string } | null) => void
   /** Given while it is being edited. */
   onSave?: () => void
+  onReply: (m: ChatMessage) => void
 }): React.JSX.Element {
+  // right-click: what the hover buttons do, and copy and reply
+  const menu = (e: React.MouseEvent): void => {
+    if (edit || m.deleted) return
+    e.preventDefault()
+    const sel = window.getSelection()?.toString().trim() ?? ''
+    const items: UiMenuItem[] = [
+      { id: 'copy', label: sel ? 'Copy' : m.file ? 'Copy file name' : 'Copy message' },
+      ...(mine ? [] : [{ id: 'reply', label: 'Reply' }]),
+      ...(canEdit || canDel ? [{ separator: true as const }] : []),
+      ...(canEdit ? [{ id: 'edit', label: 'Edit' }] : []),
+      ...(canDel ? [{ id: 'del', label: mine ? 'Delete' : 'Delete for everyone' }] : [])
+    ]
+    void window.api.menu(items).then((id) => {
+      if (id === 'copy') void navigator.clipboard.writeText(sel || (m.file ? m.file.name : m.text))
+      else if (id === 'reply') onReply(m)
+      else if (id === 'edit') setEditing({ id: m.id, text: m.text })
+      else if (id === 'del') window.api.share?.deleteChat(spaceId, m.id)
+    })
+  }
   return (
     <div
       className={
         'cv-chat-msg' + (mine ? ' mine' : '') + (first ? ' first' : '') + (last ? ' last' : '')
       }
+      onContextMenu={menu}
     >
       {!mine && (
         <span className="cv-chat-avatar" aria-hidden="true">
@@ -438,6 +465,17 @@ export function SpaceChat({
     const t = window.setTimeout(() => setClearArmed(false), CLEAR_ARM_MS)
     return () => window.clearTimeout(t)
   }, [clearArmed])
+  // a message's Reply: its writer named at the start of the box, the box ready to type in
+  const replyTo = useCallback((m: ChatMessage): void => {
+    const at = `@${m.name} `
+    setDraft((d) => (d.startsWith(at) ? d : at + d))
+    requestAnimationFrame(() => {
+      const el = box.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  }, [])
   if (!shared || !chat) return null
   const unread = open ? 0 : unreadAfter(chat.messages, seen, chat.me)
   const writers = recentWriters(chat.messages, chat.me)
@@ -611,7 +649,13 @@ export function SpaceChat({
                 </svg>
               </button>
             </header>
-            <Messages messages={chat.messages} me={chat.me} spaceId={spaceId} people={people} />
+            <Messages
+              messages={chat.messages}
+              me={chat.me}
+              spaceId={spaceId}
+              people={people}
+              onReply={replyTo}
+            />
             <form
               className="cv-chat-say"
               onSubmit={(e) => {

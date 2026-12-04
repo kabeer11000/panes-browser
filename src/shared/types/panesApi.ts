@@ -38,6 +38,9 @@ import type {
 /** What an overlay does about the pages' pictures as they step aside (see PanesApi.setOverlay). */
 export type OverlaySnapshot = boolean | 'changed' | 'after'
 
+/** One entry of a menu the interface asks for (PanesApi.menu). */
+export type UiMenuItem = { id: string; label: string; enabled?: boolean } | { separator: true }
+
 export interface PanesApi {
   /** Whether a tab's page is drawn off screen into this window (Settings, Draw pages inside the window). */
   isOffscreenTab?(tabId: number): boolean
@@ -132,6 +135,8 @@ export interface PanesApi {
   newTorTab(input?: string): void
   /** The browser menu (pages, sessions, settings) at a point, for when there is no sidebar to hold those buttons. */
   appMenu(x: number, y: number): void
+  /** Panes' own menu over everything, at a point in the window (the pointer when left out): the picked id, or null. */
+  menu(items: UiMenuItem[], x?: number, y?: number): Promise<string | null>
   updateGroup(id: number, patch: Partial<Pick<TabGroup, 'name' | 'color' | 'collapsed'>>): void
   onRenameGroup(cb: (id: number) => void): () => void
   /** End what a tab is capturing (camera, microphone or screen). */

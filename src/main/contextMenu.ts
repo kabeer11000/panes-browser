@@ -92,8 +92,43 @@ function editItems(wc: WebContents, p: ContextMenuParams): MenuItemConstructorOp
 }
 
 /** Right-click in a text field of Panes' own window (the search box, the find bar, ...). */
+/** The window's own interface (the chat, the sidebar...): a text field's menu, else what is selected or a link. */
 export function showEditMenu(win: BrowserWindow, wc: WebContents, p: ContextMenuParams): void {
-  if (p.isEditable) popupMenu(win, editItems(wc, p))
+  if (p.isEditable) return popupMenu(win, editItems(wc, p))
+  const items: MenuItemConstructorOptions[] = []
+  if (p.selectionText.trim()) items.push({ label: 'Copy', click: () => wc.copy() })
+  if (/^https?:/i.test(p.linkURL))
+    items.push({ label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) })
+  if (items.length) popupMenu(win, items)
+}
+
+/** A menu the interface asked for (window.api.menu): one of its ids comes back, or null. */
+export function askMenu(
+  win: BrowserWindow,
+  entries: unknown,
+  x: unknown,
+  y: unknown
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    const items: MenuItemConstructorOptions[] = []
+    for (const e of Array.isArray(entries) ? entries.slice(0, 40) : []) {
+      const o = e as { id?: unknown; label?: unknown; enabled?: unknown; separator?: unknown }
+      if (o?.separator === true) items.push({ type: 'separator' })
+      else if (typeof o?.id === 'string' && typeof o.label === 'string')
+        items.push({
+          label: o.label.slice(0, 120),
+          enabled: o.enabled !== false,
+          click: () => resolve(o.id as string)
+        })
+    }
+    if (items.length === 0) return resolve(null)
+    popupMenu(win, items, {
+      ...(typeof x === 'number' && typeof y === 'number' ? { x, y } : {}),
+      // closed with nothing picked. A pick's click can run after the menu has closed (it waits, at most
+      // FOCUS_WAIT_MS, for the keyboard to be back where it was): no answer is given before then
+      callback: () => setTimeout(() => resolve(null), 200)
+    })
+  })
 }
 
 export function showContextMenu(

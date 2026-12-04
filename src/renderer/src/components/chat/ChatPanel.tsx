@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { groupSteps, suggestionsFor, type ChatMessage, type StepGroup } from '@shared/ai/chatConv'
 import type { TabInfo } from '@shared/types'
+import type { UiMenuItem } from '@shared/types/panesApi'
 import { displayHost } from '@shared/url'
 import { holdOverlay, releaseOverlay } from '@renderer/overlay'
 import { CloseIcon, FileIcon, HistoryIcon, PlusIcon } from '../icons'
@@ -108,10 +109,24 @@ function Message({
   onAnswer: (callId: string, ok: boolean) => void
   onRetry: () => void
 }): React.JSX.Element {
+  const text = m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  // right-click: copy (what is selected, else the whole message), and try again for the last answer
+  const menu = (e: React.MouseEvent): void => {
+    if (!text && !(m.role !== 'user' && last)) return
+    e.preventDefault()
+    const sel = window.getSelection()?.toString().trim() ?? ''
+    const items: UiMenuItem[] = [
+      { id: 'copy', label: sel ? 'Copy' : 'Copy message', enabled: !!(sel || text) },
+      ...(m.role !== 'user' && last && !streaming ? [{ id: 'retry', label: 'Try again' }] : [])
+    ]
+    void window.api.menu(items).then((id) => {
+      if (id === 'copy') void navigator.clipboard.writeText(sel || text)
+      else if (id === 'retry') onRetry()
+    })
+  }
   if (m.role === 'user') {
-    const text = m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
     return (
-      <div className="chat-msg user">
+      <div className="chat-msg user" onContextMenu={menu}>
         <div className="chat-bubble">
           <InlineMarkdown text={text} />
         </div>
@@ -143,7 +158,7 @@ function Message({
     streaming &&
     (m.parts.length === 0 || (tail?.type === 'tool' && tail.state !== 'confirm'))
   return (
-    <div className="chat-msg assistant">
+    <div className="chat-msg assistant" onContextMenu={menu}>
       {blocks.map((b, i) =>
         'steps' in b ? (
           (b as StepGroup).state === 'confirm' ? (

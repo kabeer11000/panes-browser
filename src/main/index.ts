@@ -101,7 +101,7 @@ import { WidgetAlarms } from './widgetAlarms'
 import { media } from './ai/automation'
 import { addFileToBoard } from './ai/canvasAssistant'
 import { flushAllStores, flushOnQuit } from './store'
-import { showEditMenu } from './contextMenu'
+import { askMenu, showEditMenu } from './contextMenu'
 import { popupMenu, prepareMenus } from './menuFloat'
 import { registerBackdrop } from './backdrop'
 import { TabManager } from './tabs'
@@ -856,6 +856,9 @@ function createWindow(): void {
     tabs.handleKey(e, input)
   })
   win.webContents.on('context-menu', (_e, p) => showEditMenu(win, win.webContents, p))
+  ipcMain.handle('ui:menu', (e, items: unknown, x: unknown, y: unknown) =>
+    e.sender === win.webContents ? askMenu(win, items, x, y) : null
+  )
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 

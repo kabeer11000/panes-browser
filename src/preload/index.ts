@@ -109,6 +109,7 @@ const api: PanesApi = {
   newTorTab: (input) => ipcRenderer.send('tabs:new-tor', input),
   torReconnect: () => ipcRenderer.send('tor:reconnect'),
   appMenu: (x, y) => ipcRenderer.send('tabs:app-menu', x, y),
+  menu: (items, x, y) => ipcRenderer.invoke('ui:menu', items, x, y),
   updateGroup: (id, patch) => ipcRenderer.send('tabs:group-update', id, patch),
   onRenameGroup: (cb) => subscribe<[number]>('ui:rename-group', cb),
   stopCapture: (id, kinds) => ipcRenderer.send('tabs:stop-capture', id, kinds),
