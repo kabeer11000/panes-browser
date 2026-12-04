@@ -87,6 +87,9 @@ drawing, a picture only once something is picked).
       still drops frames (as the menu's; main idle; a rehearsal did not help).
 - [ ] P1c Keyboard-first: type into the bar to ask or command.
 - [ ] P2 Instant actions: hide (+always), copy as table, bigger/contrast/dark, read aloud, undo + edits pill.
+  - [x] Hide (bar button, Delete/Backspace): the outermost elements wholly in the loop (a tree walk pruned to what
+        touches it), else the block under its middle; fades out, an Undo pill (closed shadow root) for 6 s, Ctrl+Z.
+        Page only until P3. Probe: experiments/circle-probe/hide.ts. About 5 ms on a 20k-element page.
 - [ ] P3 Site rules: store, re-apply on load, list and remove in site settings.
 - [ ] P4 AI rewrite/reshape/restyle with allowlisted patches, live preview, Original toggle.
 - [ ] P5 Pin and Watch (need the roadmap's sleeping-tab conditions).

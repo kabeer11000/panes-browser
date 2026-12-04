@@ -24,6 +24,7 @@ import {
   type Pt
 } from '@shared/circle'
 import { raiseViews } from './chromeTheme'
+import { hideInPage, UNDO_MS } from '@shared/circleHide'
 import type { TabKind } from '@shared/tabkind'
 
 const LENS_TIMEOUT_MS = 20_000
@@ -53,7 +54,8 @@ interface Deps {
   aiOn: () => boolean
 }
 
-type Offer = { action: 'copy' | 'search' | 'lens' | 'ask' } | { pts: Pt[] } | null
+type Action = 'copy' | 'search' | 'lens' | 'ask' | 'hide'
+type Offer = { action: Action } | { pts: Pt[] } | null
 
 // The overlay: a page of its own (no bundle, no preload), driven from here with executeJavaScript. Each call that
 // waits for the person returns a promise that settles when they act; Esc settles it with null.
@@ -132,7 +134,7 @@ button[hidden]{display:none}
 <div id="scan"></div>
 <div id="bar" role="dialog" aria-label="Circle to search"><div id="text"></div><div id="acts">
 <button class="main" data-a="search">Search</button><button data-a="lens">Search image</button>
-<button data-a="copy">Copy</button><button data-a="ask">Ask AI</button>
+<button data-a="copy">Copy</button><button data-a="hide">Hide</button><button data-a="ask">Ask AI</button>
 <button id="x" data-a="close" aria-label="Close">&#x2715;</button></div></div>
 <div id="toast"></div>
 <script>
@@ -176,6 +178,7 @@ addEventListener('keydown',(e)=>{
   if(e.key==='Escape'){e.preventDefault();settle(null)}
   else if(e.key==='Enter'&&$('bar').style.display==='block'&&!e.target.closest('button')){e.preventDefault();settle({action:'search'})}
   else if((e.ctrlKey||e.metaKey)&&e.key==='c'&&$('bar').style.display==='block'){e.preventDefault();settle({action:'copy'})}
+  else if((e.key==='Delete'||e.key==='Backspace')&&$('bar').style.display==='block'){e.preventDefault();settle({action:'hide'})}
 })
 $('acts').addEventListener('click',(e)=>{
   const a=e.target.closest('button')?.dataset.a;if(!a)return
@@ -468,19 +471,31 @@ export class CircleSearch {
         picked = offer
         continue
       }
-      await this.act(offer.action, text, crop(shot, box, t.bounds), t, js)
+      await this.act(offer.action, text, crop(shot, box, t.bounds), t, js, { poly, at })
       return
     }
   }
 
   private async act(
-    action: 'copy' | 'search' | 'lens' | 'ask',
+    action: Action,
     text: string,
     image: NativeImage,
     t: Target,
-    js: <T>(code: string) => Promise<T>
+    js: <T>(code: string) => Promise<T>,
+    where: { poly: Pt[]; at: Pt | null }
   ): Promise<void> {
-    if (action === 'copy') {
+    if (action === 'hide') {
+      this.close()
+      // the page back in front with the keyboard, for the Undo pill's Ctrl+Z
+      t.wc.focus()
+      await t.wc
+        .executeJavaScriptInIsolatedWorld(WORLD, [
+          {
+            code: `(${hideInPage.toString()})(${JSON.stringify(where.poly)}, ${JSON.stringify(where.at)}, ${UNDO_MS})`
+          }
+        ])
+        .catch(() => 0)
+    } else if (action === 'copy') {
       if (text) await clipboard.writeText(text)
       else
         await clipboard.write([
