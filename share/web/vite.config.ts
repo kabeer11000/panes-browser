@@ -13,7 +13,8 @@ const relay = process.env.SHARE_RELAY ?? 'https://panes-share.onrender.com'
 export default defineConfig({
   root: resolve(__dirname),
   base: '/',
-  publicDir: false,
+  // copied as they are next to the page (og.png, the link preview's picture)
+  publicDir: resolve(__dirname, 'static'),
   plugins: [react()],
   resolve: { alias: { '@shared': resolve(__dirname, '../../src/shared') } },
   server: {

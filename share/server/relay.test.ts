@@ -454,3 +454,35 @@ describe('a TURN server of the relay its own', () => {
     expect(credential).toBe(want)
   })
 })
+
+describe('link preview', () => {
+  test('the board page carries a full address for its preview picture, the proxy one when behind one', async () => {
+    const web = mkdtempSync(join(tmpdir(), 'panes-web-'))
+    await Bun.write(
+      join(web, 'index.html'),
+      '<meta property="og:image" content="%ORIGIN%/og.png" />'
+    )
+    await Bun.write(join(web, 'og.png'), new Uint8Array([137, 80, 78, 71]))
+    const r = startRelay({ port: 0, dataDir: dir, webDir: web })
+    try {
+      const base = `http://127.0.0.1:${r.port}`
+      const direct = await (await fetch(`${base}/s/abcdefghijklmnop`)).text()
+      expect(direct).toContain(`content="${base}/og.png"`)
+      const proxied = await fetch(`${base}/s/abcdefghijklmnop`, {
+        headers: { 'x-forwarded-host': 'share.example.com', 'x-forwarded-proto': 'https' }
+      })
+      expect(proxied.headers.get('content-type')).toContain('text/html')
+      expect(await proxied.text()).toContain('content="https://share.example.com/og.png"')
+      // a forged host is not put in the page
+      const forged = await (
+        await fetch(`${base}/s/abcdefghijklmnop`, { headers: { 'x-forwarded-host': '"><script>' } })
+      ).text()
+      expect(forged).not.toContain('<script>')
+      const pic = await fetch(`${base}/og.png`)
+      expect(pic.status).toBe(200)
+    } finally {
+      r.stop()
+      rmSync(web, { recursive: true, force: true })
+    }
+  })
+})

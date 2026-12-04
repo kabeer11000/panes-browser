@@ -208,6 +208,16 @@ function addressOf(
   return fwd?.split(',')[0]?.trim() || srv.requestIP(req)?.address || 'unknown'
 }
 
+/** The address this relay was reached at: a proxy's (Render's) forwarded host and scheme when it says them. */
+export function publicOrigin(req: Request, url: URL): string {
+  const host = req.headers.get('x-forwarded-host')?.split(',')[0].trim() || url.host
+  const proto =
+    req.headers.get('x-forwarded-proto')?.split(',')[0].trim() || url.protocol.replace(':', '')
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(host) && /^https?$/.test(proto)
+    ? `${proto}://${host}`
+    : url.origin
+}
+
 export function startRelay(o: RelayOptions): { stop: () => void; port: number } {
   mkdirSync(o.dataDir, { recursive: true })
   const db = new Database(join(o.dataDir, 'share.db'), { create: true })
@@ -289,7 +299,8 @@ export function startRelay(o: RelayOptions): { stop: () => void; port: number } 
   let turnSet: { servers: RTCIceServer[]; at: number } | null = null
   let turnAsk: Promise<RTCIceServer[] | null> | null = null
   async function iceServers(): Promise<RTCIceServer[]> {
-    if (o.ownTurn) return [...STUN_SERVERS, { urls: o.ownTurn.urls, ...turnLogin(o.ownTurn.secret) }]
+    if (o.ownTurn)
+      return [...STUN_SERVERS, { urls: o.ownTurn.urls, ...turnLogin(o.ownTurn.secret) }]
     if (!o.turn) return STUN_SERVERS
     if (turnSet && Date.now() - turnSet.at < TURN_REUSE) return turnSet.servers
     turnAsk ??= (async () => {
@@ -432,10 +443,27 @@ export function startRelay(o: RelayOptions): { stop: () => void; port: number } 
         }
       }
       // the web board for people without Panes
+      if (o.webDir && url.pathname === '/og.png') {
+        const file = Bun.file(join(o.webDir, 'og.png'))
+        if (await file.exists())
+          return new Response(file, { headers: { 'cache-control': 'public, max-age=86400' } })
+      }
       if (o.webDir && (parts[0] === 's' || url.pathname === '/' || parts[0] === 'assets')) {
-        const path = parts[0] === 'assets' ? join(o.webDir, ...parts) : join(o.webDir, 'index.html')
-        const file = Bun.file(path)
-        if (await file.exists()) return new Response(file)
+        if (parts[0] === 'assets') {
+          const file = Bun.file(join(o.webDir, ...parts))
+          if (await file.exists()) return new Response(file)
+        } else {
+          const file = Bun.file(join(o.webDir, 'index.html'))
+          // the link preview's picture needs a full address: this relay's own, as it is reached (behind a proxy,
+          // the address the proxy was asked for)
+          if (await file.exists())
+            return new Response(
+              (await file.text()).replaceAll('%ORIGIN%', publicOrigin(req, url)),
+              {
+                headers: { 'content-type': 'text/html; charset=utf-8' }
+              }
+            )
+        }
       }
       return new Response('not found', { status: 404 })
     },
