@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { closePage, pageStays } from './closingPage'
 
-/** A page's debugger as Electron has it: its methods on the prototype, not on the object. */
+/** A page's debugger as Electron has it: its methods on the object itself, not on the prototype. */
 class FakeDebugger {
   sent: string[] = []
   attached = false
-  attach(): void {
+  attach = (): void => {
     this.attached = true
   }
-  sendCommand(method: string): Promise<unknown> {
+  sendCommand = (method: string): Promise<unknown> => {
     this.sent.push(method)
     return Promise.resolve({})
   }
