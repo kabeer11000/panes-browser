@@ -59,6 +59,8 @@ let hideTimer = 0
 const POINT_LEAVE_MS = 120
 /** How long a tab opened behind the page is announced in the recent row (its pop and two pings, preview.css). */
 const ARRIVE_MS = 1900
+/** A popover over the live page waits at most this for a fresh picture of it to stand in (see the aside effect). */
+const ASIDE_FRESH_MS = 150
 function hideLiveSoon(): void {
   window.clearTimeout(hideTimer)
   hideTimer = window.setTimeout(() => window.api.canvas.liveHide(), 0)
@@ -271,12 +273,14 @@ export function Expanded({
   }
   const shotReq = useRef(0)
   const lastGrab = useRef(0)
-  const grabShot = useCallback((thumb = false): void => {
+  /** A fresh picture of the live page into the slot; settles once it is there (or could not be taken). */
+  const grabShot = useCallback((thumb = false): Promise<void> => {
     const id = tabRef.current
-    if (id === null || liveRef.current !== 'on' || !window.api.canvas.liveShot) return
+    if (id === null || liveRef.current !== 'on' || !window.api.canvas.liveShot)
+      return Promise.resolve()
     lastGrab.current = performance.now()
     const want = ++shotReq.current
-    void window.api.canvas
+    return window.api.canvas
       .liveShot(id, { thumb })
       .then(async (pic) => {
         if (!pic) return
@@ -1074,9 +1078,25 @@ export function Expanded({
     if (live === 'off') return
     // parked, not hidden (see setLiveAside): it comes back as it was, without laying itself out again. While it is
     // still loading too: main parks it as it opens, so it never shows over the popover
-    window.api.canvas.liveAside(aside)
-    if (!aside) placeLive()
-  }, [aside, live, placeLive])
+    if (!aside) {
+      window.api.canvas.liveAside(false)
+      placeLive()
+      return
+    }
+    // The picture standing in under the popover (until its live stream is up) is the page as it is now: the one kept
+    // was up to seconds old, and showed what had gone since (a site's toast, a menu). A fresh one first, waited for
+    // at most ASIDE_FRESH_MS; a popover closed meanwhile steps nothing aside.
+    let gone = false
+    const step = (): void => {
+      if (gone || !asideRef.current) return
+      gone = true
+      window.api.canvas.liveAside(true)
+    }
+    if (live !== 'on' || performance.now() - lastGrab.current < 300) return step()
+    const timer = window.setTimeout(step, ASIDE_FRESH_MS)
+    void grabShot().then(step)
+    return () => window.clearTimeout(timer)
+  }, [aside, live, placeLive, grabShot])
   // the zoom level shows in the bar while it is not the site's usual one
   useEffect(() => {
     if (live === 'on') readZoom()
