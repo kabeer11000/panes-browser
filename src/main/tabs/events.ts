@@ -143,6 +143,17 @@ export abstract class TabsEvents extends TabsLayout {
     // sad tab does, instead of its last frame frozen on screen.
     wc.on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit' || this.tabs.get(id) !== tab) return
+      // Out of sight (the system took its memory while the computer sat idle, most often): put to sleep instead, so it
+      // loads again when it is next shown, as Chrome does, rather than greeting the person with a crash page on their
+      // return. Once the page is out of this event's way: unloading takes its view down.
+      if (!tab.failed && !this.onScreenIds().includes(id) && /^(https?|file):/i.test(wc.getURL())) {
+        setImmediate(() => {
+          if (this.tabs.get(id) !== tab || tab.unloaded) return
+          this.unload(id)
+          refresh()
+        })
+        return
+      }
       const url = tab.failed?.url ?? wc.getURL()
       tab.failed = { url, code: 0, desc: 'PAGE_CRASHED' }
       const theme = this.pageColours(tab) ?? undefined
