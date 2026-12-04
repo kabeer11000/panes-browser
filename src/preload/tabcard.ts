@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BackdropApi, TabCardApi, TabCardInfo } from '@shared/types'
+import type { TabCardApi, TabCardInfo } from '@shared/types'
 
 const api: TabCardApi = {
   state: () => ipcRenderer.invoke('tabcard:state') as Promise<TabCardInfo | null>,
@@ -12,5 +12,4 @@ const api: TabCardApi = {
 }
 
 contextBridge.exposeInMainWorld('tabcard', api)
-const backdrop: BackdropApi = { layers: (area) => ipcRenderer.invoke('float:backdrop', area) }
-contextBridge.exposeInMainWorld('backdrop', backdrop)
+// No frosted glass (window.backdrop), as the menus: a hover card comes and goes too often to wait on a live capture

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BackdropApi, MenuApi, MenuShow } from '@shared/types'
+import type { MenuApi, MenuShow } from '@shared/types'
 
 const api: MenuApi = {
   onShow: (cb) => {
@@ -12,5 +12,5 @@ const api: MenuApi = {
 }
 
 contextBridge.exposeInMainWorld('menuHost', api)
-const backdrop: BackdropApi = { layers: (area) => ipcRenderer.invoke('float:backdrop', area) }
-contextBridge.exposeInMainWorld('backdrop', backdrop)
+// No frosted glass (window.backdrop) for menus: it captured what was under each menu live, held the menu back for
+// its first frame and swapped the picture as it settled, a flash on every open. A menu is a solid card, at once.
