@@ -1,5 +1,5 @@
 /**
- * Circle to search: the pure parts. A lasso drawn over a frozen picture of the page (main/circle.ts) becomes a polygon
+ * Circle to interact: the pure parts. A lasso drawn over a frozen picture of the page (main/circle.ts) becomes a polygon
  * in the page's CSS pixels; the page's own text inside it is read straight from the DOM (exact, instant, local), and
  * the picture inside its box can go to Google Lens.
  */
@@ -38,6 +38,82 @@ export const TAP_PX = 10
 export const isTap = (pts: readonly Pt[]): boolean => {
   const b = boxOf(pts)
   return b.width < TAP_PX && b.height < TAP_PX
+}
+
+/** A right-button drag this far from where it started is drawing, not a right-click (the overlay comes up). */
+export const LOOP_START_PX = 14
+/** Drawn at least this far, round a box at least LOOP_MIN_SIDE across, it is a loop: circle to interact. */
+export const LOOP_MIN_PATH = 90
+export const LOOP_MIN_SIDE = 24
+
+/**
+ * A right-button drag over a page (preload/selection.ts): a right-click until it moves off LOOP_START_PX, then a stroke;
+ * let go, it is a loop if it went far enough round a big enough box, else the right-click menu as usual.
+ */
+export class LoopGesture {
+  private pts: Pt[] = []
+  private path = 0
+  private on = false
+  /** Moved off LOOP_START_PX from the start: drawing (and stays so until let go). */
+  drawing = false
+
+  start(p: Pt): void {
+    this.pts = [p]
+    this.path = 0
+    this.on = true
+    this.drawing = false
+  }
+
+  /** The button is held and the pointer moved: 'begin' the first time it counts as drawing, then 'draw'. */
+  move(p: Pt): 'none' | 'begin' | 'draw' {
+    if (!this.on) return 'none'
+    const last = this.pts[this.pts.length - 1]
+    this.path += Math.hypot(p.x - last.x, p.y - last.y)
+    this.pts.push(p)
+    if (this.drawing) return 'draw'
+    if (Math.hypot(p.x - this.pts[0].x, p.y - this.pts[0].y) < LOOP_START_PX) return 'none'
+    this.drawing = true
+    return 'begin'
+  }
+
+  get points(): readonly Pt[] {
+    return this.pts
+  }
+
+  /** Let go: whether it was a loop (the menu is not shown) and the stroke. */
+  end(): { loop: boolean; pts: Pt[] } {
+    const b = boxOf(this.pts)
+    const loop =
+      this.drawing &&
+      this.path >= LOOP_MIN_PATH &&
+      b.width >= LOOP_MIN_SIDE &&
+      b.height >= LOOP_MIN_SIDE
+    const pts = this.pts
+    this.reset()
+    return { loop, pts }
+  }
+
+  reset(): void {
+    this.on = false
+    this.drawing = false
+    this.pts = []
+  }
+}
+
+/** At most this many points in one stroke (a page's numbers are not trusted further than that). */
+export const INK_MAX = 20_000
+
+/** Points from a page (its preload): finite numbers only, at most INK_MAX, else nothing. */
+export function cleanPts(v: unknown): Pt[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > INK_MAX) return null
+  const out: Pt[] = []
+  for (const p of v) {
+    const x = (p as Pt | null)?.x
+    const y = (p as Pt | null)?.y
+    if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y)) return null
+    out.push({ x, y })
+  }
+  return out
 }
 
 /** The four corners of a box, as a polygon. */

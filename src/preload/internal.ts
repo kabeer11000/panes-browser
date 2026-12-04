@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { InternalApi } from '@shared/types'
 import { applyPageTheme, parsePageTheme, type PageTheme } from '@shared/pageTheme'
 import { installSelectionWatch } from './selection'
+import { installCircleGesture } from './circleGesture'
 
 // This script is attached to every tab; it only exposes anything to panes:// pages.
 if (location.protocol === 'panes:') {
@@ -18,7 +19,11 @@ if (location.protocol === 'panes:') {
     const t = theme
     const apply = (): boolean => {
       if (!document.documentElement) return false
-      applyPageTheme(document.documentElement, t, matchMedia('(prefers-color-scheme: dark)').matches)
+      applyPageTheme(
+        document.documentElement,
+        t,
+        matchMedia('(prefers-color-scheme: dark)').matches
+      )
       return true
     }
     if (!apply()) {
@@ -167,4 +172,5 @@ if (location.protocol === 'panes:') {
   contextBridge.exposeInMainWorld('panesInternal', api)
 } else {
   installSelectionWatch()
+  installCircleGesture()
 }

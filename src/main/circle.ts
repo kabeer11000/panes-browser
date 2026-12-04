@@ -18,9 +18,12 @@ import {
   REGION_TEXT_MAX,
   regionTextInPage,
   scalePts,
+  cleanPts,
+  INK_MAX,
   type Box,
   type Pt
 } from '@shared/circle'
+import { raiseViews } from './chromeTheme'
 import type { TabKind } from '@shared/tabkind'
 
 const LENS_TIMEOUT_MS = 20_000
@@ -70,14 +73,18 @@ body.picked #stroke{fill:rgb(255 255 255/.04)}
 #edge{position:absolute;inset:0;pointer-events:none;border-radius:2px;padding:3px;
   background:conic-gradient(from var(--r,0deg),var(--a),var(--b),var(--c),var(--d),var(--a));
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
-  animation:spin 2.4s linear infinite,fade .5s ease-out both;opacity:.9}
+  opacity:.9}
+body.on #edge{animation:spin 2.4s linear infinite,fade .5s ease-out both}
 body.picked #edge{opacity:0;transition:opacity .3s}
 @property --r{syntax:'<angle>';inherits:false;initial-value:0deg}
 @keyframes spin{to{--r:360deg}}
 @keyframes fade{from{opacity:0}}
 #hint{position:absolute;left:50%;top:16px;translate:-50% 0;padding:8px 14px;border-radius:999px;
   background:rgb(20 20 28/.86);box-shadow:0 6px 24px rgb(0 0 0/.35),inset 0 0 0 1px rgb(255 255 255/.12);
-  pointer-events:none;white-space:nowrap;animation:drop .35s cubic-bezier(.2,1.2,.3,1) both}
+  pointer-events:none;white-space:nowrap}
+body.on #hint{animation:drop .35s cubic-bezier(.2,1.2,.3,1) both}
+body.inking #hint{display:none}
+body.inking:not(.picked) #dim{background:rgb(8 8 14/.14)}
 body.picked #hint{opacity:0;transition:opacity .2s}
 @keyframes drop{from{opacity:0;translate:-50% -10px}}
 #scan{position:absolute;pointer-events:none;border-radius:10px;overflow:hidden;display:none}
@@ -151,6 +158,14 @@ $('acts').addEventListener('click',(e)=>{
   settle(a==='close'?null:{action:a})
 })
 window.lasso=()=>new Promise((r)=>{waiter=r})
+// drawn with the right button over the page itself (preload/circleGesture.ts): its points come from main
+window.ink=(p,first)=>{if(first){pts=[];document.body.classList.add('inking')}for(const q of p)pts.push(q);$('stroke').setAttribute('d',d(pts))}
+window.inkClose=()=>{$('stroke').setAttribute('d',d(pts,true));$('hole').setAttribute('d',d(pts,true));document.body.classList.add('picked');return{pts}}
+// shown again: its entrance plays anew
+window.show=()=>{document.body.classList.remove('on');void document.body.offsetWidth;document.body.classList.add('on')}
+// put away: nothing of this use is left for the next, and whatever waited on the person hears no
+window.reset=()=>{settle(null);pts=[];drawing=false;document.body.className='';$('shot').removeAttribute('src')
+  $('stroke').setAttribute('d','');$('hole').setAttribute('d','');for(const id of['bar','scan','toast'])$(id).style.display='none'}
 const place=(el,b,w,h)=>{
   const W=innerWidth,H=innerHeight
   el.style.left=Math.max(12,Math.min(W-w-12,b.x+b.width/2-w/2))+'px'
@@ -178,31 +193,141 @@ window.toast=(t)=>{$('bar').style.display='none';const s=$('toast');s.textConten
 </script>`
 
 /**
- * Circle to search (Ctrl+Shift+S, the command bar or the page menu): a frozen picture of the page with a lasso over it.
+ * Circle to interact (a loop drawn with the right button held, Ctrl+Shift+S, the command bar or the page menu): an
+ * overlay over the live page to draw a lasso on; once something is caught, a picture of the page holds it still.
  * What is circled (or tapped) is read from the page's own text and offered: search it, copy it, ask the assistant
  * about it, or send the picture of it to Google Lens. Nothing leaves Panes until one of those is chosen.
  */
 export class CircleSearch {
-  private view: WebContentsView | null = null
+  /** The overlay: made once (ahead of the first use) and kept, hidden between uses, so it is up the moment asked. */
+  private ov: { view: WebContentsView; ready: Promise<unknown> } | null = null
+  /** Each use's number: a use that was closed (or replaced) does nothing more, nor closes the next one. */
+  private gen = 0
   private running = false
+  /** A loop being drawn with the right button over the page (preload/circleGesture.ts). */
+  private ink: {
+    gen: number
+    t: Target
+    zoom: number
+    pts: Pt[]
+    shown: Promise<boolean>
+  } | null = null
 
   constructor(private d: Deps) {
     d.win.on('resize', () => this.close())
+    // ponytail: one small renderer kept for the overlay (as the menu's), so it never loads at the moment it is wanted
+    setTimeout(() => this.overlay(), 5000)
   }
 
   get open(): boolean {
     return this.running
   }
 
+  private overlay(): { view: WebContentsView; ready: Promise<unknown> } {
+    if (this.ov && !this.ov.view.webContents.isDestroyed()) return this.ov
+    const view = new WebContentsView({
+      // hidden until used: unthrottled, so its first frame is drawn at once (the menu's view found ~500 ms otherwise)
+      webPreferences: { sandbox: true, javascript: true, backgroundThrottling: false }
+    })
+    view.setBackgroundColor('#00000000')
+    view.setVisible(false)
+    const ready = view.webContents
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PAGE)}`)
+      .catch(() => undefined)
+    view.webContents.on('render-process-gone', () => {
+      if (this.ov?.view !== view) return
+      this.ov = null
+      this.close()
+    })
+    this.ov = { view, ready }
+    return this.ov
+  }
+
+  private js<T>(code: string): Promise<T> {
+    const v = this.ov?.view
+    if (!v || v.webContents.isDestroyed()) return Promise.reject(new Error('no overlay'))
+    return v.webContents.executeJavaScript(code) as Promise<T>
+  }
+
+  /** The overlay over the page, transparent, the live page under it; false if this use ended meanwhile. */
+  private async showOver(t: Target, gen: number): Promise<boolean> {
+    const { view, ready } = this.overlay()
+    await ready
+    if (gen !== this.gen || this.d.win.isDestroyed()) return false
+    view.setBounds(t.bounds)
+    raiseViews(this.d.win, view)
+    await this.js('show()')
+    if (gen !== this.gen) return false
+    view.setVisible(true)
+    view.webContents.focus()
+    return true
+  }
+
+  /** Ctrl+Shift+S, the command bar, the page menu: the overlay over the live page, drawn on with the left button. */
   async start(): Promise<void> {
     if (this.running || this.d.win.isDestroyed()) return
+    const gen = ++this.gen
     this.running = true // a second start while this one waits for the page does nothing
     const t = await this.targetSoon()
+    if (gen !== this.gen) return
     if (!t || t.wc.isDestroyed() || t.bounds.width < 40 || t.bounds.height < 40) {
       this.running = false
       return
     }
-    const stop = (): void => this.close()
+    await this.session(t, gen, null)
+  }
+
+  /** The right button held and moved off over the page: the overlay comes up and draws the stroke as it comes. */
+  inkBegin(sender: WebContents, pts: unknown): void {
+    const clean = cleanPts(pts)
+    if (this.running || !clean || this.d.win.isDestroyed()) return
+    const t = this.d.target()
+    if (!t || t.wc !== sender || t.bounds.width < 40 || t.bounds.height < 40) return
+    const gen = ++this.gen
+    this.running = true
+    const zoom = t.wc.getZoomFactor() || 1
+    const first = scalePts(clean, zoom)
+    const shown = this.showOver(t, gen)
+      .then(async (ok) => {
+        if (ok) await this.js(`ink(${JSON.stringify(first)}, true)`)
+        return ok
+      })
+      .catch(() => false)
+    this.ink = { gen, t, zoom, pts: first, shown }
+  }
+
+  inkMore(sender: WebContents, pts: unknown): void {
+    const k = this.ink
+    const clean = cleanPts(pts)
+    if (!k || k.t.wc !== sender || !clean || k.pts.length + clean.length > INK_MAX) return
+    const more = scalePts(clean, k.zoom)
+    k.pts.push(...more)
+    // after the overlay is up, in order (each waits on the same promise, run in the order they were added)
+    void k.shown.then((ok) => {
+      if (ok && this.ink === k) void this.js(`ink(${JSON.stringify(more)})`).catch(() => undefined)
+    })
+  }
+
+  /** Let go: a loop is circle to interact on what it went round; anything less puts the overlay away. */
+  inkEnd(sender: WebContents, loop: unknown): void {
+    const k = this.ink
+    if (!k || k.t.wc !== sender) return
+    this.ink = null
+    if (loop !== true) {
+      if (k.gen === this.gen) this.close()
+      return
+    }
+    void k.shown.then((ok) => {
+      if (ok && k.gen === this.gen) void this.session(k.t, k.gen, k.pts)
+      else if (k.gen === this.gen) this.close()
+    })
+  }
+
+  /** One use, from the overlay being up to it being put away. `inked`: the loop drawn already, else drawn here. */
+  private async session(t: Target, gen: number, inked: Pt[] | null): Promise<void> {
+    const stop = (): void => {
+      if (gen === this.gen) this.close()
+    }
     // the page leaving: not a same-document change (a hash, a history push), which a page makes on its own
     const left = (d: { isMainFrame: boolean; isSameDocument: boolean }): void => {
       if (d.isMainFrame && !d.isSameDocument) stop()
@@ -210,13 +335,13 @@ export class CircleSearch {
     t.wc.on('did-start-navigation', left)
     t.wc.once('destroyed', stop)
     try {
-      await this.run(t)
+      if (inked || (await this.showOver(t, gen))) await this.run(t, gen, inked !== null)
     } catch {
       // the overlay or the page went away: nothing to finish
     } finally {
       t.wc.removeListener('did-start-navigation', left)
       t.wc.removeListener('destroyed', stop)
-      this.close()
+      stop()
     }
   }
 
@@ -233,36 +358,33 @@ export class CircleSearch {
   }
 
   close(): void {
-    const v = this.view
-    this.view = null
+    this.gen++
     this.running = false
-    if (!v) return
-    if (!this.d.win.isDestroyed()) this.d.win.contentView.removeChildView(v)
-    if (!v.webContents.isDestroyed()) v.webContents.close()
+    this.ink = null
+    const view = this.ov?.view
+    if (!view || view.webContents.isDestroyed() || !view.getVisible()) return
+    view.setVisible(false)
+    void view.webContents.executeJavaScript('reset()').catch(() => undefined)
     if (!this.d.win.isDestroyed()) this.d.win.webContents.focus()
   }
 
-  private async run(t: Target): Promise<void> {
-    const shot = await t.wc.capturePage()
-    if (!this.running) return
-    const view = new WebContentsView({ webPreferences: { sandbox: true, javascript: true } })
-    this.view = view
-    view.setBackgroundColor('#00000000')
-    view.setBounds(t.bounds)
-    await view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PAGE)}`)
-    if (!this.running) return
-    const js = <T>(code: string): Promise<T> =>
-      view.webContents.executeJavaScript(code) as Promise<T>
-    await js(
-      `setShot(${JSON.stringify(`data:image/jpeg;base64,${shot.toJPEG(88).toString('base64')}`)})`
-    )
-    this.d.win.contentView.addChildView(view)
-    view.webContents.focus()
-
+  private async run(t: Target, gen: number, inked: boolean): Promise<void> {
+    const live = (): boolean => gen === this.gen
+    const js = <T>(code: string): Promise<T> => this.js<T>(code)
     const zoom = t.wc.getZoomFactor() || 1
     const canAsk = t.kind === 'normal' && this.d.aiOn()
-    let picked = await js<{ pts: Pt[] } | null>('lasso()')
-    while (picked && this.running) {
+    let picked = await js<{ pts: Pt[] } | null>(inked ? 'inkClose()' : 'lasso()')
+    // the page is caught as it is once something is picked: what was circled holds still from here (the same pixels
+    // as the live page under it, so nothing visibly changes)
+    let shot: NativeImage | null = null
+    while (picked && live()) {
+      if (!shot) {
+        shot = await t.wc.capturePage()
+        if (!live()) return
+        await js(
+          `setShot(${JSON.stringify(`data:image/jpeg;base64,${shot.toJPEG(88).toString('base64')}`)})`
+        )
+      }
       const pts = picked.pts
       const tap = isTap(pts)
       let box = boxOf(pts)
@@ -278,7 +400,7 @@ export class CircleSearch {
           }
         ])
         .catch(() => ({ text: '', box: null }) as ReturnType<typeof regionTextInPage>)
-      if (!this.running) return
+      if (!live()) return
       if (found.box) {
         box = {
           x: found.box.x * zoom,
@@ -292,7 +414,7 @@ export class CircleSearch {
       const offer = await js<Offer>(
         `offer(${JSON.stringify(box)}, ${JSON.stringify(text.slice(0, 600))}, ${canAsk}, true, ${!!found.media || !text})`
       )
-      if (!offer) return
+      if (!offer || !live()) return
       if ('pts' in offer) {
         picked = offer
         continue

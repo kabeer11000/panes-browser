@@ -1186,6 +1186,10 @@ function createWindow(): void {
     aiOn: () => settings.get().ai.enabled
   })
   tabs.onCircle = () => void circle.start()
+  // a loop drawn with the right button over the page on screen (preload/circleGesture.ts); circle checks the sender
+  ipcMain.on('circle:ink-begin', (e, pts: unknown) => circle.inkBegin(e.sender, pts))
+  ipcMain.on('circle:ink', (e, pts: unknown) => circle.inkMore(e.sender, pts))
+  ipcMain.on('circle:ink-end', (e, loop: unknown) => circle.inkEnd(e.sender, loop))
   const reader = new Reader({
     win,
     active: () => tabs.activeContents(),

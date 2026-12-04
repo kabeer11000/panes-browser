@@ -60,7 +60,10 @@ Safety: a model's patch is data, not code: an allowlisted set of operations (hid
 children, wrap as table/cards) checked before it is applied. No network from patches. Never on panes:// pages,
 password fields or payment forms.
 
-## Decisions to make (asked 2026-12-04)
+## Decisions (asked and answered 2026-12-04)
+
+Chosen: 1A (right-drag a loop, plus Ctrl+Shift+S, the page menu and a button) and 2 recommended (live page while
+drawing, a picture only once something is picked).
 
 1. Trigger. The mouse shake shipped in beta.69 and was replaced in beta.70 by the page menu + Ctrl+Shift+S (no
    reason recorded). Options:
@@ -74,8 +77,11 @@ password fields or payment forms.
 
 ## Phases
 
-- [ ] P0 Fix what is there: overlay made ahead (no per-use view and load), raiseViews, measured open time and frames.
-- [ ] P1 New trigger (decision 1), new ink and lift motion, bar that grows from the selection, keyboard-first.
+- [x] P0 Overlay made ahead and reused (no per-use view and load), raised with raiseViews, numbered uses so a closed
+      one never closes the next. Probe: experiments/circle-probe/gesture.ts.
+- [x] P1a Right-drag loop (preload/circleGesture.ts, shared/circle.ts LoopGesture), live page while drawing, the
+      picture taken once something is caught. Windows only: on macOS and Linux the menu opens as the button goes down.
+- [ ] P1b New ink and lift motion, bar that grows from the selection, keyboard-first.
 - [ ] P2 Instant actions: hide (+always), copy as table, bigger/contrast/dark, read aloud, undo + edits pill.
 - [ ] P3 Site rules: store, re-apply on load, list and remove in site settings.
 - [ ] P4 AI rewrite/reshape/restyle with allowlisted patches, live preview, Original toggle.
