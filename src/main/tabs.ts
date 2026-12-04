@@ -1,7 +1,8 @@
 import { app, shell, type WebContents } from 'electron'
 import { inCall } from '@shared/capture'
 import { noteSeen } from '@shared/attention'
-import { freemem, totalmem } from 'os'
+import { totalmem } from 'os'
+import { availableMemory } from './availableMemory'
 import { runningMode } from './performance'
 import { trimProcess } from './trim'
 import {
@@ -170,7 +171,7 @@ export class TabManager extends TabsCanvas {
   sweepMemory(force = false): number {
     if (this.win.isDestroyed()) return 0
     const facts = this.memoryFacts()
-    const freeMb = freemem() / 1024 ** 2
+    const freeMb = availableMemory() / 1024 ** 2
     const totalMb = totalmem() / 1024 ** 2
     const budget = force ? 0 : this.budgetNeed()
     this.overBudget = budget > 0

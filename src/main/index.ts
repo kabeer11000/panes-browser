@@ -116,7 +116,8 @@ import { registerScreenTimeIpc, ScreenTimeService } from './screenTime'
 import { parseShareData, type ShareData } from '@shared/webShare'
 import { registerShare, SHARE_RELAY } from './share'
 import { registerReceived } from './received'
-import { freemem, totalmem } from 'os'
+import { totalmem } from 'os'
+import { availableMemory, watchAvailableMemory } from './availableMemory'
 import { memoryRoomy } from '@shared/memory'
 import { registerOffscreenInput } from './offscreenPage'
 import { countBoot, countIpc, countScreen, countSite, startUsage } from './usage'
@@ -1268,7 +1269,7 @@ function createWindow(): void {
   setInterval(() => {
     // over Panes' own memory limit counts as short, as the computer being short does
     const roomy =
-      memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2) && !tabs.overMemoryLimit()
+      memoryRoomy(availableMemory() / 1024 ** 2, totalmem() / 1024 ** 2) && !tabs.overMemoryLimit()
     for (const h of [tabCard, sitePanel, passwordPopover]) h.release(roomy)
     ai.runtime.relieve(roomy) // the local AI servers too (~650 MB embedder, ~2 GB chat)
   }, 60_000).unref()
@@ -1696,6 +1697,7 @@ app.on('open-file', (e, path) => {
 
 if (gotLock)
   app.whenReady().then(() => {
+    watchAvailableMemory() // macOS: what it can hand out, not only its few truly free pages
     mark('ready')
     watchProcesses()
     electronApp.setAppUserModelId('pk.procheck.panes')

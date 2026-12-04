@@ -12,7 +12,8 @@ import {
   writeFileSync
 } from 'fs'
 import { copyFile, rename, rm } from 'fs/promises'
-import { availableParallelism, constants, freemem, setPriority, totalmem } from 'os'
+import { availableParallelism, constants, setPriority, totalmem } from 'os'
+import { availableMemory } from '../availableMemory'
 import { basename, dirname, join, resolve } from 'path'
 import {
   cpuOnlyHolds,
@@ -37,7 +38,7 @@ const GPU_SLOW_MS = 45_000
 const CPU_HEALTH_MS = 120_000
 // both servers give their RAM back when unused (sooner when memory is not roomy, see idleLimitMs); the omnibox warms
 // the embedder again on focus
-const roomyNow = (): boolean => memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)
+const roomyNow = (): boolean => memoryRoomy(availableMemory() / 1024 ** 2, totalmem() / 1024 ** 2)
 const CRASH_WINDOW_MS = 10 * 60_000
 const CRASH_LIMIT = 3
 const NOTIFY_MS = 200

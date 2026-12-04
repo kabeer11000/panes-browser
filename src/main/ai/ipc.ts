@@ -13,7 +13,8 @@ import { ChatService } from './chat'
 import { KeyStore } from './providers'
 import { checkGeminiKey, SignIn } from './signin'
 import { AiRouter } from './router'
-import { availableParallelism, freemem, totalmem } from 'os'
+import { availableParallelism, totalmem } from 'os'
+import { availableMemory } from '../availableMemory'
 import { aiFit, type AiFit } from '@shared/ai/fit'
 import { aiRoot, defaultModelsDir, dirSize, LocalRuntime } from './runtime'
 import { AppleAi } from './apple'
@@ -178,7 +179,7 @@ export function registerAi(d: {
         const fit = aiFit({
           memBytes: totalmem(),
           cpus: availableParallelism(),
-          freeBytes: freemem(),
+          freeBytes: availableMemory(),
           cpuOnly: runtime.onProcessor()
         })
         return { fit, slowDevice: fit.level !== 'ok' }

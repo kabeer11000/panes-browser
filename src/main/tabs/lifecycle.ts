@@ -26,7 +26,8 @@ import { recentOthers } from '@shared/ai/previewBar'
 import { keepHistory, type NavHistory } from '@shared/navHistory'
 import { KeptByInputs } from '@shared/sessionText'
 import { savedTime, type SessionRow } from '@shared/sessionRows'
-import { freemem, homedir, totalmem } from 'os'
+import { homedir, totalmem } from 'os'
+import { availableMemory } from '../availableMemory'
 import { displayHost, resolveInput } from '@shared/url'
 import {
   HOLD_AFTER_READY_MS,
@@ -1206,7 +1207,7 @@ export abstract class TabsLifecycle extends TabsBase {
       // machine for ten seconds) made the board and pages on screen stutter
       await until(() => powerMonitor.getSystemIdleTime() >= PRELOAD_IDLE_S, 10 * 60_000)
       if (!t.pending || this.win.isDestroyed()) continue
-      if (!memoryRoomy(freemem() / 1024 ** 2, totalmem() / 1024 ** 2)) return
+      if (!memoryRoomy(availableMemory() / 1024 ** 2, totalmem() / 1024 ** 2)) return
       t.lastShownAt = Date.now() // fresh: the memory saver does not unload it straight away
       this.ensureLoaded(id, t)
       await until(() => !t.awaiting, 10_000)
