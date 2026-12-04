@@ -1502,3 +1502,45 @@ section {
 .panel .fine .alt {
   color: var(--plum);
 }
+
+/* ---------- Together: what a shared space does, three across on the band ---------- */
+.duos {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 30px 40px;
+}
+.duos li {
+  padding-top: 16px;
+  border-top: 2px solid rgba(20, 16, 30, 0.16);
+}
+.duos h3 {
+  font-family: var(--serif);
+  font-size: clamp(20px, 1.8vw, 24px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+.duos p {
+  margin-top: 6px;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--on-lilac);
+}
+
+/* A small mark on what is new since the last look */
+.new {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--lilac);
+  color: var(--ink);
+  font:
+    700 10.5px/1.5 system-ui,
+    sans-serif;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 0.3em;
+}
