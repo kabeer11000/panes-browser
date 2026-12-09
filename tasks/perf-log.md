@@ -6,6 +6,20 @@ Emulation.setCPUThrottlingRate), standing in for a weak laptop. Commits are on m
 
 ## 2026-12-10
 
+Board pass (500 fake cards, 4x, dev build; suite: hover, click, find, menu, select all, open, pan, zoom):
+
+- **A press on the board no longer captures the pointer** (732e997). `setPointerCapture` at the press made the
+  browser bring the whole board's style and layout up to date in the click: ~100 ms at 4x of a ~160 ms click on
+  the empty board. Now captured on the first move of a box. Same click after: ~12 ms of app work.
+- **Card kinds cached by address** (732e997, canvasItems kindOf). Every edit fits video cards, which asked the kind
+  of each of 500 addresses (a URL parse each): ~27 ms per edit at 4x. Now parsed once per address.
+- **Find (Ctrl+F) types at once** (58221ce): the field keeps its own text; the board's finding and dimming render
+  in a transition. Each letter rendered the 500-card board in the keystroke (~33 ms at 4x).
+- **Ask hints read three titles** (58221ce): exampleAsks ran three regexes over every tab title on each board render
+  (~39 ms at 4x per render while finding); the titles list is memoized on the tabs.
+- Looked at, nothing to cut: opening the search popover (16 ms style, 49 elements); the board idle (0 frames over
+  17.5 ms).
+
 - **Frosted glass over pages: a still picture, not a live capture** (aa8321c). Floating views (find bar, site
   panel, downloads, Ask, permission cards) got their frost from a live tab capture (getUserMedia at 30 fps) played
   as a video and blurred again every frame; each card waited up to 120 ms for the first frame. Now main takes one
