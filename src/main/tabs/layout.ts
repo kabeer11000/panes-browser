@@ -781,6 +781,9 @@ export abstract class TabsLayout extends TabsNavigation {
       !this.canvasMode && !this.overlay && this.fullscreenId === null ? shown : null
     )
     this.slid.clear()
+    // while pages being left are held, the incoming ones wait out of sight too and all swap in one step: shown in
+    // their slots at once, a held page (a video, say) showed through the gaps of a split it was not part of
+    const holding = !!hold && hold.size > 0
     for (const [id, tab] of this.tabs) {
       const held = hold?.get(id)
       if (held) {
@@ -903,6 +906,7 @@ export abstract class TabsLayout extends TabsNavigation {
       // (see warm), one loading for its place (see load: revealed once it has drawn), one the preview is about to show.
       const aside =
         tab.warming ||
+        (holding && wanted && !this.canvasMode && shown.includes(id)) ||
         (tab.awaiting && (wanted || (!this.canvasMode && shown.includes(id)))) || // (its slot may not be known yet)
         (this.canvasMode && id === this.preparedId && id !== this.liveId)
       if (aside && !tab.unloaded) {
