@@ -284,7 +284,8 @@ export function timeLeft(st: ScreenTime, today: string, site: string): number | 
 /** "1 h 5 min", "12 min", "under a minute". */
 export function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60)
-  if (m < 1) return 'under a minute'
+  // a figure, not a phrase: it is also the page's big number ("0 min", not "under a minute")
+  if (m < 1) return seconds < 1 ? '0 min' : '< 1 min'
   const h = Math.floor(m / 60)
   const r = m % 60
   return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${m} min`

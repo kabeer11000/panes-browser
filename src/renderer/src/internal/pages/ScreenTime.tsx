@@ -179,11 +179,20 @@ function Overview(): React.JSX.Element {
     const t = setInterval(load, 15_000)
     return () => clearInterval(t)
   }, [load])
+  // clearing the history asks for a second click (as passwords do), and stands down after a few seconds
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
 
   if (!state) return <></>
   const { sum, at } = state
   const peak = Math.max(60, ...sum.week.map((d) => d.seconds))
-  const avg = sum.week.reduce((a, d) => a + d.seconds, 0) / 7
+  // over the days since counting began, at most the week: two days in, a week's average would be a third of it
+  const first = sum.week.findIndex((d) => d.seconds > 0)
+  const avg = sum.week.reduce((a, d) => a + d.seconds, 0) / (first < 0 ? 7 : 7 - first)
 
   return (
     <>
@@ -239,9 +248,13 @@ function Overview(): React.JSX.Element {
             <button
               type="button"
               className="int-linkbtn"
-              onClick={() => void window.panesInternal.screenTimeClear().then(load)}
+              onClick={() => {
+                if (!armed) return setArmed(true)
+                setArmed(false)
+                void window.panesInternal.screenTimeClear().then(load)
+              }}
             >
-              Clear history
+              {armed ? 'Click again to clear (limits stay)' : 'Clear history'}
             </button>
           </p>
         </>

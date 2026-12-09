@@ -74,7 +74,8 @@ describe('screen time', () => {
   })
 
   test('durations read like people say them; stored data is checked', () => {
-    expect(formatDuration(30)).toBe('under a minute')
+    expect(formatDuration(0)).toBe('0 min')
+    expect(formatDuration(30)).toBe('< 1 min')
     expect(formatDuration(12 * 60)).toBe('12 min')
     expect(formatDuration(65 * 60)).toBe('1 h 5 min')
     expect(formatDuration(120 * 60)).toBe('2 h')
