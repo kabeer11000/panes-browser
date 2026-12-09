@@ -974,3 +974,75 @@
   height: 0;
   pointer-events: none;
 }
+
+/* the search in the bottom bar: the prompt's look, as a button that opens the menu */
+.cv-search {
+  width: auto;
+  min-width: 132px;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cv-search span {
+  flex: 1;
+  text-align: left;
+}
+.cv-search:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.cv-cmd-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+}
+.cv-cmd-row small {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-xs);
+  color: var(--fg-dim);
+}
+.cv-cmd-row span {
+  flex: 1;
+}
+.cv-search:focus-within {
+  width: auto;
+}
+.cv-cmd-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.cv-cmd-top input {
+  flex: 1;
+  min-width: 0;
+}
+.cv-cmd-x,
+.cv-quick-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--fg-dim);
+  background: transparent;
+  cursor: pointer;
+}
+.cv-cmd-x:hover,
+.cv-quick-x:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.cv-cmd-x svg,
+.cv-quick-x svg {
+  width: 14px;
+  height: 14px;
+}

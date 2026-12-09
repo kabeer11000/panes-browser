@@ -33,6 +33,7 @@ import { ContextMenu, type MenuEntry } from './ContextMenu'
 import { Expanded, type ExpandSource } from './Expanded'
 import { AskDock } from './AskDock'
 import { CommandMenu } from './CommandMenu'
+import { CloseIcon } from '@renderer/components/icons'
 import { UndoHistory } from './UndoHistory'
 import { markAt, type ShapeKind } from '@shared/ai/canvasMarks'
 import { Toolbar, type Tool } from './Toolbar'
@@ -1290,6 +1291,10 @@ export const Canvas = memo(function Canvas({
                 finder.run(q)
               }}
               onClose={() => setCmdOpen(false)}
+              cards={() =>
+                findItems(modelFor).map((it) => ({ ...it, icon: modelFor(it)?.favicon }))
+              }
+              onCard={(id) => expandRef.current(id)}
             />
           )}
         </Presence>
@@ -1330,8 +1335,10 @@ export const Canvas = memo(function Canvas({
                   setQuickAt((i) => (Math.min(i, n - 1) + (back ? n - 1 : 1)) % n)
                 }
               }}
-              onBlur={() => {
-                if (!quick) setQuick(null)
+              onBlur={(e) => {
+                // focus gone elsewhere (the board, another window): the find is put away; to its own close button: kept
+                if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null))
+                  setQuick(null)
               }}
             />
             <span className="cv-quick-n" aria-live="polite">
@@ -1341,6 +1348,15 @@ export const Canvas = memo(function Canvas({
                   : 'No card has that'
                 : 'One match opens by itself; Enter opens, arrows move'}
             </span>
+            <button
+              type="button"
+              className="cv-quick-x"
+              aria-label="Close find (Esc)"
+              title="Close (Esc)"
+              onClick={() => setQuick(null)}
+            >
+              <CloseIcon />
+            </button>
           </div>
         )}
         {/* the board's toasts, one stack in the corner: files on their way from here, then what just happened */}
@@ -1574,6 +1590,7 @@ export const Canvas = memo(function Canvas({
           ai={aiAvailable}
           onSettings={openSettings}
           onFit={bar.onFit}
+          onSearch={() => setCmdOpen(true)}
         />
       </div>
     </ShareMenuContext.Provider>

@@ -109,6 +109,8 @@ interface Props {
   onTidy: () => void
   onSettings: () => void
   onFit: () => void
+  /** Opens the board's search and command menu (CommandMenu). */
+  onSearch: () => void
 }
 
 /**
@@ -136,7 +138,8 @@ export const Toolbar = memo(function Toolbar({
   onTool,
   onTidy,
   onSettings,
-  onFit
+  onFit,
+  onSearch
 }: Props): React.JSX.Element {
   const [shapes, setShapes] = useState(false)
   const [blocks, setBlocks] = useState(false)
@@ -219,6 +222,22 @@ export const Toolbar = memo(function Toolbar({
   return (
     <div className="cv-bar" role="toolbar" aria-label="Canvas tools" ref={barRef}>
       <i className="cv-bar-pill" aria-hidden="true" />
+      {/* the way to find a tab or do anything on the board, in plain sight (it was only behind / and Ctrl+K) */}
+      {!showPrompt && (
+        <>
+          <button
+            type="button"
+            className="cv-prompt cv-search"
+            title="Search tabs, sections and actions (/ or Ctrl+K)"
+            onClick={onSearch}
+          >
+            <SearchGlyph />
+            <span>Search</span>
+            <kbd aria-hidden="true">/</kbd>
+          </button>
+          <span className="cv-sep" aria-hidden="true" />
+        </>
+      )}
       {NAV.map(toolButton)}
       <span className="cv-sep" aria-hidden="true" />
       <div className="cv-split cv-phys-slot" ref={drawsBox}>
