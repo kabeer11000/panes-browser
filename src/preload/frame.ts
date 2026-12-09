@@ -58,10 +58,13 @@ function permissionShim(bridge: {
     return true
   }
   perms.query = function query(this: Permissions, desc: PermissionDescriptor) {
+    // the setting is asked of main alongside the native look, not after it: one after the other, a page loading while
+    // main was busy (others loading) waited ~400 ms for a permission already allowed
+    const kind = KIND[desc?.name]
+    const asked = kind ? bridge.setting(kind).catch(() => null) : null
     return nativeQuery.call(this, desc).then(async (status) => {
-      const kind = KIND[desc?.name]
-      if (!kind) return status
-      const setting = await bridge.setting(kind).catch(() => null)
+      if (!kind || !asked) return status
+      const setting = await asked
       if (setting) show(status, STATE[setting])
       let set = watched.get(kind)
       if (!set) watched.set(kind, (set = new Set()))
