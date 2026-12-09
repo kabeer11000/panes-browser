@@ -11,6 +11,7 @@ Emulation.setCPUThrottlingRate), standing in for a weak laptop. Commits are on m
   blank, then its picture, then the page. Pictures are now read at once, captures still wait; each pane keeps the
   picture it opened with until its page covers it (a page loading was pictured again half-drawn). 4x, cold: panes
   on their pictures at 1.5 s, pages at 2.0 s, one change each (was: blank at 5.4 s, picture at 6.0 s, page at 8.1 s).
+
 Board pass (500 fake cards, 4x, dev build; suite: hover, click, find, menu, select all, open, pan, zoom):
 
 - **A press on the board no longer captures the pointer** (732e997). `setPointerCapture` at the press made the
