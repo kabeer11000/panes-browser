@@ -519,18 +519,28 @@ export abstract class TabsNavigation extends TabsLifecycle {
     if (this.canvasMode) this.send('canvas:show-tab', id)
   }
 
+  /**
+   * Save the page in front (Ctrl+S; the board preview's page while it is open) where the person picks: one file with
+   * everything in it (.mhtml, opens in any Chromium browser), or the page with a folder of its files (.html).
+   */
   protected async savePage(): Promise<void> {
-    const wc = this.current()?.view.webContents
-    if (!wc || !/^https?:/i.test(wc.getURL())) return
+    const t = this.pageTab()
+    const wc = t && !t.unloaded ? liveContents(t) : null
+    if (!wc || wc.isDestroyed() || !/^(https?|file):/i.test(wc.getURL())) return
     const name = (wc.getTitle() || 'page')
       .replace(/[\\/:*?"<>|]+/g, ' ')
       .trim()
       .slice(0, 80)
     const { canceled, filePath } = await dialog.showSaveDialog(this.win, {
-      defaultPath: `${name}.html`,
-      filters: [{ name: 'Web page', extensions: ['html'] }]
+      defaultPath: `${name}.mhtml`,
+      filters: [
+        { name: 'Web page, single file', extensions: ['mhtml'] },
+        { name: 'Web page, complete', extensions: ['html', 'htm'] }
+      ]
     })
-    if (!canceled && filePath) await wc.savePage(filePath, 'HTMLComplete').catch(() => {})
+    if (canceled || !filePath || wc.isDestroyed()) return
+    const whole = /\.html?$/i.test(filePath)
+    await wc.savePage(filePath, whole ? 'HTMLComplete' : 'MHTML').catch(() => {})
   }
 
   /** A QR code of a page's address on Panes' card (Chrome's "Create QR code"): copied or saved from there. */

@@ -26,7 +26,7 @@ const each = (prefix: string, keys: string): string[] => [...keys].map((k) => pr
 
 /** Panes' shortcuts that the page has first (main/tabs.ts handleKey holds what each does). */
 export const PAGE_FIRST: ReadonlySet<string> = new Set([
-  ...each('mod+', 'ubfgdhjpm\\,=+-0'),
+  ...each('mod+', 'ubfgdhjpsm\\,=+-0'),
   ...each('mod+shift+', ' bgapeysklod+'),
   'mod+shift+delete',
   ...each('mod+alt+', '123456789'),

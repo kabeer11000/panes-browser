@@ -156,7 +156,12 @@ export const ACTIONS: SearchAction[] = [
     title: 'Save page as PDF',
     keywords: 'save page pdf export document print'
   },
-  { id: 'save-page', title: 'Save page as HTML', keywords: 'save page as html file download' },
+  {
+    id: 'save-page',
+    title: 'Save page',
+    keywords: 'save page as html mhtml file download offline',
+    shortcut: 'Ctrl+S'
+  },
   { id: 'qr-code', title: 'QR code for this page', keywords: 'qr code scan phone share link' },
   { id: 'open-file', title: 'Open file', keywords: 'open file local pdf image' },
   {

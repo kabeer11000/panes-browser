@@ -871,6 +871,8 @@ export abstract class TabsEvents extends TabsLayout {
       else if (k === 'j') this.openInternal('downloads')
       else if (k === ',') this.openInternal('settings')
       else if (k === 'p') this.onPrint?.(false)
+      else if (k === 's')
+        void this.savePage() // the page has it first: an editor's own Ctrl+S saves its document
       else if (k === 'm') this.runAction('mute')
       else if (k === '=' || k === '+') this.zoom(ZOOM_STEP)
       else if (k === '-') this.zoom(-ZOOM_STEP)
