@@ -1,5 +1,6 @@
 import { farBridge } from './farBridge'
 import {
+  startTransition,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -197,6 +198,9 @@ export function useBoardMenu({
     setSel(new Set([`n:${made.id}`]))
   }
   const openContext = (t: HTMLElement, cx: number, cy: number): void => {
+    // what was right-clicked is selected after the menu is up: selecting renders the whole board (a 500-card board
+    // held the menu back ~20 ms on a slow laptop), the menu itself only its own component (Canvas BoardContextMenu)
+    const pick = (f: () => void): void => startTransition(f)
     const s0 = stRef.current
     const r = root.current?.getBoundingClientRect()
     if (!s0 || !r) return
@@ -292,7 +296,7 @@ export function useBoardMenu({
       }
       const m = modelForRef.current({ id })
       if (!m || m.kind === 'pending') return
-      setSel(new Set([`c:${id}`]))
+      pick(() => setSel(new Set([`c:${id}`])))
       // someone else's tab: theirs, so only what this person can do with it (shared/ai/canvasMenu.ts othersMenu)
       if (isMirror(id)) {
         const url = s0.items[String(id)]?.url ?? ''
@@ -393,7 +397,7 @@ export function useBoardMenu({
     if (noteEl) {
       const nid = noteEl.dataset.nid!
       const note = s0.notes.find((n) => n.id === nid)
-      setSel(new Set([`n:${nid}`]))
+      pick(() => setSel(new Set([`n:${nid}`])))
       return show(
         noteMenu({ color: note?.color ?? 0 }),
         (act) => {
@@ -415,7 +419,7 @@ export function useBoardMenu({
       const mid = markEl.dataset.mid!
       const curSel = [...selRef.current].filter((k) => k[0] === 'm').map((k) => k.slice(2))
       const ids = withGroups(s0, curSel.includes(mid) ? curSel : [mid])
-      setSel(new Set(ids.map((i) => `m:${i}`)))
+      pick(() => setSel(new Set(ids.map((i) => `m:${i}`))))
       const all = marksOf(s0).filter((m) => ids.includes(m.id))
       if (all.length === 0) return
       const one = all.length === 1 ? all[0] : null
@@ -471,7 +475,7 @@ export function useBoardMenu({
     const headEl = t.closest<HTMLElement>('[data-fhead]')
     const f = headEl ? s0.frames.find((x) => x.id === headEl.dataset.fhead) : frameAt(s0, w.x, w.y)
     if (f) {
-      setSel(new Set([`f:${f.id}`]))
+      pick(() => setSel(new Set([`f:${f.id}`])))
       const inside = s0.cards.filter((c) => c.frame === f.id).length
       return show(
         sectionMenu({ inside, sized: !!f.sized, color: f.color ?? null }),
