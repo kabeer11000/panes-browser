@@ -609,6 +609,8 @@ interface BuildInput {
   hide?: readonly string[]
   /** The site name the box has filled in (inlineCompletion): the top row goes there, as Enter does. */
   completion?: string | null
+  /** The tabs of the space's split view (left to right), kept while another tab is in front: offered as one row. */
+  split?: readonly number[]
 }
 
 /**
@@ -628,7 +630,8 @@ export function buildResults({
   now = Date.now(),
   ai = true,
   hide = [],
-  completion = null
+  completion = null,
+  split = []
 }: BuildInput): SearchResult[] {
   const q = query.trim()
   const results: SearchResult[] = []
@@ -687,6 +690,23 @@ export function buildResults({
         ? { id: 'top:go', kind: 'go', title: q, subtitle: 'Go to address', url: q }
         : { id: 'top:search', kind: 'search', title: q, subtitle: `Search ${engineName}`, url: q }
     )
+  }
+  // the split view as one row (switching to any of its tabs brings the split back): offered while it is not the one in
+  // front, when nothing is typed or what is typed matches one of its tabs
+  const inSplit = split.flatMap((id) => tabs.find((t) => t.id === id) ?? [])
+  if (
+    inSplit.length >= 2 &&
+    (activeId === null || !split.includes(activeId)) &&
+    (!q || inSplit.some((t) => rankTabs([t], q, null, now).tabs.length > 0))
+  ) {
+    results.push({
+      id: `split:${split.join('+')}`,
+      kind: 'tab',
+      title: inSplit.map((t) => t.title || displayHost(t.url) || 'New tab').join('  +  '),
+      subtitle: 'Split view',
+      favicon: inSplit[0].favicon,
+      tabId: inSplit[0].id
+    })
   }
   for (const t of strongTab && !homeFirst
     ? tabMatches.filter((x) => x !== strongTab)

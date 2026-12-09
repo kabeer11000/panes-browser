@@ -93,8 +93,11 @@ interface Props {
    * kind, made active (the tab view); the board hands it to its own preview instead.
    */
   onKind?: (text: string, kind: Exclude<TabKind, 'normal'>) => void
+  /** The tabs of the space's split view, offered as one row while it is not in front (shared/search.ts). */
+  split?: readonly number[]
 }
 
+const NO_SPLIT: readonly number[] = []
 const REMOTE_DEBOUNCE_MS = 110
 /** Tabs in the recent strip, shown before anything is typed (Alt+1 .. Alt+5 jump to them). */
 const RECENT_COUNT = 5
@@ -224,7 +227,8 @@ export function SearchPalette({
   thumbs,
   kind,
   newTab = false,
-  onKind
+  onKind,
+  split = NO_SPLIT
 }: Props): React.JSX.Element {
   const [openedAt] = useState(() => Date.now())
   const draftKey = `${onPick ? 'board' : variant}:${active?.id ?? 'none'}:${active?.url ?? ''}`
@@ -412,10 +416,12 @@ export function SearchPalette({
         now: openedAt,
         ai,
         hide: hidden,
-        completion: privateMode ? null : filling
+        completion: privateMode ? null : filling,
+        split: privateMode ? [] : split
       }),
     [
       filling,
+      split,
       effective,
       tabs,
       active?.id,

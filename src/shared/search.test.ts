@@ -490,3 +490,33 @@ describe('the home of a site', () => {
     expect(homeOf([], ['/watch'])).toBeNull()
   })
 })
+
+describe('the split view in search', () => {
+  const tabs = [
+    tab(1, 'https://mail.example.com/', 'Mail'),
+    tab(2, 'https://docs.example.com/', 'Docs'),
+    tab(3, 'https://news.example.org/', 'News')
+  ]
+  const input = { tabs, local: [], remote: [], engineName: 'Google', now: 0 }
+  test('offered as one row while another tab is in front, picking its first tab', () => {
+    const row = buildResults({ ...input, query: '', activeId: 3, split: [1, 2] }).find(
+      (x) => x.id === 'split:1+2'
+    )
+    expect(row).toMatchObject({ kind: 'tab', tabId: 1, subtitle: 'Split view' })
+    expect(row?.title).toContain('Mail')
+    expect(row?.title).toContain('Docs')
+  })
+  test('found by a word of either of its tabs, not by a word of neither', () => {
+    const has = (query: string): boolean =>
+      buildResults({ ...input, query, activeId: 3, split: [1, 2] }).some(
+        (x) => x.id === 'split:1+2'
+      )
+    expect(has('docs')).toBe(true)
+    expect(has('mail')).toBe(true)
+    expect(has('news')).toBe(false)
+  })
+  test('not offered while it is in front', () => {
+    const r = buildResults({ ...input, query: '', activeId: 1, split: [1, 2] })
+    expect(r.some((x) => x.id.startsWith('split:'))).toBe(false)
+  })
+})

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useMotionValue } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { boardStep, browseWith, type BrowseSeen } from '@shared/browse'
 import { leaves } from '@shared/layout'
 import { buttonsHost as buttonsHostOf, macButtonsY } from '@shared/macButtons'
@@ -276,6 +276,8 @@ function App(): React.JSX.Element {
 
   // Event handlers outlive renders, so they read the latest values through refs.
   const modeRef = useRef<Mode>(null)
+  // the split view's tabs, offered as one row in search while another tab is in front
+  const splitTabs = useMemo(() => (layout ? leaves(layout) : []), [layout])
   const latest = useRef({ tabs, activeId, layout })
   useEffect(() => {
     latest.current = { tabs, activeId, layout }
@@ -1294,6 +1296,7 @@ function App(): React.JSX.Element {
                 <SearchPalette
                   key="search"
                   tabs={tabs}
+                  split={splitTabs}
                   thumbs={thumbs}
                   active={active}
                   engineName={SEARCH_ENGINES[settings.searchEngine].name}
@@ -1329,6 +1332,7 @@ function App(): React.JSX.Element {
                 <SearchPalette
                   key={`cv-search-${cvSearch.req}`}
                   tabs={tabs}
+                  split={splitTabs}
                   // the preview's own page is the one in front: typing words from its title must not make
                   // "switch to this tab" the Enter pick, which would leave the person where they are
                   active={
