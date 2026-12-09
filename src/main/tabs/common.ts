@@ -199,6 +199,8 @@ export interface Tab {
   /** The person's own mute for this tab (shared/mute.ts), kept apart from the page so it outlives navigations and
    * a page brought back after unloading; the page's audioMuted is worked out from it and the site (applyMute). */
   mute?: TabMute
+  /** When its page, crashed while on screen, was last loaded again by itself (events.ts render-process-gone). */
+  crashReloadAt?: number
   favicon: string | null
   /** A new page committed and its first icon has not come yet: that one is not a badge being drawn into it. */
   newPage?: boolean

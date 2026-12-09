@@ -44,6 +44,9 @@ import {
 } from './common'
 import { TabsLayout } from './layout'
 
+/** A tab on screen whose page crashed is loaded again by itself at most once in this long (see render-process-gone). */
+const CRASH_RELOAD_MS = 60_000
+
 /** Part of TabManager (src/main/tabs.ts): Page events and thumbnails. */
 export abstract class TabsEvents extends TabsLayout {
   // ---- events ----
@@ -151,6 +154,21 @@ export abstract class TabsEvents extends TabsLayout {
           if (this.tabs.get(id) !== tab || tab.unloaded) return
           this.unload(id)
           refresh()
+        })
+        return
+      }
+      // On screen: loaded again once, by itself. Tabs of one site share a process (process-per-site, which keeps
+      // memory down), so one page crashing takes every tab of its site with it, and the one in view was most often
+      // not the page that crashed. Crashed again within a minute: it is this page, and the crash page says so.
+      const now = Date.now()
+      if (
+        !tab.failed &&
+        now - (tab.crashReloadAt ?? 0) > CRASH_RELOAD_MS &&
+        /^(https?|file):/i.test(wc.getURL())
+      ) {
+        tab.crashReloadAt = now
+        setImmediate(() => {
+          if (this.tabs.get(id) === tab && !wc.isDestroyed()) wc.reload()
         })
         return
       }
