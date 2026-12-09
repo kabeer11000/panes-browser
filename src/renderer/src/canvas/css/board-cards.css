@@ -1287,3 +1287,23 @@
     transition: none !important;
   }
 }
+/* a soft fade along the board's top, under its own buttons (z 12): cards and their titles pass under the space chip
+   and the recent row instead of running into them. Static and composited: the board pans and zooms beneath it and it
+   is never drawn again. Not over an open card, whose page sits flush at the top. */
+.cv::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 64px;
+  z-index: 11;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--overlay-solid) 92%, transparent),
+    color-mix(in srgb, var(--overlay-solid) 55%, transparent) 55%,
+    transparent
+  );
+}
+.cv.reading::before {
+  display: none;
+}
