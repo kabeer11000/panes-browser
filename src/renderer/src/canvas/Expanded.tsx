@@ -64,6 +64,8 @@ const POINT_LEAVE_MS = 120
 const ARRIVE_MS = 1900
 /** A popover over the live page waits at most this for a fresh picture of it to stand in (see the aside effect). */
 const ASIDE_FRESH_MS = 150
+/** How long a card's preview waits for its page picture to decode before it flies anyway (about three frames). */
+const PIC_WAIT_MS = 50
 function hideLiveSoon(): void {
   window.clearTimeout(hideTimer)
   hideTimer = window.setTimeout(() => window.api.canvas.liveHide(), 0)
@@ -627,6 +629,27 @@ export function Expanded({
     }
     flight.current = measure()
     drawRef.current(0)
+    // the page's picture in the slot is what flies: not decoded yet, the panel flew as an empty dark box for the
+    // first frames. It waits for it, a few frames at most (it is the card's own picture, cached), unseen meanwhile
+    const pic = body.current?.querySelector<HTMLImageElement>('.cv-live-slot > img')
+    if (pic && !(pic.complete && pic.naturalWidth > 0)) {
+      let started = false
+      const go = (): void => {
+        if (started) return
+        started = true
+        clearTimeout(cap)
+        flight.current = measure() // lined up with the card's picture now that its size is known
+        drawRef.current(0)
+        open()
+      }
+      const cap = setTimeout(go, PIC_WAIT_MS)
+      pic.decode().then(go, go)
+      return () => {
+        started = true
+        clearTimeout(cap)
+        prog.current?.stop()
+      }
+    }
     open()
     return () => prog.current?.stop()
     // runs once, on mount
