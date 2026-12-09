@@ -245,7 +245,7 @@ export const Canvas = memo(function Canvas({
   // the preview's recent tabs: set when it opens (that card first, then the three tabs used last) and kept in that
   // order while it stays open, so switching between them never reshuffles the row under the pointer
   const [strip, setStrip] = useState<number[]>([])
-  /** The board's recent tabs row as shown (no page open): held still, see keptBoardRow. */
+  /** The recent tabs row, one for the board and the preview, held still: see stableRow. */
   const [boardSeats, setBoardSeats] = useState<number[]>([])
   const [stage, setStage] = useState({ w: 0, h: 0 })
   const [contents, setContents] = useState<Record<number, CanvasPageContent>>({})

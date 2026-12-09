@@ -18,7 +18,7 @@ import {
   type Viewport
 } from '@shared/ai/canvas'
 import type { PlayingTab, TabInfo } from '@shared/types'
-import { keptBoardRow, mruRow, offeredPage, RECENT_ON_BOARD } from '@shared/ai/previewBar'
+import { mruRow, offeredPage, RECENT_ON_BOARD, stableRow } from '@shared/ai/previewBar'
 import { landAfterClose } from '@shared/closeNext'
 import { leaves, type LayoutNode } from '@shared/layout'
 import type { CardModel } from './model'
@@ -53,7 +53,13 @@ export function useBoardPreview({
   st: CanvasState | null
   boardSeats: number[]
   setBoardSeats: Dispatch<SetStateAction<number[]>>
-  expanded: { id: number; from: ExpandSource['from']; live?: boolean; swap?: number; fresh?: boolean } | null
+  expanded: {
+    id: number
+    from: ExpandSource['from']
+    live?: boolean
+    swap?: number
+    fresh?: boolean
+  } | null
   strip: number[]
   setStrip: Dispatch<SetStateAction<number[]>>
   island: PlayingTab[]
@@ -65,7 +71,13 @@ export function useBoardPreview({
   reveal: (b: Box) => Viewport
   setSel: (s: Set<string>) => void
   setExpanded: Dispatch<
-    SetStateAction<{ id: number; from: ExpandSource['from']; live?: boolean; swap?: number; fresh?: boolean } | null>
+    SetStateAction<{
+      id: number
+      from: ExpandSource['from']
+      live?: boolean
+      swap?: number
+      fresh?: boolean
+    } | null>
   >
   byId: Map<number, TabInfo>
   byIdRef: RefObject<Map<number, TabInfo>>
@@ -105,27 +117,27 @@ export function useBoardPreview({
   // end): one that only downloaded a file and closed stayed there as an empty "?". Only tabs that are pages with a name are offered: a tab that never
   // got past its first load (a download) has nothing to show.
   // (sets, made once per change of the tabs or cards: a scan of both per call ran for every tab, every render)
-  const pageIds = useMemo(
-    () =>
-      new Set(tabs.filter(offeredPage).map((t) => t.id)),
-    [tabs]
-  )
+  const pageIds = useMemo(() => new Set(tabs.filter(offeredPage).map((t) => t.id)), [tabs])
   const cards = st?.cards
   const cardIds = useMemo(() => new Set(cards?.map((c) => c.id) ?? []), [cards])
   const named = (id: number): boolean => pageIds.has(id) && cardIds.has(id)
-  // the board's row holds still (shared/ai/previewBar.ts seated): a tab picked from it does not jump to the front
-  const boardTabs = tabs.filter((t) => !t.private && !t.tor)
-  const boardWant = keptBoardRow(boardSeats, boardTabs, named)
-  if (boardWant.join(',') !== boardSeats.join(',')) setBoardSeats(boardWant)
-  // the page the preview showed before this one: always right after the open one, the way back (see mruRow)
+  // One row for the board and the preview that holds still (shared/ai/previewBar.ts stableRow): switching never
+  // reorders it, a page opened from another sits right after it, the tab used longest ago makes room.
+  const row = stableRow(boardSeats, tabs, expanded?.id ?? null, named)
+  if (row.join(',') !== boardSeats.join(',')) setBoardSeats(row)
+  // the board shows no private or Tor tab in its row (the preview, open on one, does)
+  const boardWant = row.filter((id) => {
+    const t = byId.get(id)
+    return !!t && !t.private && !t.tor
+  })
+  // the page the preview showed before this one: where closing this one goes back to (closeTarget)
   const openId = expanded?.id ?? null
   const [trail, setTrail] = useState<{ open: number | null; left: number | null }>({
     open: null,
     left: null
   })
   if (trail.open !== openId) setTrail({ open: openId, left: openId === null ? null : trail.open })
-  // strictly most recently used: the open tab first, the one it was reached from next to it
-  const stripWant = expanded ? mruRow(tabs, expanded.id, named, trail.left) : []
+  const stripWant = expanded ? row : []
   if (stripWant.join(',') !== strip.join(',')) setStrip(stripWant)
   // the tab strip, after the recent tabs: a tab with something new that is not among them yet (two at most)
   // what plays is first in the strip already: it is not listed again among the tabs
@@ -195,7 +207,8 @@ export function useBoardPreview({
   const closeTarget = (id: number): number | null => {
     const was = known.current?.id === id ? known.current : null
     return landAfterClose(id, {
-      recent: strip,
+      // most recently used, the tab it was reached from first (the row on screen is not in that order)
+      recent: mruRow(tabs, id, named, trail.left, Infinity),
       opener: was ? was.opener : byIdRef.current.get(id)?.opener,
       split: was ? was.split : splitNow,
       can: (x) => byIdRef.current.has(x) && !!stRef.current?.cards.some((c) => c.id === x)

@@ -73,36 +73,6 @@ export function recentOthers(
 }
 
 /**
- * A row of tabs that holds still (the user, again and again: nothing moves under the pointer). `prev` is the row as
- * shown; `want` the tabs it should hold now, most recent first. A tab still wanted keeps its seat; one that left frees
- * its seat and the next one coming in takes that seat, not the end (the others do not slide); a tab newly opened
- * (`isNew`) joins at the left, the newest thing being there. At most `n`: the last ones make room, never `keep`.
- */
-export function seated(
-  prev: readonly number[],
-  want: readonly number[],
-  isNew: (id: number) => boolean,
-  n: number,
-  keep?: number
-): number[] {
-  if (prev.length === 0) return want.slice(0, n)
-  const wanted = new Set(want)
-  const seats: (number | null)[] = prev.map((id) => (wanted.has(id) ? id : null))
-  const incoming = want.filter((id) => !prev.includes(id))
-  const fresh = incoming.filter(isNew)
-  const rest = incoming.filter((id) => !isNew(id))
-  for (let i = 0; i < seats.length && rest.length > 0; i++)
-    if (seats[i] === null) seats[i] = rest.shift()!
-  const row = [...fresh, ...seats.filter((id): id is number => id !== null), ...rest]
-  while (row.length > n) {
-    const last = row.findLastIndex((id) => id !== keep)
-    if (last < 0) break
-    row.splice(last, 1)
-  }
-  return row
-}
-
-/**
  * The preview's recent tabs, strictly by when they were last used: the open tab first, the tab it was reached from
  * (`from`) always right after it, then the others, most recent first. One rule the person can learn: the tab you came
  * from is always the one next to where you are, so going back is the second tab, every time. (`from`'s own time may
@@ -144,19 +114,77 @@ export function offeredPage(t: {
   return !!t.title.trim() || (t.tor && t.loading)
 }
 
-/** The board's row (no page open), held still the same way. */
-export function keptBoardRow(
-  row: readonly number[],
-  tabs: readonly RecentTab[],
-  onBoard: (id: number) => boolean
+/** A tab as the stable row sees it: its recency, and the tab it was opened from (while main remembers it). */
+export interface RowTab extends RecentTab {
+  opener?: number
+}
+
+/**
+ * The recent tabs row, one for the board and the preview, that holds still as Chrome's tab strip does: switching never
+ * reorders it, so where a tab is is learned once. `prev` is the row as shown, `open` the tab in the preview (null on
+ * the board).
+ *
+ * - A tab in the row keeps its seat, whatever is used.
+ * - A tab opened from one in the row (a link, a page's own window such as a call) sits right after it, after the
+ *   siblings opened from it before (Chrome's rule); any other new or picked tab takes the end.
+ * - Past `n`, the tab used longest ago leaves; never the open one, nor one placed just now.
+ * - A seat freed (a tab closed) goes to the next most recent tab, at the end.
+ */
+export function stableRow(
+  prev: readonly number[],
+  tabs: readonly RowTab[],
+  open: number | null,
+  onBoard: (id: number) => boolean,
+  n = RECENT_ON_BOARD
 ): number[] {
   const byId = new Map(tabs.map((t) => [t.id, t]))
+  const ok = (id: number): boolean => byId.has(id) && onBoard(id)
+  const row = prev.filter(ok)
+  const placed = new Set<number>()
+  if (row.length === 0) {
+    if (open !== null && ok(open)) row.push(open)
+    for (const id of recentOthers(tabs, open ?? -1, onBoard, n - row.length)) row.push(id)
+    return row
+  }
+  // what is new came after everything in the row; the open tab by when it opened, as its use time keeps moving while it
+  // is on screen (a link opened from it in the background was older than that, and never joined)
   const newest = Math.max(
     0,
-    ...row.filter((id) => byId.has(id)).map((id) => recency(byId.get(id)!))
+    ...row.map((id) => (id === open ? (byId.get(id)!.openedAt ?? 0) : recency(byId.get(id)!)))
   )
-  const isNew = (id: number): boolean => (byId.get(id)?.openedAt ?? 0) > newest
-  return seated(row, recentOthers(tabs, -1, onBoard, RECENT_ON_BOARD), isNew, RECENT_ON_BOARD)
+  const put = (id: number): void => {
+    if (row.includes(id) || !ok(id)) return
+    const op = byId.get(id)?.opener
+    let at = row.length
+    if (op !== undefined && row.includes(op)) {
+      at = row.indexOf(op) + 1
+      while (at < row.length && byId.get(row[at])?.opener === op) at++
+    }
+    row.splice(at, 0, id)
+    placed.add(id)
+  }
+  // opened since the row was last drawn (a link opened in the background too), oldest first so siblings keep order
+  for (const t of [...tabs]
+    .filter((t) => (t.openedAt ?? 0) > newest)
+    .sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0)))
+    put(t.id)
+  if (open !== null) put(open)
+  while (row.length > n) {
+    const out = row
+      .filter((id) => id !== open && !placed.has(id))
+      .sort((a, b) => recency(byId.get(a)!) - recency(byId.get(b)!))[0]
+    // only the open tab and ones placed just now: the oldest of those placed goes
+    row.splice(row.indexOf(out ?? row.find((id) => id !== open)!), 1)
+  }
+  if (row.length < n)
+    for (const id of recentOthers(
+      tabs,
+      open ?? -1,
+      (id) => onBoard(id) && !row.includes(id),
+      n - row.length
+    ))
+      row.push(id)
+  return row
 }
 
 /**

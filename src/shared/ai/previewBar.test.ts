@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
   arrivals,
-  keptBoardRow,
   mruRow,
   offeredPage,
   pageCaps,
@@ -9,7 +8,7 @@ import {
   recentOthers,
   restRect,
   sameRect,
-  seated,
+  stableRow,
   stripItems,
   zoomPercent
 } from './previewBar'
@@ -166,42 +165,66 @@ describe('recentOthers, opened tabs', () => {
   })
 })
 
-describe('seated', () => {
-  const never = (): boolean => false
-  test('tabs keep their seats whatever their recency now', () => {
-    expect(seated([4, 2, 9], [9, 4, 2], never, 5)).toEqual([4, 2, 9])
-  })
-  test('a new arrival fills the seat of one that left, not the end', () => {
-    expect(seated([4, 2, 9], [4, 9, 7], never, 5)).toEqual([4, 7, 9])
-  })
-  test('a newly opened tab joins at the left; the last makes room, never the kept one', () => {
-    expect(seated([4, 2, 9], [8, 4, 2, 9], (id) => id === 8, 3, 9)).toEqual([8, 4, 9])
-  })
-  test('an empty row is the wanted order', () => {
-    expect(seated([], [3, 1, 2], never, 2)).toEqual([3, 1])
-  })
-})
+describe('stableRow (one row for the board and the preview, holding still)', () => {
+  const all = (): boolean => true
+  // used at 50, 40, 30, 20, 10, 5 (1 is the most recent)
+  const base = [1, 2, 3, 4, 5, 6].map((id) => ({ id, usedAt: 60 - id * 10 || 5 }))
+  const use = (tabs: typeof base, id: number, at: number): typeof base =>
+    tabs.map((t) => (t.id === id ? { ...t, usedAt: at } : t))
 
-describe('keptBoardRow', () => {
-  test('picking a tab from the board row does not move it to the front', () => {
-    const before = [
-      { id: 1, usedAt: 50 },
-      { id: 2, usedAt: 40 },
-      { id: 3, usedAt: 30 }
-    ]
-    const row = keptBoardRow([], before, () => true)
-    expect(row).toEqual([1, 2, 3])
-    // 3 picked: it is the most recent now
-    const after = before.map((t) => (t.id === 3 ? { ...t, usedAt: 90 } : t))
-    expect(keptBoardRow(row, after, () => true)).toEqual([1, 2, 3])
+  test('an empty row starts with the open tab, then the tabs used last', () => {
+    expect(stableRow([], base, 3, all)).toEqual([3, 1, 2, 4, 5])
+    expect(stableRow([], base, null, all)).toEqual([1, 2, 3, 4, 5])
   })
-  test('a tab opened since joins at the left', () => {
+  test('going back and forth between two tabs moves nothing', () => {
+    let tabs = base
+    let row = stableRow([], tabs, 1, all)
+    const first = [...row]
+    for (let i = 0; i < 6; i++) {
+      const open = i % 2 ? 1 : 2
+      tabs = use(tabs, open, 100 + i)
+      row = stableRow(row, tabs, open, all)
+      expect(row).toEqual(first)
+    }
+  })
+  test('a page opened from another (a call window, a link) sits right after it, after its earlier siblings', () => {
+    const row = [1, 2, 3, 4]
+    const t1 = [...base.slice(0, 4), { id: 9, usedAt: 0, openedAt: 100, opener: 2 }]
+    const r1 = stableRow(row, t1, 9, all)
+    expect(r1).toEqual([1, 2, 9, 3, 4])
+    const t2 = [...t1, { id: 10, usedAt: 0, openedAt: 110, opener: 2 }]
+    expect(stableRow(r1, t2, 10, all)).toEqual([1, 2, 9, 10, 3])
+  })
+  test('a tab picked from elsewhere takes the end; the tab used longest ago makes room', () => {
+    const row = [1, 2, 3, 4, 5]
+    expect(stableRow(row, use(base, 6, 200), 6, all)).toEqual([1, 2, 3, 4, 6])
+  })
+  test('the open tab never leaves, even if it is the oldest', () => {
+    const row = [1, 2, 3, 4, 5]
+    expect(stableRow(row, base, 5, all)).toEqual(row)
+  })
+  test('a tab opened in the background joins after its opener without being open', () => {
+    const tabs = [...base.slice(0, 3), { id: 8, usedAt: 0, openedAt: 100, opener: 1 }]
+    expect(stableRow([1, 2, 3], tabs, 1, all)).toEqual([1, 8, 2, 3])
+  })
+  test('a link opened in the background from the open tab joins, though the open tab was used after it opened', () => {
+    // 1 is open and on screen: its use time (200) is later than the link's opening (150)
     const tabs = [
-      { id: 1, usedAt: 50 },
-      { id: 2, usedAt: 40 },
-      { id: 7, usedAt: 0, openedAt: 99 }
+      { id: 1, usedAt: 200, openedAt: 10 },
+      ...base.slice(1, 3),
+      { id: 8, usedAt: 0, openedAt: 150, opener: 1 }
     ]
-    expect(keptBoardRow([1, 2], tabs, () => true)).toEqual([7, 1, 2])
+    expect(stableRow([1, 2, 3], tabs, 1, all)).toEqual([1, 8, 2, 3])
+  })
+  test('a closed tab frees its seat, the rest stay put and the next recent one fills the end', () => {
+    const tabs = base.filter((t) => t.id !== 2)
+    expect(stableRow([1, 2, 3, 4, 5], tabs, 1, all)).toEqual([1, 3, 4, 5, 6])
+  })
+  test('only tabs with a card; never longer than the row; asking again changes nothing', () => {
+    const row = stableRow([], base, 1, (id) => id !== 2)
+    expect(row).toEqual([1, 3, 4, 5, 6])
+    expect(row).toHaveLength(RECENT_ON_BOARD)
+    expect(stableRow(row, base, 1, (id) => id !== 2)).toEqual(row)
   })
 })
 
