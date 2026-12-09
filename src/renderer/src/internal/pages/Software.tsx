@@ -210,7 +210,7 @@ export function Software(): React.JSX.Element {
   return (
     <>
       <section className="sw-hero">
-        <img className="sw-logo" src={logo} alt="" width={76} height={76} />
+        <img className="sw-logo" src={logo} alt="" width={92} height={92} draggable={false} />
         <div className="sw-name">Panes</div>
         <div className="sw-version">Version {about?.version ?? ''}</div>
         {about?.rolledBackFrom && (
