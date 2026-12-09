@@ -663,13 +663,22 @@ export function buildResults({
           url: site?.url ?? completion
         }
       : null
-  const strongTab = ranked.strong ? tabMatches[0] : null
-  const homeFirst = !!home && (!strongTab || !sameAddress(strongTab.url, home.url ?? ''))
+  // One page, one place: another tab already on that site wins Enter (switch to it, as Chrome's "Switch to tab"),
+  // the site's home right under it. Typing a site's name while one of its pages is open in another tab opened a second
+  // copy before. On that site's page yourself, the home is what is meant.
+  const homeHost = home ? displayHost(home.url ?? '').toLowerCase() : ''
+  const siteTab = home
+    ? tabMatches.find((t) => t.id !== activeId && displayHost(t.url).toLowerCase() === homeHost)
+    : undefined
+  const strongTab = siteTab ?? (ranked.strong ? tabMatches[0] : null)
+  const homeFirst =
+    !!home && !siteTab && (!strongTab || !sameAddress(strongTab.url, home.url ?? ''))
   if (strongTab && !homeFirst) {
-    results.push({ ...tabResult(strongTab), id: 'top:tab' })
+    // 'top:site': on top because of the site name the field completes, not a match of its own (SearchPalette)
+    results.push({ ...tabResult(strongTab), id: strongTab === siteTab ? 'top:site' : 'top:tab' })
     shownUrls.add(strongTab.url)
   }
-  if (home && (homeFirst || !strongTab)) {
+  if (home && (homeFirst || !strongTab || (siteTab && !sameAddress(siteTab.url, home.url ?? '')))) {
     results.push(home)
     if (site) shownUrls.add(site.url)
   } else if (q && !home) {
@@ -679,7 +688,9 @@ export function buildResults({
         : { id: 'top:search', kind: 'search', title: q, subtitle: `Search ${engineName}`, url: q }
     )
   }
-  for (const t of strongTab && !homeFirst ? tabMatches.slice(1) : tabMatches) {
+  for (const t of strongTab && !homeFirst
+    ? tabMatches.filter((x) => x !== strongTab)
+    : tabMatches) {
     results.push(tabResult(t))
     shownUrls.add(t.url)
   }

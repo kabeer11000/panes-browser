@@ -459,8 +459,11 @@ export function SearchPalette({
       ...(typedInvite ? out.filter((r) => r.kind !== 'go' && r.kind !== 'search') : out)
     ]
   }, [listed, recent, joinLink, typedInvite])
-  /** A tab clearly meant by what was typed is first: Enter switches to it, so no site name is filled in. */
-  const tabFirst = results[0]?.kind === 'tab' && !!effective
+  /**
+   * A tab clearly meant by what was typed is first: Enter switches to it, so no site name is filled in. Not a tab on
+   * top for the site name filled in ('top:site'): that one comes from the completion, which must stay.
+   */
+  const tabFirst = results[0]?.id === 'top:tab' && !!effective
 
   // Chrome-style inline completion: finish a site name you are typing, with the rest selected.
   const completion = useMemo(

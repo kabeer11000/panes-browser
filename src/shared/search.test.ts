@@ -413,24 +413,28 @@ describe('the home of a site', () => {
     visit(300 + i, `https://www.youtube.com/watch?v=${i}`, `Video ${i} - YouTube`, 0)
   )
 
-  for (const activeId of [9, null]) {
-    test(`typing "you" while on a video offers youtube.com first (active tab ${activeId})`, () => {
-      const local = rankLocal('you', videos, [], NOW, 10)
-      const r = buildResults({
-        query: 'you',
-        tabs: [deepTab],
-        activeId,
-        local,
-        remote: [],
-        engineName: 'Google',
-        now: NOW,
-        completion: inlineCompletion('you', local)
-      })
-      expect(r[0]).toMatchObject({ kind: 'go', url: 'https://www.youtube.com/' })
-      // the open video is still offered, after the home
-      expect(r.slice(1).some((x) => x.kind === 'tab' && x.tabId === 9) || activeId === 9).toBe(true)
+  const youFor = (activeId: number | null): ReturnType<typeof buildResults> => {
+    const local = rankLocal('you', videos, [], NOW, 10)
+    return buildResults({
+      query: 'you',
+      tabs: [deepTab],
+      activeId,
+      local,
+      remote: [],
+      engineName: 'Google',
+      now: NOW,
+      completion: inlineCompletion('you', local)
     })
   }
+  test('typing "you" while on the video yourself: youtube.com first', () => {
+    expect(youFor(9)[0]).toMatchObject({ kind: 'go', url: 'https://www.youtube.com/' })
+  })
+  test('typing "you" with a video open in another tab: switch to it, the home right under it (no second copy)', () => {
+    const r = youFor(null)
+    expect(r[0]).toMatchObject({ kind: 'tab', tabId: 9 })
+    expect(r[1]).toMatchObject({ kind: 'go', url: 'https://www.youtube.com/' })
+    expect(r.filter((x) => x.kind === 'tab' && x.tabId === 9)).toHaveLength(1)
+  })
 
   test('a tab already on the home is switched to, not opened again', () => {
     const local = rankLocal('you', videos, [], NOW, 10)
