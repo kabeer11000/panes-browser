@@ -59,6 +59,9 @@ export function useBoardBasics({
   )
   const setSel = useCallback(
     (s: Set<string>): void => {
+      // nothing selected, nothing selected: no new set, so the board does not render again (a right-click or a press
+      // on the empty board cleared an empty selection, and the whole board rendered in the click)
+      if (s.size === 0 && selRef.current.size === 0) return
       selRef.current = s
       setSelState(s)
     },

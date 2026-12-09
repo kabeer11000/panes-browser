@@ -1,7 +1,17 @@
 import { useNewBeside } from './useNewBeside'
 import { useReducedMotion } from 'motion/react'
 import { Presence } from '@renderer/components/Presence'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction
+} from 'react'
 import {
   cardBox,
   isVirtual,
@@ -223,14 +233,14 @@ export const Canvas = memo(function Canvas({
   const [ghostId, setGhostId] = useState<number | null>(activeId)
   const [fresh, setFresh] = useState<Set<number>>(new Set())
   const [chips, setChips] = useState<Set<number>>(new Set())
-  const [ctx, setCtx] = useState<{
-    x: number
-    y: number
-    title?: string
-    items: MenuEntry[]
-    onPick: (id: string) => void
-  } | null>(null)
-  const closeContext = useCallback(() => setCtx(null), [])
+  // The right-click menu's state lives in its own component (BoardContextMenu), not here: set here, opening a menu
+  // rendered the whole board again (500 cards: ~150 ms on a slow laptop, in the click), and the board under the menu
+  // stuttered as it opened. This hands the open to it without the board rendering.
+  const ctxSet = useRef<Dispatch<SetStateAction<BoardCtx | null>>>(() => undefined)
+  const setCtx = useCallback<Dispatch<SetStateAction<BoardCtx | null>>>(
+    (v) => ctxSet.current(v),
+    []
+  )
   // `live`: open straight onto the live page (something the assistant just opened for the person)
   const [expanded, setExpanded] = useState<{
     id: number
@@ -1486,21 +1496,14 @@ export const Canvas = memo(function Canvas({
             focus={previewStyle === 'focus'}
           />
         )}
-        {ctx && (
-          <ContextMenu
-            x={ctx.x}
-            y={ctx.y}
-            title={ctx.title}
-            items={ctx.items}
-            avoid={
-              dockOpen
-                ? [{ x: Math.max(0, stage.w - dockShown), y: 0, w: dockShown, h: stage.h }]
-                : []
-            }
-            onPick={ctx.onPick}
-            onClose={closeContext}
-          />
-        )}
+        <BoardContextMenu
+          setRef={ctxSet}
+          avoid={
+            dockOpen
+              ? [{ x: Math.max(0, stage.w - dockShown), y: 0, w: dockShown, h: stage.h }]
+              : NO_AVOID
+          }
+        />
         <FileDrop spaceId={spaceId} shared={!!thisSpace?.shared} onChat={openChat} />
         <SpaceChat
           spaceId={spaceId}
@@ -1602,5 +1605,41 @@ export const Canvas = memo(function Canvas({
         />
       </div>
     </ShareMenuContext.Provider>
+  )
+})
+
+interface BoardCtx {
+  x: number
+  y: number
+  title?: string
+  items: MenuEntry[]
+  onPick: (id: string) => void
+}
+const NO_AVOID: Array<{ x: number; y: number; w: number; h: number }> = []
+
+/** The board's right-click menu, with its own state, so opening and closing it renders only the menu. */
+const BoardContextMenu = memo(function BoardContextMenu({
+  setRef,
+  avoid
+}: {
+  setRef: React.RefObject<Dispatch<SetStateAction<BoardCtx | null>>>
+  avoid: Array<{ x: number; y: number; w: number; h: number }>
+}): React.JSX.Element | null {
+  const [ctx, setCtx] = useState<BoardCtx | null>(null)
+  useLayoutEffect(() => {
+    setRef.current = setCtx
+  }, [setRef])
+  const close = useCallback(() => setCtx(null), [])
+  if (!ctx) return null
+  return (
+    <ContextMenu
+      x={ctx.x}
+      y={ctx.y}
+      title={ctx.title}
+      items={ctx.items}
+      avoid={avoid}
+      onPick={ctx.onPick}
+      onClose={close}
+    />
   )
 })
