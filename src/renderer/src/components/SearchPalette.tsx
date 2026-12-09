@@ -767,10 +767,26 @@ export function SearchPalette({
             }}
             onKeyDown={onKeyDown}
           />
-          {/* the other kinds, one key away: said quietly once something is typed */}
-          {kindsOffered && chip === 'normal' && effective && !typedInvite && (
-            <span className="pal-kindhint" aria-hidden="true">
-              <kbd>Shift+Enter</kbd> private <kbd>Alt+Enter</kbd> Tor
+          {/* the other kinds, in plain sight: a click turns the field into that kind (what is typed stays), as the
+              keys do (Shift+Enter private, Alt+Enter Tor) */}
+          {kindsOffered && chip === 'normal' && (
+            <span className="pal-kinds">
+              {(['private', 'tor'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`pal-kindopt ${k}`}
+                  title={`Open in a ${KIND_NAME[k].toLowerCase()} tab (${k === 'tor' ? 'Alt' : 'Shift'}+Enter)`}
+                  onMouseDown={(e) => e.preventDefault()} // the field keeps the keyboard
+                  onClick={() => {
+                    setChip(k)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {k === 'tor' ? <TorIcon /> : <IncognitoIcon />}
+                  <span>{KIND_NAME[k]}</span>
+                </button>
+              ))}
             </span>
           )}
         </div>

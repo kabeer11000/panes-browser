@@ -62,3 +62,42 @@
     display: none;
   }
 }
+/* the kinds offered, at the field's end: quiet until pointed at, then in the kind's own colour */
+.pal-kinds {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+}
+.pal-kindopt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 7px;
+  border: 0;
+  border-radius: var(--r-pill);
+  font: inherit;
+  font-size: var(--fs-s);
+  color: var(--fg-dim);
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.pal-kindopt svg {
+  width: 14px;
+  height: 14px;
+}
+.pal-kindopt:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, #8a8aa0 30%, transparent);
+}
+.pal-kindopt.tor:hover {
+  background: color-mix(in srgb, #7d4698 46%, transparent);
+}
+@media (max-width: 560px) {
+  .pal-kindopt span {
+    display: none;
+  }
+}
