@@ -168,6 +168,13 @@
   rotate: 0deg;
   filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.2));
 }
+/* on a light bar the white pencil had no edge (only its tip showed): a hairline round it, from a tight shadow */
+[data-scheme='light'] .cv-bar .cv-phys.pencil > svg {
+  filter: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.5)) drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.18));
+}
+[data-scheme='light'] .cv-bar .cv-phys.pencil.on > svg {
+  filter: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.5)) drop-shadow(0 6px 8px rgb(0 0 0 / 0.2));
+}
 .cv-bar .cv-phys.sticky.on > svg {
   translate: 0 -2px;
   rotate: 2deg;
