@@ -43,3 +43,44 @@ describe('already on the board', () => {
     expect(alreadyOpen(items, 'github pulls')).toBeNull()
   })
 })
+
+describe('forgiving find', () => {
+  const more: FindItem[] = [
+    ...items,
+    {
+      id: 5,
+      title: 'Home',
+      site: 'youtube.com',
+      url: 'https://www.youtube.com/',
+      section: 'Videos'
+    },
+    {
+      id: 6,
+      title: 'Budget 2026',
+      site: 'docs.google.com',
+      url: 'https://docs.google.com/x',
+      section: 'Finance'
+    }
+  ]
+  test("a section's name finds its cards", () => {
+    expect(quickFind(more, 'finance')).toEqual([6])
+    expect(quickFind(more, 'videos')).toEqual([5])
+  })
+  test('one slip of the keyboard still finds it, ranked below what was typed right', () => {
+    expect(quickFind(more, 'yuotube')).toEqual([5])
+    expect(quickFind(more, 'budgte')).toEqual([6])
+    expect(quickFind(more, 'inbx')).toEqual([2])
+    expect(quickFind(more, 'notoin')).toEqual([3])
+  })
+  test('short words are taken as typed (too easy to match by accident)', () => {
+    expect(quickFind(more, 'hme')).toEqual([])
+  })
+  test('one slip: missing, extra, wrong or swapped letters, not two', async () => {
+    const { oneSlip } = await import('./quickFind')
+    expect(oneSlip('gmial', 'gmail')).toBe(true)
+    expect(oneSlip('gmal', 'gmail')).toBe(true)
+    expect(oneSlip('gmaill', 'gmail')).toBe(true)
+    expect(oneSlip('gnail', 'gmail')).toBe(true)
+    expect(oneSlip('gnial', 'gmail')).toBe(false)
+  })
+})

@@ -338,9 +338,10 @@ export function useBoardCardView({
     }),
     []
   )
-  /** Every card as words to find it by (title, site, address, the page's text when read). */
-  const findItems = (model: (card: { id: number }) => CardModel | null): FindItem[] =>
-    (st?.cards ?? []).flatMap((c) => {
+  /** Every card as words to find it by (title, site, address, its section's name, the page's text when read). */
+  const findItems = (model: (card: { id: number }) => CardModel | null): FindItem[] => {
+    const sections = new Map((st?.frames ?? []).map((f) => [f.id, f.name]))
+    return (st?.cards ?? []).flatMap((c) => {
       const m = model(c)
       if (!m || m.kind === 'pending') return []
       const tab = byId.get(c.id)
@@ -350,9 +351,11 @@ export function useBoardCardView({
           title: m.title ?? '',
           site: m.site ?? '',
           url: tab?.url ?? c.url,
-          text: tab ? contents[tab.id]?.text?.slice(0, 4000) : undefined
+          text: tab ? contents[tab.id]?.text?.slice(0, 4000) : undefined,
+          section: c.frame ? sections.get(c.frame) : undefined
         }
       ]
     })
+  }
   return { findItems, modelFor, modelForRef, shareFactsOf, runShareAct, shareMenu }
 }
