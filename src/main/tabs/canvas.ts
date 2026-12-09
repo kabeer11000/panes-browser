@@ -32,6 +32,20 @@ import {
 import { TabsEvents } from './events'
 
 /** Part of TabManager (src/main/tabs.ts): The canvas board, dark websites and tab groups. */
+/**
+ * How much of the page's width its vertical scrollbar takes (0 to 0.05), read from an isolated world so the page
+ * cannot answer for it; 0 when the page has none, overlays it, or does not answer in time (a busy page).
+ */
+async function scrollbarShare(wc: WebContents): Promise<number> {
+  const read = wc
+    .executeJavaScriptInIsolatedWorld(1013, [
+      { code: '(innerWidth - document.documentElement.clientWidth) / innerWidth' }
+    ])
+    .catch(() => 0)
+  const v = await Promise.race([read, new Promise<number>((r) => setTimeout(() => r(0), 120))])
+  return typeof v === 'number' && v > 0 && v <= 0.05 ? v : 0
+}
+
 export abstract class TabsCanvas extends TabsEvents {
   // ---- canvas (main/ai/canvas.ts): pictures of tabs that are not on screen ----
 
@@ -186,8 +200,15 @@ export abstract class TabsCanvas extends TabsEvents {
   ): Promise<{ jpeg: Buffer; sharp: boolean } | null> {
     const quality = want > CANVAS_THUMB_WIDTH ? 80 : 70
     if (wc.isDestroyed()) return null
-    const img = await wc.capturePage(undefined, { stayHidden: true })
-    if (img.isEmpty()) return null
+    const bar = await scrollbarShare(wc)
+    const shot = await wc.capturePage(undefined, { stayHidden: true })
+    if (shot.isEmpty()) return null
+    // without the page's scrollbar: a grey bar down the card's right edge is the window's, not the page
+    const size = shot.getSize()
+    const img =
+      bar > 0
+        ? shot.crop({ x: 0, y: 0, width: Math.round(size.width * (1 - bar)), height: size.height })
+        : shot
     const full = img.getSize().width
     const w = Math.min(full, want)
     // encoded off main (main/jpegEncoder.ts)
