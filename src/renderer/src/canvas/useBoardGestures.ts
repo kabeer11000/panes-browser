@@ -523,7 +523,6 @@ export function useBoardGestures({
         click: { key: overviewKey, sx: e.clientX, sy: e.clientY }
       }
       if (!e.shiftKey) setSel(new Set())
-      root.current!.setPointerCapture(e.pointerId)
     } else if (pan) {
       g = {
         kind: 'pan',
@@ -594,7 +593,6 @@ export function useBoardGestures({
     } else {
       g = { kind: 'marquee', x0: w.sx, y0: w.sy, base }
       if (!e.shiftKey) setSel(new Set())
-      root.current!.setPointerCapture(e.pointerId)
     }
     gesture.current = g
     const move = (ev: PointerEvent): void => onGestureMove(ev)
@@ -798,6 +796,12 @@ export function useBoardGestures({
       g.samples.push({ t: now, x: e.clientX, y: e.clientY })
       while (g.samples.length > 2 && now - g.samples[0].t > 90) g.samples.shift()
     } else if (g.kind === 'marquee') {
+      // the pointer is held by the board once a box is drawn, not at the press: capturing it made the browser bring
+      // the whole board's style and layout up to date in the press (~25 ms on a 500-card board), for every click
+      if (!g.captured) {
+        g.captured = true
+        root.current?.setPointerCapture(e.pointerId)
+      }
       const w = world(e.clientX, e.clientY)
       const x = Math.min(g.x0, w.sx)
       const y = Math.min(g.y0, w.sy)

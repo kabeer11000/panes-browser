@@ -112,7 +112,27 @@ export function pdfSource(url: string): string {
   return m ? m[1] : url
 }
 
+/**
+ * What each address is, as found (kindOf by address alone): the board asks it of every card on every edit (fitting
+ * video cards), and parsing 500 addresses each time was most of a click on a big board. ponytail: cleared whole when
+ * it reaches KIND_CACHE_MAX, an LRU if that ever shows up in a profile.
+ */
+const kindCache = new Map<string, ItemKind>()
+const KIND_CACHE_MAX = 5000
+
 export function kindOf(url: string, mime?: string | null): ItemKind {
+  if (!mime) {
+    const known = kindCache.get(url)
+    if (known) return known
+    const kind = kindOfUncached(url)
+    if (kindCache.size >= KIND_CACHE_MAX) kindCache.clear()
+    kindCache.set(url, kind)
+    return kind
+  }
+  return kindOfUncached(url, mime)
+}
+
+function kindOfUncached(url: string, mime?: string | null): ItemKind {
   const m = (mime ?? '').toLowerCase().split(';')[0].trim()
   if (m === 'application/pdf') return 'pdf'
   if (m.startsWith('image/')) return 'image'

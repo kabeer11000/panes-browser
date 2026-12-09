@@ -164,6 +164,8 @@ export type Gesture =
       base: Set<string>
       /** Zoomed out, a box drawn from a card or a section's fill: what a plain click there picks (see onDown). */
       click?: { key: string; sx: number; sy: number }
+      /** The pointer is held by the board (from the first move: see onGestureMove). */
+      captured?: boolean
     }
   | { kind: 'draw'; wx: number; wy: number }
   | { kind: 'stroke'; pen: 'pen' | 'marker'; pts: number[] }
@@ -505,4 +507,16 @@ export interface BoardLate {
   ) => Snap | null
   canTab: (id: number) => boolean
   joinOnBoard: (id: number, onto: { id: number; edge: 'left' }) => Promise<void>
+}
+
+/** The site to show beside a page's title, or '' when it would only say the title again (an untitled page is named
+ * by its site, "localhost:9399 localhost:9399"). */
+export function siteBeside(title: string | undefined, site: string | undefined): string {
+  if (!site) return ''
+  const bare = (s: string): string =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, '')
+  return title && bare(title) === bare(site) ? '' : site
 }
