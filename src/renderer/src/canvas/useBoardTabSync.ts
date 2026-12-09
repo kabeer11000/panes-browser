@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import {
   moveToFrame,
   OTHER_ID,
@@ -118,16 +118,25 @@ export function useBoardTabSync({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, phase === 'loading'])
 
-  // A tab that landed in Other is placed where its meaning says, once the index has read its page.
+  // the tabs now, for the sorter's timer (set up once per space)
+  const tabsNow = useRef(allTabs)
+  useLayoutEffect(() => {
+    tabsNow.current = allTabs
+  })
+  // A tab that landed in Other is placed where its meaning says, once the index has read its page. Only one the
+  // person has not looked at yet (a link opened in the background): a page seen in place stays where
+  // it was seen, or cards moved a few seconds after they landed and were never where you left them.
   useEffect(() => {
     if (phase === 'loading') return
     let busyNow = false
     const tick = async (): Promise<void> => {
       const s = stRef.current
       if (busyNow || !s || phaseRef.current === 'leaving') return
+      const seen = new Set(tabsNow.current.filter((t) => t.usedAt > 0).map((t) => t.id))
       const loose = s.cards.filter(
         (c) =>
           c.frame === OTHER_ID &&
+          !seen.has(c.id) &&
           !c.manual &&
           !c.private &&
           /^https?:/i.test(c.url) &&
