@@ -49,6 +49,11 @@ describe('card menu', () => {
     expect(m[0]).not.toBe('sep')
     expect(m.at(-1)).not.toBe('sep')
   })
+  test('a tab can be pinned, and a pinned one unpinned; a card that is no tab offers neither', () => {
+    expect(get(cardMenu(tab), 'pin')!.label).toBe('Pin tab')
+    expect(get(cardMenu({ ...tab, pinned: true }), 'pin')!.label).toBe('Unpin tab')
+    expect(get(cardMenu({ ...tab, isTab: false }), 'pin')).toBeUndefined()
+  })
   test('move to section lists the others, not its own', () => {
     const move = get(cardMenu(tab), 'move')!
     expect(acts(move.items!).map((x) => x.id)).toEqual(['move:f2', 'move:new'])

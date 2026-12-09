@@ -117,6 +117,8 @@ export function offeredPage(t: {
 /** A tab as the stable row sees it: its recency, and the tab it was opened from (while main remembers it). */
 export interface RowTab extends RecentTab {
   opener?: number
+  /** Pinned: always in the row, first, in the tabs' order (as Chrome's pinned tabs), never the one to leave. */
+  pinned?: boolean
 }
 
 /**
@@ -129,6 +131,7 @@ export interface RowTab extends RecentTab {
  *   siblings opened from it before (Chrome's rule); any other new or picked tab takes the end.
  * - Past `n`, the tab used longest ago leaves; never the open one, nor one placed just now.
  * - A seat freed (a tab closed) goes to the next most recent tab, at the end.
+ * - Pinned tabs come first, in the tabs' order, and stay; the rest share the seats left (the open tab always has one).
  */
 export function stableRow(
   prev: readonly number[],
@@ -137,6 +140,19 @@ export function stableRow(
   onBoard: (id: number) => boolean,
   n = RECENT_ON_BOARD
 ): number[] {
+  const pins = tabs.filter((t) => t.pinned && onBoard(t.id)).map((t) => t.id)
+  if (pins.length > 0) {
+    const pinned = new Set(pins)
+    const openRest = open !== null && !pinned.has(open) ? open : null
+    const rest = stableRow(
+      prev.filter((id) => !pinned.has(id)),
+      tabs.filter((t) => !t.pinned),
+      openRest,
+      onBoard,
+      Math.max(openRest !== null ? 1 : 0, n - pins.length)
+    )
+    return [...pins, ...rest]
+  }
   const byId = new Map(tabs.map((t) => [t.id, t]))
   const ok = (id: number): boolean => byId.has(id) && onBoard(id)
   const row = prev.filter(ok)

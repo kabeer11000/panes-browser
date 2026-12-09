@@ -189,7 +189,7 @@
 }
 /* named, not :not(.capture-badge) alone: a rule ending in a bare :not() made every class change on the board's root
    restyle all of the board (35 to 80 ms each time the far zoom was crossed) */
-.cv.lod .cv-badges > :is(.call-badge, .cv-attn, .cv-media, .card-current) {
+.cv.lod .cv-badges > :is(.call-badge, .cv-attn, .cv-media, .card-current, .cv-pin-tag) {
   display: none;
 }
 

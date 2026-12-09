@@ -35,6 +35,8 @@ export interface CardModel {
   /** Its tab is not loaded (restored, or let go by the memory saver): it shows asleep until opened or played. */
   asleep?: boolean
   muted: boolean
+  /** Its tab is pinned: a pin on its corner, and first in the recent row. */
+  pinned?: boolean
   ringing: boolean
   /** Someone else's tab they are showing live right now: their name (the card wears LIVE, and opens their picture). */
   liveBy?: string

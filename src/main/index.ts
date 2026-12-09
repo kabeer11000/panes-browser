@@ -1039,6 +1039,9 @@ function createWindow(): void {
     )
   )
   ipcMain.on('tabs:close', (_e, id: number) => tabs.close(id, true))
+  ipcMain.on('tabs:set-pinned', (_e, id: unknown, pinned: unknown) => {
+    if (typeof id === 'number' && typeof pinned === 'boolean') tabs.setPinned(id, pinned)
+  })
   ipcMain.on('tabs:close-many', (_e, ids: unknown) => {
     if (Array.isArray(ids)) tabs.closeMany(ids.filter((id): id is number => typeof id === 'number'))
   })

@@ -358,6 +358,7 @@ export function useBoardMenu({
           section: card?.frame ?? null,
           sections,
           split: splitRef.current.includes(id),
+          pinned: !!tab?.pinned,
           ai: aiAvailable,
           ...shareFactsOf(id)
         }),
@@ -386,6 +387,7 @@ export function useBoardMenu({
           else if (act === 'document') void placeAs(id, 'document')
           else if (act === 'copy') void navigator.clipboard.writeText(url)
           else if (act === 'duplicate') boardClip.duplicate()
+          else if (act === 'pin' && tab) window.api.setPinned(tab.id, !tab.pinned)
           else if (act.startsWith('move:')) moveCards([id], act.slice(5))
           else if (act === 'close') closeCards([id])
         },

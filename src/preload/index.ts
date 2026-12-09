@@ -76,6 +76,7 @@ const api: PanesApi = {
   onStackRelease: (cb) => subscribe<[]>('ui:stack-release', cb),
   createTab: (input, opener) => ipcRenderer.send('tabs:create', input, opener),
   closeTab: (id) => ipcRenderer.send('tabs:close', id),
+  setPinned: (id, pinned) => ipcRenderer.send('tabs:set-pinned', id, pinned),
   closeTabs: (ids) => ipcRenderer.send('tabs:close-many', ids),
   activateTab: (id) => ipcRenderer.send('tabs:activate', id),
   navigate: (input) => ipcRenderer.send('tabs:navigate', input),

@@ -176,6 +176,29 @@ describe('stableRow (one row for the board and the preview, holding still)', () 
     expect(stableRow([], base, 3, all)).toEqual([3, 1, 2, 4, 5])
     expect(stableRow([], base, null, all)).toEqual([1, 2, 3, 4, 5])
   })
+  test('pinned tabs come first, in tab order, and the rest share the seats left', () => {
+    const tabs = base.map((t) => (t.id === 5 || t.id === 6 ? { ...t, pinned: true } : t))
+    expect(stableRow([], tabs, 3, all)).toEqual([5, 6, 3, 1, 2])
+    // a pinned tab is never the one to leave, however long ago it was used
+    let row = stableRow([], tabs, 1, all)
+    for (const id of [2, 3, 4]) row = stableRow(row, use(tabs, id, 300 + id), id, all)
+    expect(row.slice(0, 2)).toEqual([5, 6])
+    expect(row).toHaveLength(5)
+  })
+  test('pinning or unpinning a tab: it goes to the front, or back among the others', () => {
+    const row = stableRow([], base, 1, all)
+    const pinned = base.map((t) => (t.id === 4 ? { ...t, pinned: true } : t))
+    const r1 = stableRow(row, pinned, 1, all)
+    expect(r1[0]).toBe(4)
+    expect(r1.slice(1)).toEqual(row.filter((id) => id !== 4).slice(0, 4))
+    expect(stableRow(r1, base, 1, all)).toContain(4)
+  })
+  test('more pinned tabs than seats: the open tab still has one', () => {
+    const tabs = base.map((t) => (t.id !== 6 ? { ...t, pinned: true } : t))
+    expect(stableRow([], tabs, 6, all)).toEqual([1, 2, 3, 4, 5, 6])
+    // a pinned tab open: no seat taken twice
+    expect(stableRow([], tabs, 2, all)).toEqual([1, 2, 3, 4, 5])
+  })
   test('going back and forth between two tabs moves nothing', () => {
     let tabs = base
     let row = stableRow([], tabs, 1, all)

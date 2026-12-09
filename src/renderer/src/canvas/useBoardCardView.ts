@@ -90,6 +90,7 @@ export function useBoardCardView({
       playing: !!(tab?.playing ?? tab?.audible),
       asleep: !!tab?.unloaded,
       muted: !!tab?.muted,
+      pinned: !!tab?.pinned,
       ringing: tab?.attention.call === 'ringing',
       liveBy: liveHost?.name,
       ...(item?.owner ? { ownerName: item.owner.name, ownerColor: item.owner.color } : {}),

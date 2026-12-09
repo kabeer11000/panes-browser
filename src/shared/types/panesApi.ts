@@ -69,6 +69,8 @@ export interface PanesApi {
   /** `opener`: the tab it is opened from (Ctrl+T from that tab's preview): see TabInfo.opener. */
   createTab(input?: string, opener?: number): void
   closeTab(id: number): void
+  /** Pin a tab (it goes after the pinned ones) or unpin it, as the sidebar's tab menu does. */
+  setPinned(id: number, pinned: boolean): void
   /** Close several at once: one update for them all (the board's bulk close). */
   closeTabs(ids: number[]): void
   activateTab(id: number): void

@@ -11,7 +11,7 @@ import {
   type CanvasNote
 } from '@shared/ai/canvas'
 import { noteFontSize } from '@shared/ai/canvasText'
-import { CloseIcon, IncognitoIcon, SpeakerIcon, TorIcon } from '@renderer/components/icons'
+import { CloseIcon, IncognitoIcon, PinIcon, SpeakerIcon, TorIcon } from '@renderer/components/icons'
 import { CallBadge } from '@renderer/components/CallBadge'
 import { TorProgress } from '@renderer/components/TorProgress'
 import { CaptureBadge } from '@renderer/components/CaptureBadge'
@@ -553,6 +553,11 @@ export const CardView = memo(
                 }}
               />
               {m.isTab && (m.audible || m.muted || m.kind === 'video') && <MediaControls m={m} />}
+              {m.pinned && (
+                <span className="cv-pin-tag" role="img" aria-label="Pinned" title="Pinned tab">
+                  <PinIcon />
+                </span>
+              )}
               {m.current && (
                 <span className="card-current" title="Current tab" aria-hidden="true" />
               )}

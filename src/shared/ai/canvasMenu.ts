@@ -57,6 +57,8 @@ export interface CardFacts {
   sections: readonly SectionRef[]
   /** Its tab is in the split view: it can be taken apart. */
   split?: boolean
+  /** Its tab is pinned (only for a tab): the menu offers to unpin it. */
+  pinned?: boolean
   /** AI is on and ready (else what needs it is left out of the menu). */
   ai?: boolean
   /** In a shared space: it can be shown live to everyone ('start'), or it is ('stop'); missing: not offered. */
@@ -158,6 +160,8 @@ export function cardMenu(f: CardFacts): MenuEntry[] {
     'sep',
     { id: 'copy', label: 'Copy link', disabled: !f.link || f.private },
     { id: 'duplicate', label: 'Duplicate', disabled: f.private || (!f.link && !f.answer) },
+    // as in the sidebar's tab menu: a pinned tab stays first in the tabs and in the recent row
+    ...(f.isTab ? [{ id: 'pin', label: f.pinned ? 'Unpin tab' : 'Pin tab' }] : []),
     { ...moveTo(f.sections, f.section), disabled: f.private },
     'sep',
     {
