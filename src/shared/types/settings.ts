@@ -107,6 +107,11 @@ export interface Settings {
   previewSwipe: PreviewSwipe
   /** Where the board's preview keeps its toolbar: above the page (as a window does) or below it, nearer the hand. */
   previewBar: 'top' | 'bottom'
+  /**
+   * How the board's preview looks: 'classic' (the page edge to edge, one full toolbar) or 'focus' (the page lifted in
+   * a margin of the board, a minimal toolbar; recent tabs and the rest are in Ctrl+Tab and More).
+   */
+  previewStyle: 'classic' | 'focus'
   /** Tab view, Windows touchpad: two fingers sliding sideways on a page go back or forward. */
   swipeHistory: boolean
   /** Tab view, Windows touchpad: two fingers sliding in from the pad's left or right edge switch to the previous or next tab. */

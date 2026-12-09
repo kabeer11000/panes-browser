@@ -156,6 +156,8 @@ export function sanitize(patch: Partial<Settings>): Partial<Settings> {
   )
     out.previewSwipe = patch.previewSwipe
   if (patch.previewBar === 'top' || patch.previewBar === 'bottom') out.previewBar = patch.previewBar
+  if (patch.previewStyle === 'classic' || patch.previewStyle === 'focus')
+    out.previewStyle = patch.previewStyle
   if (typeof patch.swipeHistory === 'boolean') out.swipeHistory = patch.swipeHistory
   if (typeof patch.swipeTabs === 'boolean') out.swipeTabs = patch.swipeTabs
   Object.assign(out, sanitizeYouTube(patch))

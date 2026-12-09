@@ -61,6 +61,10 @@ export const AI_SETTINGS = {
   },
   browseWith: { label: 'Browse with tabs or the canvas board', kind: oneOf('tabs', 'canvas') },
   previewBar: { label: 'Where the board preview toolbar sits', kind: oneOf('top', 'bottom') },
+  previewStyle: {
+    label: 'Board preview style: classic, or focus (page in a margin, minimal toolbar)',
+    kind: oneOf('classic', 'focus')
+  },
   memorySaver: { label: 'Memory saver (unload tabs not used for a while)', kind: BOOL }
 } as const satisfies Partial<Record<keyof Settings, Entry>>
 

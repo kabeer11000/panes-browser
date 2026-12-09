@@ -52,7 +52,11 @@ export function useBoardScroll({
   phaseRef: RefObject<Phase>
   rootRect: RefObject<{ left: number; top: number; w: number; h: number }>
   measureRoot: () => void
-}): { previewSwipe: 'off' | 'edge' | 'easy'; previewBar: 'top' | 'bottom' } {
+}): {
+  previewSwipe: 'off' | 'edge' | 'easy'
+  previewBar: 'top' | 'bottom'
+  previewStyle: 'classic' | 'focus'
+} {
   const free = useRef<FreeScroll | null>(null)
   /**
    * A two-finger gesture that began over the preview belongs to it to the end, even once the preview has gone (the
@@ -72,10 +76,12 @@ export function useBoardScroll({
   })
   const [previewSwipe, setPreviewSwipe] = useState(DEFAULT_SETTINGS.previewSwipe)
   const [previewBar, setPreviewBar] = useState(DEFAULT_SETTINGS.previewBar)
+  const [previewStyle, setPreviewStyle] = useState(DEFAULT_SETTINGS.previewStyle)
   useEffect(() => {
     const take = (s: Partial<Settings>): void => {
       setPreviewSwipe(s.previewSwipe ?? DEFAULT_SETTINGS.previewSwipe)
       setPreviewBar(s.previewBar ?? DEFAULT_SETTINGS.previewBar)
+      setPreviewStyle(s.previewStyle ?? DEFAULT_SETTINGS.previewStyle)
       setLiveCards(s.liveCards ?? DEFAULT_SETTINGS.liveCards)
       feel.current = {
         speed: s.touchpadSpeed ?? DEFAULT_SETTINGS.touchpadSpeed,
@@ -230,5 +236,5 @@ export function useBoardScroll({
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
   }, [vp, phaseRef, rootRect])
-  return { previewSwipe, previewBar }
+  return { previewSwipe, previewBar, previewStyle }
 }

@@ -65,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   touchpadSmoothing: 'balanced',
   previewSwipe: 'edge',
   previewBar: 'top',
+  previewStyle: 'classic',
   swipeHistory: true,
   swipeTabs: true,
   browseWith: 'tabs',

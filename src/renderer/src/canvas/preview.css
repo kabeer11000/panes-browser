@@ -203,3 +203,22 @@
     0 0 0 2px var(--pane-kind),
     0 10px 30px -10px color-mix(in srgb, var(--pane-kind) 45%, transparent);
 }
+
+/* Focus style (Settings, Board preview style): the page lifted in a margin of the board's colour, a soft shadow under
+   it, and a minimal toolbar: back and forward, the address, what comes and goes (open live, unsplit, zoom), More and
+   the way back. Recent tabs, what plays, the inbox, Ask and the star are left to Ctrl+Tab, More and Ctrl+D. The margin
+   is the scrim: a click there goes back to the board, as Esc does. */
+.cv-expand > .cv-panel.focus {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent),
+    0 12px 40px rgb(0 0 0 / 0.28);
+}
+.cv-panel.focus .cv-hzone-c,
+.cv-panel.focus .cv-hask,
+.cv-panel.focus .cv-panel-head [aria-pressed] {
+  display: none;
+}
+.cv-panel.focus .cv-panel-head {
+  border-bottom: 0;
+}

@@ -55,6 +55,8 @@ export type { ExpandSource } from './ExpandedTypes'
 // Another card's preview put in place of this one (Canvas mounts a new one): the page live in it stays on screen
 // until the next one's page is ready to take its place, so the hide waits a tick for the next preview to take over.
 let hideTimer = 0
+/** Focus style: the board's margin round the page, px. */
+const FOCUS_INSET = 14
 /** How long the header keeps a strip tab's name after the pointer leaves it (the gap to the next tab takes less). */
 const POINT_LEAVE_MS = 120
 /** How long a tab opened behind the page is announced in the recent row (its pop and two pings, preview.css). */
@@ -98,6 +100,7 @@ export function Expanded({
   onClose,
   onBack,
   bar = 'top',
+  focus = false,
   onTab,
   onText,
   onStep,
@@ -339,10 +342,12 @@ export function Expanded({
   }
   // the whole board, edge to edge: the board's toolbars step away while it is open, and the reader keeps its own
   // column of text inside
-  const w = Math.max(320, stage.w)
-  const top = 0
-  const h = Math.max(320, stage.h)
-  const left = 0
+  // focus style: the page lifted in a margin of the board's colour, clicking that margin goes back (the scrim)
+  const inset = focus ? FOCUS_INSET : 0
+  const w = Math.max(320, stage.w - 2 * inset)
+  const top = inset
+  const h = Math.max(320, stage.h - 2 * inset)
+  const left = inset
 
   // ---- the recent tabs' highlight: under this card's tab, gliding there from the tab it replaced ----
   const strip = useRef<HTMLDivElement>(null)
@@ -448,8 +453,9 @@ export function Expanded({
     const rh = Math.min(bh, box.h / s)
     return {
       s,
-      tx: box.x - s * bx,
-      ty: box.y - s * by,
+      // the transform starts where the panel is laid out (inset in focus style)
+      tx: box.x - p.offsetLeft - s * bx,
+      ty: box.y - p.offsetTop - s * by,
       t: by,
       l: bx,
       r: Math.max(0, p.offsetWidth - bx - rw),
@@ -499,7 +505,8 @@ export function Expanded({
     const ed = edge.current
     if (ed) {
       const { pw, ph } = f
-      ed.style.transform = `translate(${tx + s * il}px, ${ty + s * it}px)`
+      // the edge sits in the root, the panel at its inset (focus style): the inset added back
+      ed.style.transform = `translate(${left + tx + s * il}px, ${top + ty + s * it}px)`
       ed.style.width = `${s * (pw - il - ir)}px`
       ed.style.height = `${s * (ph - it - ib)}px`
       ed.style.borderRadius = `${rad}px`
@@ -1233,7 +1240,7 @@ export function Expanded({
     <div className="cv-expand" ref={root} role="dialog" aria-modal="false" aria-label={m.title}>
       <div className="cv-scrim" ref={scrim} onPointerDown={() => close()} />
       <div
-        className={'cv-panel' + (bar === 'bottom' ? ' bar-bottom' : '')}
+        className={'cv-panel' + (bar === 'bottom' ? ' bar-bottom' : '') + (focus ? ' focus' : '')}
         ref={panel}
         style={{ left, top, width: w, height: h }}
       >

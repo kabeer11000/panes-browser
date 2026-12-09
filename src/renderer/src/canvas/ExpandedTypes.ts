@@ -25,6 +25,8 @@ export interface ExpandedProps extends ExpandSource {
   onBack?: () => boolean
   /** Where the toolbar sits (Settings): above the page, or below it. */
   bar?: 'top' | 'bottom'
+  /** Focus style (Settings): the page lifted in a margin of the board, a minimal toolbar. */
+  focus?: boolean
   /** A tab was made for the live page: the card should remember it. */
   onTab: (tab: number) => void
   /** The text of a note was edited. */

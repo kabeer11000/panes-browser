@@ -519,6 +519,20 @@ export function Settings(): React.JSX.Element {
               />
             </Row>
             <Row
+              label="Preview style"
+              hint="Classic shows the page edge to edge with every control in its toolbar. Focus lifts the page in a margin of the board, with only back, the address, More and close; recent tabs are in Ctrl+Tab. Click the margin or press Esc to go back."
+            >
+              <Segmented
+                label="Preview style"
+                value={s.previewStyle}
+                options={[
+                  { value: 'classic', label: 'Classic' },
+                  { value: 'focus', label: 'Focus' }
+                ]}
+                onChange={(v) => void update({ previewStyle: v })}
+              />
+            </Row>
+            <Row
               label="Pane view"
               hint="Ctrl and scroll opens it. Full fills the page area with your tabs; Side strip keeps the page in view and scrolls your tabs down the right edge."
             >

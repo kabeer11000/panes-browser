@@ -600,7 +600,7 @@ export const Canvas = memo(function Canvas({
   })
 
   // ---- free touchpad scrolling on Windows (shared/freeScroll.ts): raw two-finger motion instead of railed wheels ----
-  const { previewSwipe, previewBar } = useBoardScroll({
+  const { previewSwipe, previewBar, previewStyle } = useBoardScroll({
     setLiveCards,
     phase,
     vp,
@@ -1459,6 +1459,7 @@ export const Canvas = memo(function Canvas({
             swipe={previewSwipe}
             onNewTab={newBeside}
             bar={previewBar}
+            focus={previewStyle === 'focus'}
           />
         )}
         {ctx && (
