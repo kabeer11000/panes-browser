@@ -852,6 +852,12 @@
   gap: 6px;
   pointer-events: none;
 }
+/* the current tab's dot sits on the page's own picture: a dark ring keeps it seen on a pale or a busy page */
+.cv-badges .card-current {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.45);
+}
 /* sound and video on the card: one dark pill, shown while it plays or is muted, else on hover */
 .cv-media {
   display: flex;
