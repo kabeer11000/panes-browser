@@ -1178,7 +1178,7 @@ kbd {
   inset: 0;
   filter: blur(26px) saturate(1.8);
 }
-.bd-blur > video {
+.bd-blur > img {
   position: absolute;
   object-fit: fill;
 }

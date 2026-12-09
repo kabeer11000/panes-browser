@@ -5,9 +5,14 @@ import { visibleLayers, type UnderLayer } from '@shared/backdropLayers'
 /**
  * Frosted glass for Panes' floating views (site settings, menus over pages, permission cards, the downloads fan...).
  * Each is a view of its own above the pages, and a view cannot blur what is under it: it would only be see-through.
- * So a floating view asks here for what is under its cards, and gets live sources for the window's own interface and
- * every view shown beneath it (the pages, mostly), placed relative to itself. It plays them, blurred, behind its cards
- * (renderer components/Backdrop.tsx). Only while a card is shown: the streams stop as it closes.
+ * So a floating view asks here for what is under its cards, and gets a still picture of the window's own interface
+ * and of every view shown beneath it (the pages, mostly), only the part under the card, at a quarter of its size,
+ * placed relative to itself. It shows them, blurred, behind its cards (renderer components/Backdrop.tsx).
+ *
+ * Still, not live: each card used to start a capture of the page (getUserMedia, 30 frames a second) and play it as a
+ * video blurred again every frame. Starting it held every menu back up to 120 ms, and the capture and the blur ran
+ * through the menu's opening and closing: menus over pages stuttered, most of all with the glass on. Under a blur of
+ * 26 px a page that changes meanwhile is hardly seen.
  */
 const windows = new Set<BrowserWindow>()
 let registered = false
@@ -22,8 +27,15 @@ function ours(wc: WebContents): boolean {
 const meets = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
+/** The pictures are this much of the size on screen (they are blurred by 26 px). */
+const SCALE = 0.25
+
 /** What is under `area` (in the asking view's own coordinates), bottom first. */
-function layersUnder(win: BrowserWindow, asker: WebContents, area: Rect): BackdropLayer[] | null {
+async function layersUnder(
+  win: BrowserWindow,
+  asker: WebContents,
+  area: Rect
+): Promise<BackdropLayer[] | null> {
   const kids: View[] = win.contentView.children
   const at = kids.findIndex((v) => v instanceof WebContentsView && v.webContents === asker)
   if (at < 0) return null
@@ -31,9 +43,24 @@ function layersUnder(win: BrowserWindow, asker: WebContents, area: Rect): Backdr
   // the area in the window's coordinates
   const want = { x: area.x + me.x, y: area.y + me.y, width: area.width, height: area.height }
   const [width, height] = win.getContentSize()
-  const source = (wc: WebContents): string | null => {
+  // the part of a layer under the area, in the window's coordinates, as a small picture
+  const still = async (wc: WebContents, r: Rect): Promise<BackdropLayer | null> => {
+    const x = Math.max(r.x, want.x)
+    const y = Math.max(r.y, want.y)
+    const w = Math.min(r.x + r.width, want.x + want.width) - x
+    const h = Math.min(r.y + r.height, want.y + want.height) - y
+    if (w < 1 || h < 1 || wc.isDestroyed()) return null
     try {
-      return wc.getMediaSourceId(asker)
+      const shot = await wc.capturePage({
+        x: Math.round(x - r.x),
+        y: Math.round(y - r.y),
+        width: Math.round(w),
+        height: Math.round(h)
+      })
+      if (shot.isEmpty()) return null
+      const small = shot.resize({ width: Math.max(1, Math.round(w * SCALE)), quality: 'good' })
+      const image = `data:image/jpeg;base64,${small.toJPEG(85).toString('base64')}`
+      return { image, x: x - me.x, y: y - me.y, width: w, height: h }
     } catch {
       return null
     }
@@ -49,13 +76,8 @@ function layersUnder(win: BrowserWindow, asker: WebContents, area: Rect): Backdr
     const r = v.getBounds()
     if (r.width > 0 && r.height > 0) add(v.webContents, r, !ours(v.webContents))
   }
-  const layers: BackdropLayer[] = []
-  for (const { wc, r } of visibleLayers(under, want)) {
-    const id = source(wc)
-    if (id)
-      layers.push({ source: id, x: r.x - me.x, y: r.y - me.y, width: r.width, height: r.height })
-  }
-  return layers
+  const shots = await Promise.all(visibleLayers(under, want).map(({ wc, r }) => still(wc, r)))
+  return shots.filter((l): l is BackdropLayer => l !== null)
 }
 
 export function registerBackdrop(win: BrowserWindow): void {
@@ -65,12 +87,14 @@ export function registerBackdrop(win: BrowserWindow): void {
       const a = area as Rect | null
       if (!a || ![a.x, a.y, a.width, a.height].every(Number.isFinite) || !ours(e.sender))
         return null
-      for (const w of windows) {
-        if (w.isDestroyed()) continue
-        const layers = layersUnder(w, e.sender, a)
-        if (layers) return layers
-      }
-      return null
+      return (async () => {
+        for (const w of windows) {
+          if (w.isDestroyed()) continue
+          const layers = await layersUnder(w, e.sender, a)
+          if (layers) return layers
+        }
+        return null
+      })()
     })
   }
   windows.add(win)

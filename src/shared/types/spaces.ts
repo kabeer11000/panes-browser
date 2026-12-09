@@ -214,10 +214,10 @@ export interface BackdropApi {
   layers(area: Rect): Promise<BackdropLayer[] | null>
 }
 
-/** A live source under a floating view's card (main/backdrop.ts), placed in that view's own coordinates. */
+/** What is under a floating view's card (main/backdrop.ts), a still picture placed in that view's own coordinates. */
 export interface BackdropLayer extends Rect {
-  /** For getUserMedia's chromeMediaSource 'tab'. */
-  source: string
+  /** The picture, small (it is blurred anyway), as a data: address. */
+  image: string
 }
 
 /** Commands main sends to the renderer UI (usually from keyboard shortcuts). */

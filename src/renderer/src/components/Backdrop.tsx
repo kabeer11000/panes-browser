@@ -8,62 +8,20 @@ declare global {
   }
 }
 
-/** Blurred by 26px anyway: captured at a quarter of the size on screen, a sixteenth of the pixels. */
-const SCALE = 0.25
 /**
- * The card waits this long at most for its first frame before it is shown: shown at once, it was the solid card
- * colour (white in light mode) until the frost faded in over it, a flash on every menu.
+ * The card waits this long at most for its picture before it is shown: shown at once, it was the solid card colour
+ * (white in light mode) until the frost faded in over it, a flash on every menu.
  */
 const WAIT_MS = 120
-/** A source no card plays any more is stopped after this (a submenu closing as another opens keeps it). */
-const LINGER_MS = 400
-/** Longer than any card's opening: asked again then, at its place at rest. */
+/** Longer than any card's opening: looked at again then, at its place at rest. */
 const SETTLE_MS = 450
+/**
+ * What is under the card is taken this far round it too: the blur reaches in from past its edges, and a card that
+ * grows a little as it opens (or moves a little) is still over the picture already taken, so none is taken again.
+ */
+const MARGIN = 32
 
-/** One capture per thing under the view (the window's interface, a page), shared by every card over it. */
-const streams = new Map<
-  string,
-  { stream: Promise<MediaStream | null>; refs: number; timer?: ReturnType<typeof setTimeout> }
->()
 const keyOf = (l: BackdropLayer): string => `${l.x},${l.y},${l.width},${l.height}`
-
-function take(l: BackdropLayer): Promise<MediaStream | null> {
-  const key = keyOf(l)
-  let s = streams.get(key)
-  if (!s) {
-    const d = (window.devicePixelRatio || 1) * SCALE
-    const stream = navigator.mediaDevices
-      .getUserMedia({
-        audio: false,
-        video: {
-          mandatory: {
-            chromeMediaSource: 'tab',
-            chromeMediaSourceId: l.source,
-            maxWidth: Math.max(1, Math.round(l.width * d)),
-            maxHeight: Math.max(1, Math.round(l.height * d)),
-            maxFrameRate: 30
-          }
-        }
-      } as unknown as MediaStreamConstraints)
-      .catch(() => null)
-    s = { stream, refs: 0 }
-    streams.set(key, s)
-  }
-  clearTimeout(s.timer)
-  s.refs++
-  return s.stream
-}
-
-function give(l: BackdropLayer): void {
-  const key = keyOf(l)
-  const s = streams.get(key)
-  if (!s || --s.refs > 0) return
-  s.timer = setTimeout(() => {
-    if (s.refs > 0) return
-    streams.delete(key)
-    void s.stream.then((m) => m?.getTracks().forEach((t) => t.stop()))
-  }, LINGER_MS)
-}
 
 const glassOn = (): boolean => {
   const d = document.documentElement.dataset
@@ -72,8 +30,8 @@ const glassOn = (): boolean => {
 
 /**
  * Frosted glass for a card in a floating view (a view of its own above the pages, which cannot blur them): what is
- * under the card, live and blurred, with the glass tint over it (styles.css .bd). Put it first in the card. Until the
- * first frame is in, the card is the solid card it always was. Plays only while the view is shown.
+ * under the card, a still picture blurred, with the glass tint over it (styles.css .bd). Put it first in the card.
+ * Until the picture is in, the card is the solid card it always was.
  */
 export function Backdrop(): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
@@ -108,8 +66,8 @@ export function Backdrop(): React.JSX.Element {
     return () => document.removeEventListener('visibilitychange', vis)
   }, [])
 
-  // what is under the card: asked for as it is shown, and again once it has settled (its opening animation scales
-  // it) or moved or been resized
+  // what is under the card: a still picture (main/backdrop.ts), taken as it is shown, and again only when the card
+  // has settled, moved or been resized beyond what was taken (MARGIN round it); within that, the picture just moves
   useEffect(() => {
     const host = box.current?.parentElement
     if (!host || !shown || !glassOn()) {
@@ -120,18 +78,33 @@ export function Backdrop(): React.JSX.Element {
     if (getComputedStyle(host).position === 'static') host.style.setProperty('position', 'relative')
     host.classList.add('bd-host')
     let dead = false
-    let last = ''
+    /** The area the pictures were taken of, in the view's coordinates. */
+    let taken: { x: number; y: number; r: number; b: number } | null = null
     const ask = (): void => {
       const r = host.getBoundingClientRect()
-      void window
-        .backdrop!.layers({ x: r.left, y: r.top, width: r.width, height: r.height })
-        .then((ls) => {
-          if (dead || !ls) return
-          const sig = ls.map(keyOf).join('|') + `@${Math.round(r.left)},${Math.round(r.top)}`
-          if (sig === last) return // the same things in the same places: keep playing what plays
-          last = sig
-          setUnder({ layers: ls, x: r.left, y: r.top })
-        })
+      if (
+        taken &&
+        r.left >= taken.x &&
+        r.top >= taken.y &&
+        r.right <= taken.r &&
+        r.bottom <= taken.b
+      ) {
+        setUnder((u) =>
+          u && (u.x !== r.left || u.y !== r.top) ? { ...u, x: r.left, y: r.top } : u
+        )
+        return
+      }
+      const area = {
+        x: r.left - MARGIN,
+        y: r.top - MARGIN,
+        width: r.width + MARGIN * 2,
+        height: r.height + MARGIN * 2
+      }
+      taken = { x: area.x, y: area.y, r: area.x + area.width, b: area.y + area.height }
+      void window.backdrop!.layers(area).then((ls) => {
+        if (dead || !ls) return
+        setUnder({ layers: ls, x: r.left, y: r.top })
+      })
     }
     ask()
     // once settled from an animation driven from script or by a parent (the downloads fan, the permission card)
@@ -182,31 +155,14 @@ function Layer({
   y: number
   onReady: () => void
 }): React.JSX.Element {
-  const video = useRef<HTMLVideoElement>(null)
-  useEffect(() => {
-    let dead = false
-    void take(layer).then((s) => {
-      const v = video.current
-      if (dead || !s || !v) return
-      v.srcObject = s
-      void v.play().catch(() => undefined)
-    })
-    const v = video.current
-    return () => {
-      dead = true
-      if (v) v.srcObject = null
-      give(layer)
-    }
-    // keyed by its place and size: one capture for its life
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   return (
-    <video
-      ref={video}
-      muted
-      playsInline
+    <img
+      src={layer.image}
+      alt=""
+      draggable={false}
+      decoding="sync"
       style={{ left: x, top: y, width: layer.width, height: layer.height }}
-      onLoadedData={onReady}
+      onLoad={onReady}
     />
   )
 }
