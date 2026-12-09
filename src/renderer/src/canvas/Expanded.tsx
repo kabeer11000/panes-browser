@@ -39,6 +39,7 @@ import { SPRINGS, type SpringName } from '@shared/spring'
 import './preview.css'
 import { cardTarget, coverCard, deferred, panesAtRest, slotBox, type Flight } from './ExpandedParts'
 import type { ExpandedProps as Props } from './ExpandedTypes'
+import { siteBeside } from './boardShared'
 import {
   AnswerText,
   CheckGlyph,
@@ -323,7 +324,8 @@ export function Expanded({
     (onPartner ? '' : url)
   const caps = pageCaps(href, !!focusPage && (focusPage.private || focusPage.tor))
   const headTitle = onPartner ? focusPage?.title || href : m.title
-  const headSite = onPartner ? (siteOf(href ?? '') ?? '') : m.site
+  // nothing beside the title when it is the site itself (an untitled page): the address still edits from the title
+  const headSite = siteBeside(headTitle, onPartner ? (siteOf(href ?? '') ?? '') : m.site)
   // any card with an address can change it: a local file (a PDF, a picture) too, not only pages and videos; an
   // assistant's answer has none
   const canEditUrl = m.kind !== 'answer' && (tab !== undefined || !!url)
@@ -1312,7 +1314,7 @@ export function Expanded({
                   <HeadIcon m={pointed} />
                 </span>
                 <strong>{pointed.title || pointed.site}</strong>
-                {pointed.site && <span>{pointed.site}</span>}
+                {siteBeside(pointed.title, pointed.site) && <span>{pointed.site}</span>}
               </div>
             )}
             <div
@@ -1343,18 +1345,18 @@ export function Expanded({
               >
                 {headTitle}
               </strong>
-              {canEditUrl ? (
-                <button
-                  type="button"
-                  className="cv-panel-site"
-                  title={`${href || headSite} (Ctrl+L to change)`}
-                  onClick={() => void editAddress()}
-                >
-                  {headSite || href}
-                </button>
-              ) : (
-                headSite && <span>{headSite}</span>
-              )}
+              {canEditUrl
+                ? (headSite || !headTitle) && (
+                    <button
+                      type="button"
+                      className="cv-panel-site"
+                      title={`${href || headSite} (Ctrl+L to change)`}
+                      onClick={() => void editAddress()}
+                    >
+                      {headSite || href}
+                    </button>
+                  )
+                : headSite && <span>{headSite}</span>}
             </div>
             {/* a recent tab pointed at shows its address here, but the star is this page's: it steps out of sight (its
                 place kept, so nothing beside it moves) until the pointer leaves or that tab is switched to */}

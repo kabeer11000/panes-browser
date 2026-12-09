@@ -29,6 +29,7 @@ import { Grips } from './Grips'
 import { ALL_GRIPS } from './selectionGrips'
 import { frameClass } from './frameClass'
 import { ExpandIcon, MiniPauseIcon, MiniPlayIcon, ReaderIcon, SnapshotIcon } from './icons'
+import { siteBeside } from './boardShared'
 
 /**
  * Placed on the board. A 2D translate, not translate3d: a 3D one gives every card a layer of its own, and a board of
@@ -449,7 +450,7 @@ export const CardView = memo(
         {titled && (
           <div className="cv-under" aria-hidden="true">
             <b>{m.title || m.site}</b>
-            {m.title && m.site ? <span>{m.site}</span> : null}
+            {m.title && siteBeside(m.title, m.site) ? <span>{m.site}</span> : null}
           </div>
         )}
         {m.liveRtc !== undefined && m.liveSpace !== undefined && (
