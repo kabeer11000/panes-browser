@@ -994,8 +994,10 @@ export abstract class TabsLifecycle extends TabsBase {
       tab.unloaded = false
       this.wire(id, tab)
     }
-    // the saved copy starts loading first: from disk it is drawn long before the live page
-    if (!tab.private && !tab.tor) this.openCopy(tab, url)
+    // the saved copy starts loading first: from disk it is drawn long before the live page. Only for a tab with no
+    // picture of its own: over its picture it was a third look between the picture and the page (picture, half-drawn
+    // copy, page), two jumps where one will do
+    if (!tab.private && !tab.tor && !tab.thumb) this.openCopy(tab, url)
     this.load(tab, url, history)
     this.limitSoon()
   }
