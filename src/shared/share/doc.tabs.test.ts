@@ -492,3 +492,29 @@ describe("a section's size is each computer's own", () => {
     expect(none).toBeUndefined() // (empty here: not shown, see forThisBoard)
   })
 })
+
+describe('a deleted section stays deleted', () => {
+  test("the other computer's next save, made before it took the deletion in, does not bring it back", () => {
+    const [a, b] = pair()
+    const frame: CanvasFrame = {
+      id: 'f1',
+      name: 'Old',
+      kind: 'topic',
+      x: 0,
+      y: 0,
+      w: 400,
+      h: 300,
+      pinned: false
+    }
+    const both = { ...emptyState('a'), frames: [frame] }
+    writeDiff(a, null, both)
+    // Ben deletes it
+    writeDiff(b, both, { ...both, frames: [] })
+    expect(a.getMap('frames').has('f1')).toBe(false)
+    // Ana, still on the board from before, adds a note: her save must not put the section back
+    const note = { id: 'n1', text: 'hi', color: 0, x: 0, y: 500, w: 240, h: 240, frame: null }
+    writeDiff(a, both, { ...both, notes: [note] })
+    expect(a.getMap('frames').has('f1')).toBe(false)
+    expect(a.getMap('notes').has('n1')).toBe(true)
+  })
+})

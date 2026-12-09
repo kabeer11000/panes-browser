@@ -303,8 +303,10 @@ export function writeDiff(
       for (const [id, v] of after) {
         const old = before?.get(id)
         const slot = map.get(id)
-        // written when it changed here, or its place in the order did, or the document lacks it
-        if (!slot || old === undefined || !same(old, v) || slot.o !== o) map.set(id, { v, o })
+        // written when it is new here, or changed here, or its place in the order did. One unchanged here that the
+        // document lacks was deleted elsewhere: written back, every save made before this board took the deletion in
+        // (an edit of its own still on its way) brought it back, so a deleted section, note or drawing returned.
+        if (old === undefined || !same(old, v) || (slot && slot.o !== o)) map.set(id, { v, o })
         o++
       }
       if (before) for (const id of before.keys()) if (!after.has(id)) map.delete(id)
