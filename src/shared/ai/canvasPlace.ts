@@ -120,15 +120,18 @@ export function splitBlocks(text: string): string[] {
 
 /** Three things worth asking, from what is on the board: they name real titles, and fall back to plain ones. */
 export function exampleAsks(titles: readonly string[]): string[] {
-  const t = titles
-    .map((x) =>
-      x
-        .replace(/\s+/g, ' ')
-        .replace(/\s[-|–—]\s.*$/, '')
-        .trim()
-    )
-    .filter((x) => x.length >= 3)
-    .map((x) => (x.length > 38 ? x.slice(0, 36).replace(/\s+\S*$/, '') + '...' : x))
+  // only the first three usable titles are named: the rest are not looked at (500 cards ran three regexes over every
+  // title on each render of the board)
+  const t: string[] = []
+  for (const raw of titles) {
+    const x = raw
+      .replace(/\s+/g, ' ')
+      .replace(/\s[-|–—]\s.*$/, '')
+      .trim()
+    if (x.length < 3) continue
+    t.push(x.length > 38 ? x.slice(0, 36).replace(/\s+\S*$/, '') + '...' : x)
+    if (t.length === 3) break
+  }
   const out: string[] = []
   if (t.length >= 2) out.push(`Compare ${t[0]} with ${t[1]}`)
   else if (t.length === 1) out.push(`Summarise ${t[0]}`)

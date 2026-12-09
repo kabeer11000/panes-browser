@@ -3,6 +3,7 @@ import { useReducedMotion } from 'motion/react'
 import { Presence } from '@renderer/components/Presence'
 import {
   memo,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -349,6 +350,12 @@ export const Canvas = memo(function Canvas({
     boardInbox,
     setBoardInbox
   } = useBoardSurroundings({ tabs, nowPlaying, spaceId, expanded, st, onScreen, zoomPct, late })
+  // the Ask dock's titles, made again only when the tabs change (inline, a new list of 500 every render of the board
+  // rendered the dock again and redid its hints)
+  const askTitles = useMemo(
+    () => allTabs.filter((t) => !t.private && !t.tor && t.url).map((t) => t.aiTitle ?? t.title),
+    [allTabs]
+  )
   const { markFresh, setLiveCards, streams } = useBoardStreams({
     strain,
     boardHidden,
@@ -1331,13 +1338,18 @@ export const Canvas = memo(function Canvas({
             <SearchGlyph />
             <input
               autoFocus
-              value={quick}
+              defaultValue={quick}
               placeholder="Find a card: title, site or words on the page"
               aria-label="Find a card on the board"
               spellCheck={false}
               onChange={(e) => {
-                setQuick(e.target.value)
-                setQuickAt(0)
+                // the field shows the letter at once (its own value); the board finds and dims at low priority, so a
+                // quick typist is never held up by a 500-card board rendering again for each letter
+                const v = e.target.value
+                startTransition(() => {
+                  setQuick(v)
+                  setQuickAt(0)
+                })
               }}
               onKeyDown={(e) => {
                 e.stopPropagation() // the board's own keys (tools, delete) stay out of it
@@ -1520,9 +1532,7 @@ export const Canvas = memo(function Canvas({
           onShow={askInDock}
           onSubmit={onPrompt}
           mentionable={mentionable}
-          titles={allTabs
-            .filter((t) => !t.private && !t.tor && t.url)
-            .map((t) => t.aiTitle ?? t.title)}
+          titles={askTitles}
           onOpen={openSource}
           onAdd={addToCanvas}
           onExample={(q) => asker.ask(q)}
