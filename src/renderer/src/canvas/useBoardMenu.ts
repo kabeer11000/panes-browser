@@ -1,3 +1,4 @@
+import { farBridge } from './farBridge'
 import {
   useCallback,
   useLayoutEffect,
@@ -224,8 +225,15 @@ export function useBoardMenu({
     }
 
     const cardEl = t.closest<HTMLElement>('[data-cid]')
-    if (cardEl) {
-      const id = Number(cardEl.dataset.cid)
+    // zoomed out, cards are drawn by the board's GPU layer, not elements: the one under the pointer is found there,
+    // so its menu (or the selection's) opens, not the section's
+    const cardId = cardEl
+      ? Number(cardEl.dataset.cid)
+      : t.closest('[data-nid],[data-fhead]')
+        ? null
+        : (farBridge.cardAt?.(cx, cy) ?? null)
+    if (cardId !== null) {
+      const id = cardId
       const selCards = [...selRef.current]
         .filter((k) => k[0] === 'c')
         .map((k) => Number(k.slice(2)))

@@ -82,6 +82,7 @@ import {
   type Pos,
   type Gesture,
   DRAG_PX,
+  LOD_K,
   keyOf,
   groupOf,
   centerOf,
@@ -206,6 +207,12 @@ export function useBoardGestures({
         : null)
     const headEl = t.closest<HTMLElement>('[data-fhead]')
     const noteEl = t.closest<HTMLElement>('[data-nid]')
+    // zoomed out, the cards are drawn by the board's GPU layer, not elements: the one under the pointer is found in the
+    // layer's own index, so a click picks the card (it picked the whole section, and a drag moved the section)
+    const farCard =
+      !cardEl && !headEl && !noteEl && toolRef.current === 'select'
+        ? (farBridge.cardAt?.(e.clientX, e.clientY) ?? null)
+        : null
     const handleEl = (t as Element).closest?.('[data-handle]') as SVGElement | null
     const kendEl = (t as Element).closest?.('[data-kend]') as SVGElement | null
     const linkEl = (t as Element).closest?.('[data-kid]') as HTMLElement | SVGElement | null
@@ -213,7 +220,13 @@ export function useBoardGestures({
     const base = e.shiftKey ? new Set(selRef.current) : new Set<string>()
     // a section moves by its fill as well as its title (Shift-drag inside one draws a selection box instead)
     const bodyFrame =
-      !e.shiftKey && !e.altKey && toolRef.current === 'select' && !cardEl && !noteEl && !headEl
+      !e.shiftKey &&
+      !e.altKey &&
+      toolRef.current === 'select' &&
+      !cardEl &&
+      farCard === null &&
+      !noteEl &&
+      !headEl
         ? frameAt(s, w.x, w.y)
         : null
     const connect = (
@@ -488,8 +501,30 @@ export function useBoardGestures({
         return
       }
     }
+    // Zoomed out (an overview: cards a few pixels across), a drag from a card or a section's fill draws a selection
+    // box, as from the empty board: there is barely any empty board there, so many cards could not be selected at
+    // once, and a slip moved a card or a whole section. A plain click still picks that card or section; a selected
+    // card still drags the selection, and a section still moves by its title.
+    const overviewKey =
+      !pan && toolRef.current === 'select' && !e.altKey && vp.get().k < LOD_K
+        ? farCard !== null
+          ? `c:${farCard}`
+          : bodyFrame
+            ? `f:${bodyFrame.id}`
+            : null
+        : null
     let g: Gesture
-    if (pan) {
+    if (overviewKey && !(overviewKey[0] === 'c' && selRef.current.has(overviewKey))) {
+      g = {
+        kind: 'marquee',
+        x0: w.sx,
+        y0: w.sy,
+        base,
+        click: { key: overviewKey, sx: e.clientX, sy: e.clientY }
+      }
+      if (!e.shiftKey) setSel(new Set())
+      root.current!.setPointerCapture(e.pointerId)
+    } else if (pan) {
       g = {
         kind: 'pan',
         samples: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }],
@@ -498,10 +533,16 @@ export function useBoardGestures({
       }
       root.current!.classList.add('grabbing')
       root.current!.setPointerCapture(e.pointerId)
-    } else if (cardEl || headEl || noteEl || bodyFrame) {
-      const what = cardEl ? 'card' : headEl || (!noteEl && bodyFrame) ? 'frame' : 'note'
+    } else if (cardEl || farCard !== null || headEl || noteEl || bodyFrame) {
+      const what =
+        cardEl || farCard !== null ? 'card' : headEl || (!noteEl && bodyFrame) ? 'frame' : 'note'
       const id =
-        cardEl?.dataset.cid ?? headEl?.dataset.fhead ?? noteEl?.dataset.nid ?? bodyFrame?.id ?? ''
+        cardEl?.dataset.cid ??
+        (farCard !== null ? String(farCard) : undefined) ??
+        headEl?.dataset.fhead ??
+        noteEl?.dataset.nid ??
+        bodyFrame?.id ??
+        ''
       const key = `${what[0]}:${id}`
       const inSplit = what === 'card' && splitRef.current.includes(Number(id))
       // a thing in a selection of several takes all of it along: cards, notes, drawings, moved as one
@@ -1067,6 +1108,14 @@ export function useBoardGestures({
       if (dt > 8 && e.timeStamp - b.t < 80) vp.fling((b.x - a.x) / dt, (b.y - a.y) / dt)
     } else if (g.kind === 'marquee') {
       if (marquee.current) marquee.current.style.display = 'none'
+      const c = g.click
+      // no box drawn: the click picks what was under it (Shift adds it to the selection, or takes it out)
+      if (c && Math.hypot(e.clientX - c.sx, e.clientY - c.sy) < DRAG_PX) {
+        const next = new Set(g.base)
+        if (e.shiftKey && next.has(c.key)) next.delete(c.key)
+        else next.add(c.key)
+        setSel(next)
+      }
     } else if (g.kind === 'cresize') {
       el.classList.remove('resizing')
       g.el?.classList.remove('sizing')

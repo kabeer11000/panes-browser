@@ -157,7 +157,14 @@ export interface Item {
 
 export type Gesture =
   | { kind: 'pan'; samples: Array<{ t: number; x: number; y: number }>; lx: number; ly: number }
-  | { kind: 'marquee'; x0: number; y0: number; base: Set<string> }
+  | {
+      kind: 'marquee'
+      x0: number
+      y0: number
+      base: Set<string>
+      /** Zoomed out, a box drawn from a card or a section's fill: what a plain click there picks (see onDown). */
+      click?: { key: string; sx: number; sy: number }
+    }
   | { kind: 'draw'; wx: number; wy: number }
   | { kind: 'stroke'; pen: 'pen' | 'marker'; pts: number[] }
   | { kind: 'shape'; shape: ShapeKind; x0: number; y0: number }
