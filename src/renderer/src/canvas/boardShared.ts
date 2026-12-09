@@ -510,7 +510,7 @@ export interface BoardLate {
 }
 
 /** The site to show beside a page's title, or '' when it would only say the title again (an untitled page is named
- * by its site, "localhost:9399 localhost:9399"). */
+ * by its site, "localhost:9399 localhost:9399"; Panes' own pages by their address, "Screen time screen-time"). */
 export function siteBeside(title: string | undefined, site: string | undefined): string {
   if (!site) return ''
   const bare = (s: string): string =>
@@ -518,5 +518,6 @@ export function siteBeside(title: string | undefined, site: string | undefined):
       .trim()
       .toLowerCase()
       .replace(/^www\./, '')
+      .replace(/[^\p{L}\p{N}]/gu, '')
   return title && bare(title) === bare(site) ? '' : site
 }

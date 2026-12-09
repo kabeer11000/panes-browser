@@ -41,6 +41,7 @@ import { farBridge } from './farBridge'
 import { noteZoom } from './cellCache'
 import { full, picLook, prepare, small } from './pics'
 import type { CardModel } from './model'
+import { siteBeside } from './boardShared'
 
 /**
  * Small slots: every card has one, for cards a few dozen pixels across. Cards on screen bigger than that get their
@@ -161,7 +162,7 @@ export function glAble(m: CardModel): boolean {
 
 /** The content a card's slot holds: when this changes, the slot is baked again. */
 const contentKey = (m: CardModel, w: number, h: number): string =>
-  `${m.snap ?? ''}|${m.snap ? '' : (m.favicon ?? '')}|${Math.round(w)}x${Math.round(h)}|${m.title}|${m.site}`
+  `${m.snap ?? ''}|${m.snap ? '' : (m.favicon ?? '')}|${Math.round(w)}x${Math.round(h)}|${m.title}|${siteBeside(m.title, m.site)}` // the words as drawn
 
 interface Look {
   far: FarLook
@@ -859,7 +860,9 @@ export function useFarView({
           h: f.h,
           snap: f.m.snap,
           favicon: f.m.favicon,
-          words: area?.under ? { title: f.m.title, site: f.m.site, under: CARD_UNDER } : undefined
+          words: area?.under
+            ? { title: f.m.title, site: siteBeside(f.m.title, f.m.site), under: CARD_UNDER }
+            : undefined
         },
         size,
         look.current.cell,

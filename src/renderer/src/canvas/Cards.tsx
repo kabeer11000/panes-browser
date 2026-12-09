@@ -122,7 +122,7 @@ function PdfFace({
         )}
         <span className="cv-hover-cap">
           {m.title}
-          {m.site ? <small>{m.site}</small> : null}
+          {siteBeside(m.title, m.site) ? <small>{m.site}</small> : null}
         </span>
       </div>
       <span className="cv-chip">
@@ -186,7 +186,7 @@ function Face({
             )}
             <span className="cv-hover-cap">
               {m.title}
-              {m.site ? <small>{m.site}</small> : null}
+              {siteBeside(m.title, m.site) ? <small>{m.site}</small> : null}
             </span>
           </div>
         </div>
@@ -207,7 +207,7 @@ function Face({
           ) : null}
           <span className="cv-hover-cap">
             {m.title}
-            {m.site ? <small>{m.site}</small> : null}
+            {siteBeside(m.title, m.site) ? <small>{m.site}</small> : null}
           </span>
         </div>
       )
@@ -258,7 +258,7 @@ function Face({
             <Favicon m={m} />
           </span>
           <h3>{m.title || m.site}</h3>
-          <small>{m.site}</small>
+          {m.title && siteBeside(m.title, m.site) ? <small>{m.site}</small> : null}
           {m.loading && <span className="cv-ph-bar" aria-label="Loading" />}
         </div>
       )
