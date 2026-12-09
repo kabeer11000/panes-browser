@@ -462,3 +462,33 @@ describe('sections from a tidy on another computer', () => {
     expect(readInto(b, seen, 'ben').frames.map((f) => f.id)).toEqual(seen.frames.map((f) => f.id))
   })
 })
+
+describe("a section's size is each computer's own", () => {
+  test("the other computer refitting a section does not resize it here while it holds this computer's tabs", () => {
+    const [a, b] = pair()
+    const f = (w: number, h: number): CanvasFrame => ({
+      id: 'f1',
+      name: 'Work',
+      kind: 'topic',
+      x: 100,
+      y: 50,
+      w,
+      h,
+      pinned: false
+    })
+    // Ana's section, refitted to her four tabs (and moved)
+    writeDiff(a, null, { ...emptyState('a'), frames: [{ ...f(1200, 900), x: 300 }] })
+    // Ben has the same section, fitted to his one tab there
+    const bens = {
+      ...emptyState('b'),
+      frames: [f(400, 300)],
+      cards: [card(3, 'https://b.example/', 120, { shared: false })]
+    }
+    const seen = readInto(b, bens, 'ben').frames.find((x) => x.id === 'f1')!
+    expect([seen.w, seen.h]).toEqual([400, 300])
+    expect(seen.x).toBe(300) // where it is stays shared
+    // a section with none of Ben's tabs in it takes the room's size
+    const none = readInto(b, { ...bens, cards: [] }, 'ben').frames.find((x) => x.id === 'f1')
+    expect(none).toBeUndefined() // (empty here: not shown, see forThisBoard)
+  })
+})

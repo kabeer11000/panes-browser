@@ -503,7 +503,9 @@ export function readInto(
     ...local,
     // this person's own Private frame stays theirs (it never goes to the room); one from another board is not shown
     frames: [
-      ...listOf(doc, 'frames').filter((f) => f.kind !== 'private'),
+      ...listOf(doc, 'frames')
+        .filter((f) => f.kind !== 'private')
+        .map((f) => ownSize(f, local, ownIds)),
       ...local.frames.filter((f) => f.kind === 'private')
     ],
     notes: listOf(doc, 'notes'),
@@ -520,6 +522,19 @@ export function readInto(
     ],
     items
   })
+}
+
+/**
+ * A section from the room, at the size this computer gave it while it holds this computer's own tabs. Each computer
+ * fits a section to the cards it has there (its own tabs never go to the others), so the size another computer wrote
+ * fitted its tabs, not these: taken over, the sections here grew and shrank whenever the other computer's changed.
+ * Where a section is, its name and colour are shared; its size is each computer's own.
+ */
+function ownSize(f: CanvasFrame, local: CanvasState, ownIds: Set<number>): CanvasFrame {
+  const mine = local.frames.find((x) => x.id === f.id)
+  if (!mine || (mine.w === f.w && mine.h === f.h)) return f
+  const holds = local.cards.some((c) => c.frame === f.id && ownIds.has(c.id))
+  return holds ? { ...f, w: mine.w, h: mine.h } : f
 }
 
 /** A page's address as far as "the same page" goes: no #part, no trailing slash, no "www.", any case of host. */
