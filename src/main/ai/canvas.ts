@@ -698,19 +698,20 @@ export function registerCanvas(d: {
     const other = d.tabs.liveTab()
     let holdTimer: NodeJS.Timeout | undefined
     if (other !== null && other !== id) {
-      if (hold > 0)
-        holdTimer = setTimeout(() => {
-          if (gen !== liveGen || d.tabs.liveTab() !== other) return
-          d.tabs.setLive(null)
-          watchLive(null)
-          keepAsThumb(other)
-          d.tabs.prepareLive(id, rect)
-        }, hold)
-      else {
+      // the page left goes with its split's other panes (kept up with it until now)
+      const letGo = (): void => {
         d.tabs.setLive(null)
+        d.tabs.setCompanions([])
         watchLive(null)
         keepAsThumb(other)
       }
+      if (hold > 0)
+        holdTimer = setTimeout(() => {
+          if (gen !== liveGen || d.tabs.liveTab() !== other) return
+          letGo()
+          d.tabs.prepareLive(id, rect)
+        }, hold)
+      else letGo()
     }
     d.tabs.prepareLive(id, rect) // an unloaded tab starts loading now, and paints out of sight at the slot's size
     // a split's other panes too, at their places: shown with it, they are laid out at their size already
@@ -775,6 +776,8 @@ export function registerCanvas(d: {
       // a split's other panes in the same step: sent apart, they moved a frame or more after the page
       const others = companionsOf(companions)
       if (others) d.tabs.setCompanions(others)
+      // a split's page replaced by one alone: its other panes, kept up until now, go in the same step
+      else if (was !== id) d.tabs.setCompanions([])
       if (was !== null && was !== id) keepAsThumb(was)
       watchLive(id)
     }

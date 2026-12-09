@@ -709,48 +709,58 @@ export abstract class TabsLayout extends TabsNavigation {
   }
 
   /**
-   * Decide the hold for this pass (see hold): started when the single page on screen changes to another tab, ended as
-   * soon as the incoming page is ready to show (it has painted, and the window has placed it), or after HOLD_MAX_MS.
+   * Decide the hold for this pass (see hold): started when the pages on screen (one, or a split's) change, ended as
+   * soon as the incoming ones are ready to show (painted, and placed by the window), or after HOLD_MAX_MS. Only the
+   * pages leaving are held: one staying (a split's pane shown alone now) is shown as usual.
    */
-  protected holdFor(single: number | null): { id: number; rect: Rect } | null {
+  protected holdFor(on: number[] | null): Map<number, Rect> | null {
     const drop = (): null => {
       if (this.hold) clearTimeout(this.hold.timer)
       this.hold = null
       return null
     }
-    if (single === null) {
-      this.onView = null
+    if (on === null || on.length === 0) {
+      this.onView = []
       return drop()
     }
     const prev = this.onView
-    const prevTab = prev !== null ? this.tabs.get(prev) : undefined
-    if (
-      prev !== null &&
-      prev !== single &&
-      !this.hold &&
-      prevTab &&
-      !prevTab.unloaded &&
-      !prevTab.awaiting &&
-      !this.isBlank(prevTab) &&
-      this.rects[prev]
-    ) {
-      const timer = setTimeout(() => {
-        if (this.hold?.timer !== timer) return
-        this.hold = null
-        this.onView = null // not held again: the incoming page shows when it can, its picture standing in meanwhile
-        this.applyVisibility()
-      }, HOLD_MAX_MS)
-      this.hold = { id: prev, rect: this.rects[prev], timer }
+    const changed = prev.length !== on.length || prev.some((id) => !on.includes(id))
+    if (changed && !this.hold) {
+      const rects = new Map<number, Rect>()
+      for (const id of prev) {
+        const t = this.tabs.get(id)
+        if (on.includes(id) || !t || t.unloaded || t.awaiting || this.isBlank(t)) continue
+        if (this.rects[id]) rects.set(id, this.rects[id])
+      }
+      if (rects.size > 0) {
+        const timer = setTimeout(() => {
+          if (this.hold?.timer !== timer) return
+          this.hold = null
+          this.onView = [] // not held again: the incoming pages show when they can, their pictures standing in meanwhile
+          this.applyVisibility()
+        }, HOLD_MAX_MS)
+        this.hold = { rects, timer }
+      }
     }
-    const t = this.tabs.get(single)
-    const ready =
-      !t ||
-      ((!!this.rects[single] || !this.isBlank(t)) &&
-        !t.warming &&
-        (!t.awaiting || !!t.copy?.ready || t.unloaded))
-    if (this.hold && (this.hold.id === single || !this.tabs.has(this.hold.id))) drop()
-    if (!ready && this.hold) return this.hold
-    this.onView = single
+    // placed by the window: it has answered with these panes' places (a page alone goes to the single slot meanwhile)
+    const keys = Object.keys(this.rects)
+    const placed = keys.length === on.length && on.every((id) => !!this.rects[id])
+    const ready = on.every((id) => {
+      const t = this.tabs.get(id)
+      return (
+        !t ||
+        ((placed || (on.length === 1 && !this.isBlank(t))) &&
+          !t.warming &&
+          (!t.awaiting || !!t.copy?.ready || t.unloaded))
+      )
+    })
+    if (this.hold) {
+      for (const id of [...this.hold.rects.keys()])
+        if (on.includes(id) || !this.tabs.has(id)) this.hold.rects.delete(id)
+      if (this.hold.rects.size === 0) drop()
+    }
+    if (!ready && this.hold) return this.hold.rects
+    this.onView = on
     return drop()
   }
 
@@ -767,22 +777,21 @@ export abstract class TabsLayout extends TabsNavigation {
       !this.canvasMode && !this.overlay && this.fullscreenId === null && shown.length === 1
         ? shown[0]
         : null
-    const hold = this.holdFor(single)
+    const hold = this.holdFor(
+      !this.canvasMode && !this.overlay && this.fullscreenId === null ? shown : null
+    )
     this.slid.clear()
     for (const [id, tab] of this.tabs) {
-      if (hold && id === hold.id) {
-        // the page being left, kept in place until the incoming one is ready (see hold)
-        tab.view.setBounds({
-          ...hold.rect,
-          x: hold.rect.x + this.slideX,
-          y: hold.rect.y + this.slideY
-        })
+      const held = hold?.get(id)
+      if (held) {
+        // a page being left, kept in place until the incoming ones are ready (see hold)
+        tab.view.setBounds({ ...held, x: held.x + this.slideX, y: held.y + this.slideY })
         tab.view.setVisible(true)
-        this.slid.set(tab.view, hold.rect)
+        this.slid.set(tab.view, held)
         continue
       }
       const normal = shown.includes(id)
-        ? (this.rects[id] ?? (id === single ? (hold?.rect ?? this.singleRect) : null))
+        ? (this.rects[id] ?? (id === single ? this.singleRect : null))
         : null
       if (id === single && this.rects[id]) this.singleRect = this.rects[id]
       // HTML5 fullscreen (video etc.) takes the whole window for that tab only.

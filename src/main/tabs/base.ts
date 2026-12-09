@@ -300,13 +300,14 @@ export abstract class TabsBase {
   protected layouts = new Map<number, LayoutNode | null>()
   protected lastActive = new Map<number, number | null>()
   protected rects: Record<number, Rect> = {}
-  /** The tab whose page is on screen alone in the tab view (see hold). */
-  protected onView: number | null = null
+  /** The tabs whose pages are on screen in the tab view, alone or a split (see hold). */
+  protected onView: number[] = []
   /**
-   * Switching tabs, the page that was on screen stays until the incoming one can be shown in its place (painted, and
-   * placed by the window), so the switch never shows an empty frame or a picture in between. At most HOLD_MAX_MS.
+   * Switching tabs, the pages that were on screen (one, or a split's) stay until the incoming ones can be shown in
+   * their places (painted, and placed by the window), so the switch never shows an empty frame or a picture in
+   * between. At most HOLD_MAX_MS.
    */
-  protected hold: { id: number; rect: Rect; timer: NodeJS.Timeout } | null = null
+  protected hold: { rects: Map<number, Rect>; timer: NodeJS.Timeout } | null = null
   /**
    * Where the single page on screen was last placed. A tab switched to has no place of its own until the window
    * answers with it (a frame or more later), yet a single page always fills this same slot: it goes there at once

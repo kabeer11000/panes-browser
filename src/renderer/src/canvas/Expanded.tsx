@@ -141,8 +141,8 @@ export function Expanded({
   const hideLive = useCallback((): void => {
     window.api.canvas.liveHide()
   }, [])
-  /** A split's other panes were put up live beside this page (see placeLive). */
-  const companionsShown = useRef(false)
+  /** Unmounting: a split's other panes stay up with its page until the next preview takes over (see hideLiveSoon). */
+  const unmounting = useRef(false)
   // a card that opens live is live from its first frame (its header, its page's picture), never the reader first
   const [live, setLiveState] = useState<'off' | 'loading' | 'on'>(() =>
     startLive ||
@@ -633,9 +633,15 @@ export function Expanded({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A split's page goes at once: its other panes go with this preview (the split effect's cleanup), and keeping this
-  // pane up alone until the next page paints left half a split on screen beside an empty slot.
-  useEffect(() => () => (companionsShown.current ? hideLive() : hideLiveSoon()), [hideLive])
+  // A split's page stays up like any other, its other panes with it (main lets them go together): hidden at once, the
+  // slot showed black for the frames until the next page painted.
+  useEffect(
+    () => () => {
+      unmounting.current = true
+      hideLiveSoon()
+    },
+    []
+  )
   // main sends page shortcuts (Ctrl+F, Ctrl+L, Ctrl+D, zoom, back) to this card's page while it is open
   useEffect(() => {
     window.api.canvas.preview?.(true, tab ?? null)
@@ -658,7 +664,6 @@ export function Expanded({
     )
       return
     const others = otherPanes()
-    if (others && others.length > 0) companionsShown.current = true
     window.api.canvas.liveMove(id, r, others ?? undefined)
   }, [])
 
@@ -1124,7 +1129,9 @@ export function Expanded({
   useEffect(() => {
     if (live !== 'on' || aside || !splitKey) return
     placeLive()
-    return () => window.api.canvas.liveCompanions?.([])
+    return () => {
+      if (!unmounting.current) window.api.canvas.liveCompanions?.([])
+    }
   }, [live, aside, splitKey, placeLive])
   // Panes says where its panes are, every frame while they glide or a divider moves: the pages follow
   // nothing to measure while the preview flies (see Panes' `paused`): its live pages go up only at rest, and are
