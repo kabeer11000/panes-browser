@@ -208,11 +208,28 @@ function travelling(ctx: DragContext, id: number): number[] {
 }
 
 /** Resolve what the pointer is over: a pane edge, a sidebar insertion slot, or nothing. */
+/** The split's outer edge within ROOT_EDGE_PX of a point ("dock the whole layout" there), with the stage's box. */
+function rootEdgeAt(x: number, y: number, ctx: DragContext): { edge: Edge; stage: DOMRect } | null {
+  const stage = document.querySelector(ctx.stage ?? '.stage')?.getBoundingClientRect()
+  if (!ctx.tiled || !stage) return null
+  if (x < stage.left || x > stage.right || y < stage.top || y > stage.bottom) return null
+  const gaps: Array<[Edge, number]> = [
+    ['left', x - stage.left],
+    ['right', stage.right - x],
+    ['top', y - stage.top],
+    ['bottom', stage.bottom - y]
+  ]
+  const [edge, dist] = gaps.reduce((a, b) => (b[1] < a[1] ? b : a))
+  return dist < ROOT_EDGE_PX ? { edge, stage } : null
+}
+
 function targetAt(
   x: number,
   y: number,
   id: number,
-  ctx: DragContext
+  ctx: DragContext,
+  /** An outer edge the drag began in (a pane's header is along the top): not a dock until the pointer has left it. */
+  skipEdge: Edge | null = null
 ): { target: DropTarget | null; box: Box | null } {
   const within = (r: DOMRect, pad = 0): boolean =>
     x >= r.left && x <= r.right && y >= r.top - pad && y <= r.bottom + pad
@@ -231,27 +248,19 @@ function targetAt(
     }
   }
 
-  const stage = document.querySelector(ctx.stage ?? '.stage')?.getBoundingClientRect()
-  if (ctx.tiled && stage && within(stage)) {
-    const gaps: Array<[Edge, number]> = [
-      ['left', x - stage.left],
-      ['right', stage.right - x],
-      ['top', y - stage.top],
-      ['bottom', stage.bottom - y]
-    ]
-    const [edge, dist] = gaps.reduce((a, b) => (b[1] < a[1] ? b : a))
-    if (dist < ROOT_EDGE_PX) {
-      const { left: bx, top: by, width: w, height: h } = stage
-      const box: Box =
-        edge === 'left'
-          ? { x: bx, y: by, w: w * ROOT_SHARE, h }
-          : edge === 'right'
-            ? { x: bx + w * (1 - ROOT_SHARE), y: by, w: w * ROOT_SHARE, h }
-            : edge === 'top'
-              ? { x: bx, y: by, w, h: h * ROOT_SHARE }
-              : { x: bx, y: by + h * (1 - ROOT_SHARE), w, h: h * ROOT_SHARE }
-      return { target: { kind: 'pane', tabId: ROOT_TARGET, edge }, box }
-    }
+  const root = rootEdgeAt(x, y, ctx)
+  if (root && root.edge !== skipEdge) {
+    const { edge, stage } = root
+    const { left: bx, top: by, width: w, height: h } = stage
+    const box: Box =
+      edge === 'left'
+        ? { x: bx, y: by, w: w * ROOT_SHARE, h }
+        : edge === 'right'
+          ? { x: bx + w * (1 - ROOT_SHARE), y: by, w: w * ROOT_SHARE, h }
+          : edge === 'top'
+            ? { x: bx, y: by, w, h: h * ROOT_SHARE }
+            : { x: bx, y: by + h * (1 - ROOT_SHARE), w, h: h * ROOT_SHARE }
+    return { target: { kind: 'pane', tabId: ROOT_TARGET, edge }, box }
   }
 
   const scope = ctx.stage ? (document.querySelector(ctx.stage) ?? document) : document
@@ -350,6 +359,9 @@ export function useTabDragStore(
       const sy = e.clientY
       let dragging = false
       let lastBox: Box | null = null
+      // picking up a pane by its header starts in the split's top edge zone: docking there would show at once
+      // (a flash of the page on top of the others) before the pointer had gone anywhere
+      let skipEdge = rootEdgeAt(sx, sy, ctxRef.current())?.edge ?? null
       const pointer = createPointerFeed(sx, sy)
       let shown: DragState | null = null
       const count = (): number => {
@@ -363,7 +375,9 @@ export function useTabDragStore(
           void holdOverlay('drag')
         }
         pointer.set(ev.clientX, ev.clientY)
-        const { target, box } = targetAt(ev.clientX, ev.clientY, id, ctxRef.current())
+        const ctx = ctxRef.current()
+        if (skipEdge && rootEdgeAt(ev.clientX, ev.clientY, ctx)?.edge !== skipEdge) skipEdge = null
+        const { target, box } = targetAt(ev.clientX, ev.clientY, id, ctx, skipEdge)
         if (box) lastBox = box
         const next: DragState = {
           id,
