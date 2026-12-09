@@ -806,8 +806,11 @@ a.int-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   max-width: 420px;
-  margin: 12vh auto 0;
+  /* in the middle of the page, a little above it, as a sheet sits */
+  min-height: 72vh;
+  margin: 0 auto;
   text-align: center;
 }
 .st-up-icon {

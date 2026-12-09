@@ -21,6 +21,7 @@ import { Settings } from './pages/Settings'
 import { Privacy } from './pages/Privacy'
 import { Software } from './pages/Software'
 import { ScreenTime } from './pages/ScreenTime'
+import { isGate } from './pages/ScreenTimeGate'
 
 const PAGES: Record<
   InternalPage,
@@ -118,23 +119,26 @@ export function Shell(): React.JSX.Element {
       </main>
       <div className={'int-edge top' + (edges.top ? ' on' : '')} aria-hidden="true" />
       <div className={'int-edge bottom' + (edges.bottom ? ' on' : '')} aria-hidden="true" />
-      <nav className="int-tabs" aria-label="Panes pages">
-        <div className="int-tabs-pill">
-          {INTERNAL_PAGES.map((p) => (
-            <a
-              key={p}
-              href={`panes://${p}`}
-              aria-current={p === current ? 'page' : undefined}
-              aria-label={PAGES[p].title}
-              // only the current page shows its name: the others say it on hover
-              title={p === current ? undefined : PAGES[p].title}
-            >
-              {PAGES[p].icon}
-              <span>{PAGES[p].title}</span>
-            </a>
-          ))}
-        </div>
-      </nav>
+      {/* a screen time gate stands in for a website: Panes' own pages are not a way on from it */}
+      {!isGate && (
+        <nav className="int-tabs" aria-label="Panes pages">
+          <div className="int-tabs-pill">
+            {INTERNAL_PAGES.map((p) => (
+              <a
+                key={p}
+                href={`panes://${p}`}
+                aria-current={p === current ? 'page' : undefined}
+                aria-label={PAGES[p].title}
+                // only the current page shows its name: the others say it on hover
+                title={p === current ? undefined : PAGES[p].title}
+              >
+                {PAGES[p].icon}
+                <span>{PAGES[p].title}</span>
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
     </>
   )
 }
