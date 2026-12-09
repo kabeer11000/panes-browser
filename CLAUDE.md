@@ -22,7 +22,7 @@ Shared spaces bench (local relay, no app needed): `bun scripts/share-bench.ts` (
 
 Perf tooling (needs a running Panes started with `--remote-debugging-port`, see headers in each file): `bun scripts/perf-report.ts`, `perf-load.ts`, `perf-close.ts`.
 
-Env vars: `PANES_USERDATA=<dir>` redirects the data folder (tests, side-by-side copies; also scopes the single-instance lock). `PANES_TRACE_STARTUP=1` appends startup timings to `startup-trace.log` in the data folder.
+Env vars: `PANES_USERDATA=<dir>` redirects the data folder (tests, side-by-side copies; also scopes the single-instance lock). Startup timings are appended to `startup-trace.log` in the data folder on every start.
 
 ## Architecture
 
