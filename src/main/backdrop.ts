@@ -1,4 +1,12 @@
-import { type BrowserWindow, ipcMain, type View, WebContentsView, type WebContents } from 'electron'
+import {
+  app,
+  type BrowserWindow,
+  ipcMain,
+  type View,
+  webContents as allContents,
+  WebContentsView,
+  type WebContents
+} from 'electron'
 import type { BackdropLayer, Rect } from '@shared/types'
 import { visibleLayers, type UnderLayer } from '@shared/backdropLayers'
 
@@ -12,10 +20,18 @@ import { visibleLayers, type UnderLayer } from '@shared/backdropLayers'
  * Still, not live: each card used to start a capture of the page (getUserMedia, 30 frames a second) and play it as a
  * video blurred again every frame. Starting it held every menu back up to 120 ms, and the capture and the blur ran
  * through the menu's opening and closing: menus over pages stuttered, most of all with the glass on. Under a blur of
- * 26 px a page that changes meanwhile is hardly seen.
+ * 26 px a page that changes meanwhile is hardly seen, except a video: under a page playing one the picture says so
+ * (`live`), and the card takes it again about once a second while it is open (Backdrop.tsx), one small capture each.
  */
 const windows = new Set<BrowserWindow>()
 let registered = false
+
+/** Pages playing a video or sound now (muted video too, which isCurrentlyAudible misses). */
+const playing = new WeakSet<WebContents>()
+function watchMedia(wc: WebContents): void {
+  wc.on('media-started-playing', () => playing.add(wc))
+  wc.on('media-paused', () => playing.delete(wc))
+}
 
 /** Panes' own pages only (the floating views), never a web page. */
 function ours(wc: WebContents): boolean {
@@ -60,7 +76,8 @@ async function layersUnder(
       if (shot.isEmpty()) return null
       const small = shot.resize({ width: Math.max(1, Math.round(w * SCALE)), quality: 'good' })
       const image = `data:image/jpeg;base64,${small.toJPEG(85).toString('base64')}`
-      return { image, x: x - me.x, y: y - me.y, width: w, height: h }
+      const live = playing.has(wc) || wc.isCurrentlyAudible()
+      return { image, x: x - me.x, y: y - me.y, width: w, height: h, ...(live ? { live } : {}) }
     } catch {
       return null
     }
@@ -83,6 +100,8 @@ async function layersUnder(
 export function registerBackdrop(win: BrowserWindow): void {
   if (!registered) {
     registered = true
+    for (const wc of allContents.getAllWebContents()) watchMedia(wc)
+    app.on('web-contents-created', (_e, wc) => watchMedia(wc))
     ipcMain.handle('float:backdrop', (e, area: unknown) => {
       const a = area as Rect | null
       if (!a || ![a.x, a.y, a.width, a.height].every(Number.isFinite) || !ours(e.sender))

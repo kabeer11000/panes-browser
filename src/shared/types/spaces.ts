@@ -218,6 +218,8 @@ export interface BackdropApi {
 export interface BackdropLayer extends Rect {
   /** The picture, small (it is blurred anyway), as a data: address. */
   image: string
+  /** A page playing sound or video: what is under the card changes, so the card takes it again now and then. */
+  live?: boolean
 }
 
 /** Commands main sends to the renderer UI (usually from keyboard shortcuts). */

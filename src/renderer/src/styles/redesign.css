@@ -1182,3 +1182,13 @@ kbd {
   position: absolute;
   object-fit: fill;
 }
+/* a picture taken again (under a video) fades in over the one before: opacity only, so the blur's input changes for
+   these few frames and nothing else is redrawn */
+.bd-blur > img.bd-fade {
+  animation: bd-fade 0.35s ease-out both;
+}
+@keyframes bd-fade {
+  from {
+    opacity: 0;
+  }
+}

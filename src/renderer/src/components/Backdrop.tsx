@@ -20,6 +20,11 @@ const SETTLE_MS = 450
  * grows a little as it opens (or moves a little) is still over the picture already taken, so none is taken again.
  */
 const MARGIN = 32
+/**
+ * Over a page playing a video (a layer `live`, main/backdrop.ts), the picture is taken again this often while the
+ * card is open, and the new one fades in over the old: one small capture a second, never a stream.
+ */
+const LIVE_MS = 1000
 
 const keyOf = (l: BackdropLayer): string => `${l.x},${l.y},${l.width},${l.height}`
 
@@ -35,7 +40,14 @@ const glassOn = (): boolean => {
  */
 export function Backdrop(): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
-  const [under, setUnder] = useState<{ layers: BackdropLayer[]; x: number; y: number } | null>(null)
+  // `gen` counts the pictures taken of one place: a retake (live) is drawn over the one before (`prev`), fading in
+  const [under, setUnder] = useState<{
+    layers: BackdropLayer[]
+    x: number
+    y: number
+    gen: number
+  } | null>(null)
+  const [prev, setPrev] = useState<BackdropLayer[] | null>(null)
   const [ready, setReady] = useState(false)
   const [shown, setShown] = useState(!document.hidden)
 
@@ -80,6 +92,27 @@ export function Backdrop(): React.JSX.Element {
     let dead = false
     /** The area the pictures were taken of, in the view's coordinates. */
     let taken: { x: number; y: number; r: number; b: number } | null = null
+    let gen = 0
+    /** The pictures on the card now: the ones a retake fades in over. */
+    let shownLayers: BackdropLayer[] = []
+    let again: ReturnType<typeof setTimeout> | undefined
+    /** Take the same place again, after a while, while what is under it plays. */
+    const retake = (ls: BackdropLayer[]): void => {
+      clearTimeout(again)
+      if (!ls.some((l) => l.live) || !taken) return
+      const t = taken
+      again = setTimeout(() => {
+        if (dead || document.hidden) return
+        const area = { x: t.x, y: t.y, width: t.r - t.x, height: t.b - t.y }
+        void window.backdrop!.layers(area).then((next) => {
+          if (dead || !next || taken !== t) return
+          setPrev(shownLayers)
+          shownLayers = next
+          setUnder((u) => (u ? { ...u, layers: next, gen: ++gen } : u))
+          retake(next)
+        })
+      }, LIVE_MS)
+    }
     const ask = (): void => {
       const r = host.getBoundingClientRect()
       if (
@@ -101,9 +134,13 @@ export function Backdrop(): React.JSX.Element {
         height: r.height + MARGIN * 2
       }
       taken = { x: area.x, y: area.y, r: area.x + area.width, b: area.y + area.height }
+      clearTimeout(again)
       void window.backdrop!.layers(area).then((ls) => {
         if (dead || !ls) return
-        setUnder({ layers: ls, x: r.left, y: r.top })
+        setPrev(null)
+        shownLayers = ls
+        setUnder({ layers: ls, x: r.left, y: r.top, gen: ++gen })
+        retake(ls)
       })
     }
     ask()
@@ -115,6 +152,7 @@ export function Backdrop(): React.JSX.Element {
     window.addEventListener('resize', ask)
     return () => {
       dead = true
+      clearTimeout(again)
       clearTimeout(settled)
       ro.disconnect()
       host.removeEventListener('animationend', ask)
@@ -126,16 +164,22 @@ export function Backdrop(): React.JSX.Element {
     <div ref={box} className={'bd' + (ready && under ? ' on' : '')} aria-hidden="true">
       {under && (
         <div className="bd-blur">
+          {prev?.map((l) => (
+            <Layer key={`p${keyOf(l)}`} layer={l} x={l.x - under.x} y={l.y - under.y} />
+          ))}
           {under.layers.map((l) => (
             <Layer
-              key={keyOf(l)}
+              // a retake is a new picture element over the old, so it fades in rather than swapping at once
+              key={`${under.gen}:${keyOf(l)}`}
               layer={l}
               x={l.x - under.x}
               y={l.y - under.y}
+              fade={!!prev}
               onReady={() => {
                 setReady(true)
                 box.current?.parentElement?.dispatchEvent(new Event('bd-frame'))
               }}
+              onShown={() => setPrev(null)}
             />
           ))}
         </div>
@@ -148,12 +192,17 @@ function Layer({
   layer,
   x,
   y,
-  onReady
+  fade = false,
+  onReady,
+  onShown
 }: {
   layer: BackdropLayer
   x: number
   y: number
-  onReady: () => void
+  /** Fade in over the picture before it (a retake), then say so (`onShown`) so that one can go. */
+  fade?: boolean
+  onReady?: () => void
+  onShown?: () => void
 }): React.JSX.Element {
   return (
     <img
@@ -161,8 +210,10 @@ function Layer({
       alt=""
       draggable={false}
       decoding="sync"
+      className={fade ? 'bd-fade' : undefined}
       style={{ left: x, top: y, width: layer.width, height: layer.height }}
       onLoad={onReady}
+      onAnimationEnd={onShown}
     />
   )
 }
