@@ -184,12 +184,18 @@ export class CanvasService {
 
   // ---- thumbnails ----
 
-  /** The board is opening: bring in pictures from disk, take fresh ones of loaded tabs whose picture is old. */
-  async refreshThumbs(spaceId: number): Promise<void> {
+  /**
+   * The board is opening: bring in pictures from disk at once, then (`captureAfter` ms on) take fresh ones of loaded
+   * tabs whose picture is old. Only the captures wait for the board's entrance (they are GPU read-backs that cost it
+   * frames): reading the pictures waited too, so a card opened at once after a cold start (a split view, most of all)
+   * showed its name on a blank for most of a second, then its picture, then the page.
+   */
+  async refreshThumbs(spaceId: number, captureAfter = 0): Promise<void> {
     const { tabs } = this.deps
     // opened before the pictures are read in (that now takes turns): a board closed meanwhile clears it, and then
     // nothing is captured for it below
     this.opened = { spaceId, at: Date.now() }
+    this.capturesFrom = Date.now() + captureAfter
     const missing = tabs.canvasTabs(spaceId).filter((t) => !t.private && !t.tor && !t.hasThumb)
     // read a few at a time without blocking main: a board of 1000 tabs after a restart read them all while main waited
     const pause = slicer()
@@ -207,10 +213,14 @@ export class CanvasService {
       )
       await pause()
     }
+    const left = this.capturesFrom - Date.now()
+    if (left > 0) await new Promise((r) => setTimeout(r, left))
     await this.captureInView()
     this.cacheThumbs(spaceId)
   }
 
+  /** No captures before this (ms since epoch): the board's entrance is playing. */
+  private capturesFrom = 0
   /** The space whose board is open, and when it opened (pictures older than that are taken again in view). */
   private opened: { spaceId: number; at: number } | null = null
   private shown = new Set<number>()
@@ -229,7 +239,8 @@ export class CanvasService {
    * Cards scrolled to later get theirs then.
    */
   private async captureInView(): Promise<void> {
-    if (this.capturing) return
+    // not during the board's entrance (see refreshThumbs, which captures once it is over)
+    if (this.capturing || Date.now() < this.capturesFrom) return
     this.capturing = true
     const { tabs } = this.deps
     try {
@@ -524,8 +535,8 @@ export function registerCanvas(d: {
     if (!mine(e)) return
     boards++
     d.tabs.setCanvasMode(true)
-    // after the board's entrance: captures are GPU read-backs and would cost it frames
-    setTimeout(() => void svc.refreshThumbs(num(spaceId)), 700)
+    // pictures from disk now; captures after the board's entrance (GPU read-backs that would cost it frames)
+    void svc.refreshThumbs(num(spaceId), 700)
   })
   ipcMain.on('canvas:in-view', (e, spaceId: unknown, list: unknown) => {
     if (mine(e)) svc.inView(num(spaceId), ids(list).slice(0, 2000))

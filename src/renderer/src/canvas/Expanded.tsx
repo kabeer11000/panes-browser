@@ -200,7 +200,22 @@ export function Expanded({
         if (pic) setPaneShots((s) => ({ ...s, [id]: pic })) // a later picture of a pane replaces its earlier one
       })
   }, [layout])
-  const splitThumbs = useMemo(() => ({ ...thumbs, ...paneShots }), [thumbs, paneShots])
+  // Each pane keeps the picture it opened with until its page covers it: pages loading in a split (most of all after
+  // a cold start, on a slow laptop) were pictured again half-drawn, and the pane went from the card's picture to that
+  // one and then to the page, two swaps that read as flashes. A picture asked for here (paneShots) still replaces it.
+  const [pinned, setPinned] = useState<Record<number, string>>({})
+  const unpinned = (layout ? leaves(layout) : []).filter((id) => !pinned[id] && thumbs[id])
+  // (set while rendering, React's way of keeping what an earlier render saw: it renders again before painting)
+  if (unpinned.length)
+    setPinned((p) => {
+      const next = { ...p }
+      for (const id of unpinned) next[id] ??= thumbs[id]
+      return next
+    })
+  const splitThumbs = useMemo(
+    () => ({ ...thumbs, ...pinned, ...paneShots }),
+    [thumbs, pinned, paneShots]
+  )
   const { drag, start: startDrag } = useTabDrag(
     (id) => {
       if (id !== m.id) onSwitch?.(id)
