@@ -1025,26 +1025,21 @@ button {
   width: 100%;
   height: 100%;
 }
+/* Panes glide by position only; their size changes at once. Each pane's page follows its size, and a size glide
+   resized the page every frame (35 times for one unsplit): YouTube laid itself out for each and showed its new size
+   about a second late. Moved, a page is not laid out again. */
 .pane {
   position: absolute;
   top: 0;
   left: 0;
   transition:
     transform var(--dur-slow) var(--ease),
-    width var(--dur-slow) var(--ease),
-    height var(--dur-slow) var(--ease),
     filter var(--dur);
 }
 .panes.resizing .pane {
   transition: none;
 }
-/* During a drag the preview's panes glide by position only, on the compositor. The size glide laid out and painted
-   every pane each frame for a third of a second at every change of drop target (most of a drag's frames over 20 ms);
-   their size now changes at once. The pages are pictures meanwhile, and the real layout glides as before. */
 .panes.any-drag .pane {
-  transition:
-    transform var(--dur-slow) var(--ease),
-    filter var(--dur);
   will-change: transform;
 }
 .panes.any-drag .divider {
