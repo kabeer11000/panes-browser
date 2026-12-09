@@ -69,10 +69,12 @@ export function mirrorShim(
     this: MediaDevices,
     constraints?: MediaStreamConstraints
   ): Promise<MediaStream> {
+    // asked of main alongside the camera, not after it: with main busy (pages loading) that answer came late, and the
+    // page waited for it with its camera already open. No answer (the page is going away): the camera as it is.
+    const asked = constraints?.video ? bridge.mirror().catch(() => false) : null
     const stream = await original.call(this, constraints)
-    if (!constraints?.video || stream.getVideoTracks().length === 0) return stream
-    // no answer (the page is going away): the camera as it is
-    const on = await bridge.mirror().catch(() => false)
+    if (!asked || stream.getVideoTracks().length === 0) return stream
+    const on = await asked
     if (!on) return stream
     return new g.MediaStream(stream.getTracks().map((t) => (t.kind === 'video' ? flipped(t) : t)))
   }
