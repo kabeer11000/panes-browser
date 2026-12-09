@@ -167,6 +167,10 @@ export abstract class TabsEvents extends TabsLayout {
         tab.navUrl = null
         tab.shownPage = true
       }
+      // The icon stays as it was: Chromium tells of a page's icons only when they differ from the last page's, so a
+      // reload or another page of the same site (one repository to the next) brings no word, and clearing the icon as
+      // a navigation started left those tabs with none. A page with other icons (another site) tells of them.
+      tab.newPage = true
       // Panes' own pages (settings, history, downloads...) count as screens; never a web address
       const page = /^panes:\/\/([a-z-]{1,30})/i.exec(url)?.[1]
       if (page) this.onScreen?.('page:' + page.toLowerCase())
@@ -293,7 +297,11 @@ export abstract class TabsEvents extends TabsLayout {
       tab.notes = null
       if (!wc.getURL().startsWith('panes://error')) tab.failed = null
       tab.keyLock = false
-      if (!tab.private) this.deps.history.add(wc.getURL(), wc.getTitle())
+      if (!tab.private) {
+        this.deps.history.add(wc.getURL(), wc.getTitle())
+        // the icon kept from the page before is this one's too, unless the page tells of others (newPage)
+        if (tab.favicon) this.deps.history.updateMeta(wc.getURL(), { favicon: tab.favicon })
+      }
       this.lastFind = ''
       refresh()
     })
@@ -399,8 +407,6 @@ export abstract class TabsEvents extends TabsLayout {
       if (!details.isMainFrame || details.isSameDocument) return
       if (this.tryHttps(tab, wc, details.url)) return
       followIdentity(wc, this.identities(tab), details.url)
-      tab.favicon = null
-      tab.iconData = null
       // the tab's own mute goes with it; a muted site is silent in any tab, and leaving one is heard again
       if (siteKey(details.url) !== siteKey(wc.getURL())) tab.mute = muteAfterSiteChange(tab.mute)
       this.applyMute(tab, details.url)
@@ -430,10 +436,11 @@ export abstract class TabsEvents extends TabsLayout {
     wc.on('page-favicon-updated', (_e, favicons) => {
       // A page swapping one icon for another (not its first icon after loading) is drawing a badge into it.
       const next = favicons[0] ?? null
-      if (tab.favicon && next && next !== tab.favicon && !wc.isLoading()) {
+      if (tab.favicon && next && next !== tab.favicon && !tab.newPage && !wc.isLoading()) {
         tab.attention = noteFavicon(tab.attention, this.looking(id))
       }
       tab.favicon = next
+      tab.newPage = false
       if (!tab.private && !tab.tor) {
         this.deps.history.updateMeta(wc.getURL(), { favicon: tab.favicon })
         this.deps.favicons?.allow(next)
