@@ -274,6 +274,14 @@ export const Canvas = memo(function Canvas({
   /** The key that started typing into a selected shape or note (it is the first character). */
   const [firstKey, setFirstKey] = useState<string | null>(null)
   const [cmdOpen, setCmdOpen] = useState(false)
+  // the find and the menu belong to the board as it is shown: a card opened, or the board left for a page, puts them
+  // away (left open, the find sat over the open page's header and the preview's)
+  const away = !!expanded || phase !== 'open'
+  useEffect(() => {
+    if (!away) return
+    setQuick(null)
+    setCmdOpen(false)
+  }, [away])
   // the space chip's menu (spaces, and the steps that can be taken back): null while closed
   const [history, setHistory] = useState<Array<{ label: string; t: number }> | null>(null)
   const openHistory = (): void =>
