@@ -130,41 +130,68 @@
   }
 }
 
-/* A tab just opened behind the page (a link opened in the background): it springs into the row and an accent ring
-   pings round it twice, so a tab opened out of sight is not missed. Transform and opacity only; the pill measures
-   the slots by offsetLeft, which a transform leaves alone. */
+/* A tab just opened behind the page (a link opened in the background): it eases into the row, a soft accent wash
+   lights it and fades, and a small accent dot under it stays a moment longer (as the Dock marks an app that just
+   opened), so a tab opened out of sight is not missed. Opacity and transform only, all of it drawn once and faded:
+   nothing is painted again per frame, and the pill measures the slots by offsetLeft, which a transform leaves alone. */
 .cv-expand .cv-recent button.arrived {
-  position: relative;
-  animation: cv-recent-arrive 0.5s cubic-bezier(0.2, 1.35, 0.3, 1) backwards;
+  animation: cv-recent-arrive 0.55s var(--apple) backwards;
 }
-.cv-expand .cv-recent button.arrived::after {
+.cv-expand .cv-recent button.arrived::after,
+.cv-expand .cv-recent button.arrived::before {
   content: '';
   position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  box-shadow: 0 0 0 2px var(--accent);
-  opacity: 0;
   pointer-events: none;
-  animation: cv-recent-ping 0.7s ease-out 0.25s 2;
+  opacity: 0;
+}
+.cv-expand .cv-recent button.arrived::after {
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: cv-recent-wash 1.5s var(--apple) 0.15s;
+}
+.cv-expand .cv-recent button.arrived::before {
+  left: 50%;
+  bottom: -3px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: cv-recent-dot 1.75s var(--apple) 0.15s;
 }
 @keyframes cv-recent-arrive {
   from {
     opacity: 0;
-    transform: scale(0.4);
+    transform: translateY(3px) scale(0.94);
   }
 }
-@keyframes cv-recent-ping {
-  0% {
-    opacity: 0.95;
-    transform: scale(0.92);
+@keyframes cv-recent-wash {
+  18% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: scale(1.4);
+  }
+}
+@keyframes cv-recent-dot {
+  12%,
+  75% {
+    opacity: 0.9;
+    transform: none;
+  }
+  0% {
+    transform: scale(0);
+  }
+  100% {
+    opacity: 0;
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cv-expand .cv-recent button.arrived {
+  .cv-expand .cv-recent button.arrived,
+  .cv-expand .cv-recent button.arrived::before {
     animation: none;
   }
   .cv-expand .cv-recent button.arrived::after {

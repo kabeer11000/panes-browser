@@ -59,7 +59,7 @@ let hideTimer = 0
 const FOCUS_INSET = 14
 /** How long the header keeps a strip tab's name after the pointer leaves it (the gap to the next tab takes less). */
 const POINT_LEAVE_MS = 120
-/** How long a tab opened behind the page is announced in the recent row (its pop and two pings, preview.css). */
+/** How long a tab opened behind the page is announced in the recent row (its wash and dot, preview.css). */
 const ARRIVE_MS = 1900
 /** A popover over the live page waits at most this for a fresh picture of it to stand in (see the aside effect). */
 const ASIDE_FRESH_MS = 150
@@ -1032,7 +1032,7 @@ export function Expanded({
   // the recent strip: a tab of the split open here only moves the keyboard to its pane (the preview is not rebuilt,
   // nothing reloads); any other tab opens in the preview
   // Tabs opened behind this page (a link opened in the background) announce themselves in the recent row, as nothing
-  // else shows them: each pops in and pings for ARRIVE_MS. Only ones that come while this page is open.
+  // else shows them: each eases in and is marked for ARRIVE_MS. Only ones that come while this page is open.
   const [arrived, setArrived] = useState<ReadonlySet<number>>(() => new Set())
   const rowSeen = useRef<Set<number> | null>(null)
   const arriveTimers = useRef<number[]>([])
