@@ -24,6 +24,11 @@ export interface CanvasConnector {
   heads: ConnectorHeads
   /** A short text at the middle of the line ('' for none). */
   label: string
+  /**
+   * Drawn by Panes for a page opened from another (a link): a trail, shown only while one of its cards is selected,
+   * so a board of hundreds of pages is not covered in arrows. Lines drawn by hand never are.
+   */
+  trail?: true
 }
 export type Side = 'top' | 'right' | 'bottom' | 'left'
 export interface Pt {
@@ -503,7 +508,7 @@ export function addConnector(
   s: CanvasState,
   from: End,
   to: End,
-  style: { shape?: ConnectorShape; heads?: ConnectorHeads } = {}
+  style: { shape?: ConnectorShape; heads?: ConnectorHeads; trail?: boolean } = {}
 ): { state: CanvasState; id: string } | null {
   if (sameObject(from, to) || !exists(s, from) || !exists(s, to)) return null
   if (from.kind === 'point' && to.kind === 'point' && Math.hypot(to.x - from.x, to.y - from.y) < 8)
@@ -516,7 +521,8 @@ export function addConnector(
     to: { ...to },
     shape: style.shape ?? 'curved',
     heads: style.heads ?? 'end',
-    label: ''
+    label: '',
+    ...(style.trail ? { trail: true as const } : {})
   }
   return { state: { ...s, seq: s.seq + 1, connectors: [...connectorsOf(s), c] }, id }
 }
@@ -531,6 +537,8 @@ export function patchConnector(
   const next = { ...c, ...patch }
   if (patch.label !== undefined) next.label = cleanLabel(patch.label)
   if (next.shape === c.shape && next.heads === c.heads && next.label === c.label) return s
+  // a trail labelled or restyled is a line the person keeps: it shows always from now on
+  delete next.trail
   return { ...s, connectors: connectorsOf(s).map((x) => (x.id === id ? next : x)) }
 }
 
@@ -623,7 +631,8 @@ export function sanitizeConnectors(v: unknown): CanvasConnector[] {
       to,
       shape: SHAPES.includes(c.shape as ConnectorShape) ? (c.shape as ConnectorShape) : 'curved',
       heads: HEADS.includes(c.heads as ConnectorHeads) ? (c.heads as ConnectorHeads) : 'end',
-      label: typeof c.label === 'string' ? cleanLabel(c.label) : ''
+      label: typeof c.label === 'string' ? cleanLabel(c.label) : '',
+      ...(c.trail === true ? { trail: true as const } : {})
     })
   }
   return out

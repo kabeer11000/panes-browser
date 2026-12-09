@@ -210,6 +210,9 @@ export const BoardLayer = memo(function BoardLayer({
   /** The area around the screen sections, notes and drawings are mounted in on a large board (null: everywhere). */
   cull: Rect | null
 }): React.JSX.Element {
+  // the selected cards, whose trails (a link's arrow) show: ",1,2," (Connectors)
+  let trailsOf = ','
+  for (const k of sel) if (k.startsWith('c:')) trailsOf += k.slice(2) + ','
   // several things selected: one box round them (a group of drawings is outlined only as a whole)
   const many = s ? selectionBox(s, sel) : null
   // only sticky notes selected, none being written in: their bar
@@ -413,6 +416,7 @@ export const BoardLayer = memo(function BoardLayer({
           ref={conn}
           state={s}
           selected={selLinks}
+          trailsOf={trailsOf}
           editing={editing}
           fresh={freshLink}
           handles={tool === 'select' || tool === 'connector'}

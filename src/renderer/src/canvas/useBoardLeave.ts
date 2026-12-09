@@ -161,8 +161,12 @@ export function useBoardLeave({
       // right beside the page's card, in its section (shared/ai/canvas placeBeside)
       const next = placeBeside(s0, link.id, link.from)
       return (
-        addConnector(next, { kind: 'card', id: link.from }, { kind: 'card', id: link.id })?.state ??
-        next
+        addConnector(
+          next,
+          { kind: 'card', id: link.from },
+          { kind: 'card', id: link.id },
+          { trail: true }
+        )?.state ?? next
       )
     },
     []

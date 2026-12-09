@@ -375,3 +375,24 @@ describe('openerOf', () => {
     expect(openerOf({ ...s, cards: s.cards.filter((c) => c.id !== 1) }, 2)).toBeNull()
   })
 })
+
+describe('trails (the arrow of a page opened from another)', () => {
+  test('a trail is kept through a save and a load; a line drawn by hand is never one', () => {
+    const s = addConnector(board(), card(1), card(2), { trail: true })!.state
+    expect(connectorsOf(s)[0].trail).toBe(true)
+    expect(sanitizeConnectors(JSON.parse(JSON.stringify(connectorsOf(s))))[0].trail).toBe(true)
+    const drawn = addConnector(board(), card(1), card(2))!.state
+    expect('trail' in connectorsOf(drawn)[0]).toBe(false)
+    expect('trail' in sanitizeConnectors([{ ...connectorsOf(drawn)[0], trail: 'yes' }])[0]).toBe(
+      false
+    )
+  })
+  test('labelled or restyled, a trail becomes a line that always shows', () => {
+    const s = addConnector(board(), card(1), card(2), { trail: true })!.state
+    const id = connectorsOf(s)[0].id
+    expect(connectorsOf(patchConnector(s, id, { label: 'why' }))[0].trail).toBeUndefined()
+    expect(connectorsOf(patchConnector(s, id, { shape: 'elbow' }))[0].trail).toBeUndefined()
+    // a patch that changes nothing leaves it a trail
+    expect(connectorsOf(patchConnector(s, id, { label: '' }))[0].trail).toBe(true)
+  })
+})

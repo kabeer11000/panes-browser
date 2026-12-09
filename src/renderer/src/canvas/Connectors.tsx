@@ -61,6 +61,8 @@ interface Props {
   state: CanvasState
   /** Ids of the selected connectors. */
   selected: string[]
+  /** The selected cards' ids, as ",1,2," (a string, so this stays memoised): their trails show, no other trail. */
+  trailsOf?: string
   editing: string | null
   /** A connector just made: it draws itself in. */
   fresh: string | null
@@ -160,6 +162,7 @@ const NX: Record<Side, [number, number]> = {
 export const Connectors = memo(function Connectors({
   state,
   selected,
+  trailsOf = '',
   editing,
   fresh,
   handles,
@@ -251,10 +254,15 @@ export const Connectors = memo(function Connectors({
   // on a large board, the lines near the screen (and the selected, edited, new and hidden ones)
   const keepLine = (id: string): boolean =>
     sel.has(id) || editing === id || fresh === id || draft?.hide === id
+  // a trail (a link's arrow, drawn by Panes) only with one of its cards selected
+  const onCard = (e: End): boolean => e.kind === 'card' && trailsOf.includes(`,${e.id},`)
+  const showing = routes.filter(
+    ({ c }) => !c.trail || keepLine(c.id) || onCard(c.from) || onCard(c.to)
+  )
   const drawn =
-    area && routes.length >= CULL_LINKS
-      ? routes.filter(({ c, r }) => keepLine(c.id) || (!!r && overlaps(routeBox(r), area)))
-      : routes
+    area && showing.length >= CULL_LINKS
+      ? showing.filter(({ c, r }) => keepLine(c.id) || (!!r && overlaps(routeBox(r), area)))
+      : showing
   // what shows now, read back from the paths (a render writes only the props that changed, so a line written while
   // something moved may still show that): a follow writes only what differs from it. One pass over the lines
   // drawn, and only when the routes or the lines drawn changed.
