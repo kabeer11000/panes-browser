@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import * as Y from 'yjs'
-import { emptyState, type CanvasCard, type CanvasState } from '../ai/canvas'
+import {
+  emptyState,
+  OTHER_ID,
+  type CanvasCard,
+  type CanvasFrame,
+  type CanvasState
+} from '../ai/canvas'
 import { isMirror, mirrorId, readInto, samePage, withTabs, writeDiff } from './doc'
 import { sharingPaused } from '../ai/canvasItems'
 
@@ -56,7 +62,7 @@ describe('tabs shared as mirrors', () => {
       title: titles
     })
     // Ben's own tab is in the very same spot
-    const bens = withCards([card(3, 'https://b.example/', 40)])
+    const bens = withCards([card(3, 'https://b.example/', 40, { frame: null })])
     const seen = readInto(b, bens, 'ben')
     const own = seen.cards.find((c) => c.id === 3)!
     const theirs = seen.cards.find((c) => isMirror(c.id))!
@@ -423,5 +429,36 @@ describe('whose tab it is', () => {
     const seen = readInto(b, { ...emptyState('x'), hiddenMirrors: [hid] }, 'ben')
     expect(seen.cards.map((c) => c.id)).toEqual([mirrorId('ana:8')])
     expect(seen.hiddenMirrors).toEqual([hid])
+  })
+})
+
+describe('sections from a tidy on another computer', () => {
+  const frame = (id: string, extra: Partial<CanvasFrame> = {}): CanvasFrame => ({
+    id,
+    name: id,
+    kind: 'topic',
+    x: 0,
+    y: 0,
+    w: 600,
+    h: 400,
+    pinned: false,
+    ...extra
+  })
+
+  test("this computer's tabs whose section the other tidy removed go into Other; its empty sections are not shown here", () => {
+    const [a, b] = pair()
+    // the room had Ben's section f1; Ana's tidy replaced it with f9, over her own tabs (not shared)
+    writeDiff(a, null, { ...emptyState('a'), frames: [frame('f9'), frame('f8', { pinned: true })] })
+    const bens = {
+      ...emptyState('b'),
+      cards: [card(3, 'https://b.example/', 40, { shared: false, manual: false })]
+    }
+    const seen = readInto(b, bens, 'ben')
+    expect(seen.cards.find((c) => c.id === 3)!.frame).toBe(OTHER_ID)
+    expect(seen.frames.map((f) => f.id).sort()).toEqual(['f8', OTHER_ID].sort())
+    // still in the room: Ana keeps her sections
+    expect(b.getMap('frames').has('f9')).toBe(true)
+    // the same board each time it is read
+    expect(readInto(b, seen, 'ben').frames.map((f) => f.id)).toEqual(seen.frames.map((f) => f.id))
   })
 })

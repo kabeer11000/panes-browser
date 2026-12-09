@@ -257,6 +257,38 @@ export const dropIfEmpty = (s: CanvasState, id: string | null): CanvasState => {
 /** A section lost a member: it closes up (or goes, if it was made by tidy and is now empty). */
 export const closeUp = (s: CanvasState, id: string | null): CanvasState => dropIfEmpty(s, id)
 
+/**
+ * The board as this computer shows it, from what was saved or came from a shared space's room. A tab's card whose
+ * section is gone (someone else tidied a shared space: their tidy replaced the sections, and this computer's tabs,
+ * which never go to the room, were left pointing at none) goes into Other, not loose wherever it was. A section of
+ * the room's that holds nothing here (made by a tidy elsewhere, over tabs of that computer that are not shared) is
+ * not shown: it stays in the room, where it is the other computer's, and a tidy here never sees it to remove it.
+ * Sections made or kept by hand (pinned, the person's own) show empty as before.
+ */
+export function forThisBoard(s: CanvasState): CanvasState {
+  const had = new Set(s.frames.map((f) => f.id))
+  const lost = s.cards.filter((c) => c.id >= 0 && !c.private && c.frame && !had.has(c.frame))
+  let out = s
+  if (lost.length) {
+    const ids = new Set(lost.map((c) => c.id))
+    out = ensureFrame(
+      { ...s, cards: s.cards.map((c) => (ids.has(c.id) ? { ...c, frame: null } : c)) },
+      'other'
+    )
+    for (const c of lost) out = seat(out, c.id, OTHER_ID)
+  }
+  const bare = out.frames.filter(
+    (f) =>
+      f.kind === 'topic' &&
+      !f.pinned &&
+      members(out, f.id).length + memberNotes(out, f.id).length + memberMarks(out, f.id).length ===
+        0
+  )
+  if (!bare.length) return out
+  const gone = new Set(bare.map((f) => f.id))
+  return { ...out, frames: out.frames.filter((f) => !gone.has(f.id)) }
+}
+
 /** The first slot of a frame no card (other than `skip`) sits on, growing the frame when it is full. */
 export function freeSlot(
   s: CanvasState,

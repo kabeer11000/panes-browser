@@ -23,7 +23,8 @@ import {
   type CanvasCard,
   type CanvasFrame,
   type CanvasNote,
-  type CanvasState
+  type CanvasState,
+  forThisBoard
 } from '../ai/canvas'
 import { fileUrl, itemFor, sharingPaused, type CanvasItem } from '../ai/canvasItems'
 import type { CanvasMark } from '../ai/canvasMarks'
@@ -498,7 +499,7 @@ export function readInto(
       !(sharedEnd(k.from, sharedIds) && sharedEnd(k.to, sharedIds)) &&
       [k.from, k.to].some((e) => e.kind === 'card' && ownIds.has(e.id))
   )
-  return {
+  return forThisBoard({
     ...local,
     // this person's own Private frame stays theirs (it never goes to the room); one from another board is not shown
     frames: [
@@ -518,7 +519,7 @@ export function readInto(
       ...mirrors
     ],
     items
-  }
+  })
 }
 
 /** A page's address as far as "the same page" goes: no #part, no trailing slash, no "www.", any case of host. */

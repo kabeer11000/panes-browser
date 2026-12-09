@@ -11,6 +11,7 @@ import {
   clusterable,
   forDisk,
   hostClusters,
+  forThisBoard,
   liftSections,
   type CanvasState,
   type Group,
@@ -150,7 +151,7 @@ export class CanvasService {
 
   load(spaceId: number): { state: CanvasState | null; boot: string } {
     const s = this.boards.get(String(spaceId))
-    return { state: isState(s) ? liftSections(s) : null, boot: this.boot }
+    return { state: isState(s) ? forThisBoard(liftSections(s)) : null, boot: this.boot }
   }
 
   save(spaceId: number, state: unknown): void {
