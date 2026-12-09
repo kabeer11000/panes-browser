@@ -37,6 +37,7 @@ function Plain({ tab, noSpinner }: { tab: TabInfo; noSpinner?: boolean }): React
       // a private or Tor tab's icon is never kept on disk (main asks the site each time)
       src={tab.private || tab.tor ? tab.favicon : iconSrc(tab.favicon)}
       alt=""
+      draggable={false}
       onError={() => setFailed(tab.favicon)}
     />
   )

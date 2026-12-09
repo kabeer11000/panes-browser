@@ -255,12 +255,15 @@ function targetAt(
   }
 
   const scope = ctx.stage ? (document.querySelector(ctx.stage) ?? document) : document
-  for (const el of scope.querySelectorAll<HTMLElement>('.pane-hit[data-tab-id]')) {
+  const hits = scope.querySelectorAll<HTMLElement>('.pane-hit[data-tab-id]')
+  for (const el of hits) {
     const r = el.getBoundingClientRect()
     if (!within(r)) continue
     const tabId = Number(el.dataset.tabId)
     if (tabId === id) return { target: null, box: null } // dropping a pane on itself does nothing
-    const edge = edgeOf(x, y, r)
+    // on a page alone, its middle splits too (beside it, on the nearer side): replacing it only switched tabs
+    let edge = edgeOf(x, y, r)
+    if (edge === 'center' && hits.length === 1) edge = x < r.left + r.width / 2 ? 'left' : 'right'
     return { target: { kind: 'pane', tabId, edge }, box: boxFor(r, edge) }
   }
 
@@ -383,11 +386,20 @@ export function useTabDragStore(
         shown = next
         setDrag(next)
       }
+      // The browser's own drag of what was pressed (a tab's icon is an image, and images drag by default) took the
+      // pointer away mid-press: a "not allowed" cursor, the press cancelled, and the drag never came, or a tab
+      // switched to instead of split. Ours is the only drag while the button is down.
+      const noNative = (ev: DragEvent): void => ev.preventDefault()
       const up = (ev: globalThis.PointerEvent): void => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
         window.removeEventListener('pointercancel', up)
-        if (!dragging) return onClick(id, { shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey })
+        window.removeEventListener('dragstart', noNative, true)
+        // a cancelled press is not a click (it switched tabs when a drag was meant)
+        if (!dragging)
+          return ev.type === 'pointerup'
+            ? onClick(id, { shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey })
+            : undefined
         const { target } = targetAt(ev.clientX, ev.clientY, id, ctxRef.current())
         void (async () => {
           // a tab dropped in its list glides into its place first, then the new order is made
@@ -421,6 +433,7 @@ export function useTabDragStore(
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', up)
+      window.addEventListener('dragstart', noNative, true)
     },
     [onClick, setDrag]
   )
