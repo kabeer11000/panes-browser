@@ -8,6 +8,18 @@ const SETTLE_MS = 250
 const listeners = new Set<(moving: boolean) => void>()
 let moving = false
 let timer = 0
+/** The listeners still to be told of the settle, one task each (see boardMoved). */
+let settling: Array<(moving: boolean) => void> = []
+const settleChannel = new MessageChannel()
+const settleNext = (): void => {
+  if (settling.length) settleChannel.port2.postMessage(0)
+}
+settleChannel.port1.onmessage = () => {
+  const f = settling.shift()
+  if (!f || moving) return void (settling = [])
+  if (listeners.has(f)) f(false)
+  settleNext()
+}
 
 /** The board moved this frame (useViewport's paint). */
 export function boardMoved(): void {
@@ -18,7 +30,11 @@ export function boardMoved(): void {
   window.clearTimeout(timer)
   timer = window.setTimeout(() => {
     moving = false
-    for (const f of listeners) f(false)
+    // each listener in a task of its own: all in one, the settle held the window ~30 ms (several times that on a slow
+    // laptop) right as the board stopped, and a wheel or pinch starting again waited for all of it. One moving again
+    // meanwhile ends the round: the rest settle at the next stop (each takes `true` twice safely).
+    settling = [...listeners]
+    settleNext()
   }, SETTLE_MS)
 }
 
