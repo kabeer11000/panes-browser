@@ -98,6 +98,8 @@ import { useBoardRenderBits } from './useBoardRenderBits'
 import { BoardLayer } from './BoardLayer'
 import { useFarView } from './useFarView'
 import { farBridge } from './farBridge'
+import { stripItems } from '@shared/ai/previewBar'
+import type { CardModel } from './model'
 
 const openSettings = (): void => window.api.openInternal('settings')
 
@@ -1090,6 +1092,17 @@ export const Canvas = memo(function Canvas({
       : expanded.id
     : undefined
   const previewSplit = previewPanes(layout ? leaves(layout) : [], expandedTab)
+  /** One tab of the board's recent row. */
+  const boardStripTab = (r: CardModel): React.JSX.Element => (
+    <StripTab
+      key={r.id}
+      m={r}
+      tab={byId.get(r.id)}
+      on={false}
+      peek={peeks.get(r.id)}
+      onPick={openWaiting}
+    />
+  )
 
   return (
     <ShareMenuContext.Provider value={shareMenu}>
@@ -1559,18 +1572,19 @@ export const Canvas = memo(function Canvas({
                 />
                 {boardRow.length > 0 && (
                   <div className="cv-recent" role="tablist" aria-label="Recent tabs">
-                    {boardRow
-                      .flatMap((id) => modelFor({ id }) ?? [])
-                      .map((r) => (
-                        <StripTab
-                          key={r.id}
-                          m={r}
-                          tab={byId.get(r.id)}
-                          on={false}
-                          peek={peeks.get(r.id)}
-                          onPick={openWaiting}
-                        />
-                      ))}
+                    {/* a split's tabs as one joined pill, as in the preview's row */}
+                    {stripItems(
+                      boardRow.flatMap((id) => modelFor({ id }) ?? []),
+                      splitIds
+                    ).map((item) =>
+                      Array.isArray(item) ? (
+                        <span key="pair" className="cv-recent-pair">
+                          {item.map(boardStripTab)}
+                        </span>
+                      ) : (
+                        boardStripTab(item)
+                      )
+                    )}
                   </div>
                 )}
               </div>
