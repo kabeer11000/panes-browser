@@ -21,11 +21,10 @@ import {
   type YouTubeConfig
 } from './youtube'
 
-const ON = { blocking: true, cosmetic: true }
+const ON = { blocking: true }
 const cfgOf = (over: Partial<YouTubeConfig> = {}): YouTubeConfig => ({
   ...YOUTUBE_OFF,
   ads: true,
-  cosmetic: true,
   ...over
 })
 
@@ -291,22 +290,21 @@ describe('sanitizeYouTube', () => {
 
 describe('youtubeConfig', () => {
   test('nothing to do when the blocker is off and every option is at its default', () => {
-    expect(youtubeConfig(DEFAULT_SETTINGS, { blocking: false, cosmetic: true })).toBeNull()
+    expect(youtubeConfig(DEFAULT_SETTINGS, { blocking: false })).toBeNull()
   })
 
   test('the blocker alone turns the ad defences on', () => {
     expect(youtubeConfig(DEFAULT_SETTINGS, ON)).toEqual(cfgOf())
   })
 
-  test("a site that keeps its own elements keeps the ads' hiding off", () => {
-    expect(youtubeConfig(DEFAULT_SETTINGS, { blocking: true, cosmetic: false })?.cosmetic).toBe(
-      false
-    )
+  test("YouTube's ads are hidden even where the lists' element hiding is off for the site", () => {
+    expect(youtubeCss(youtubeConfig(DEFAULT_SETTINGS, ON)!)).toContain('ytd-ad-slot-renderer')
+    expect(youtubeCss(youtubeConfig(DEFAULT_SETTINGS, ON)!)).toContain('.ad-showing video')
   })
 
   test('an option alone is enough, without the blocker', () => {
     const s = { ...DEFAULT_SETTINGS, youtubeHideShorts: true }
-    const cfg = youtubeConfig(s, { blocking: false, cosmetic: true })
+    const cfg = youtubeConfig(s, { blocking: false })
     expect(cfg).toEqual({ ...YOUTUBE_OFF, hideShorts: true })
   })
 
@@ -318,7 +316,7 @@ describe('youtubeConfig', () => {
   })
 
   test('the hardware only changes auto, never a codec picked in Settings', () => {
-    const off = { blocking: false, cosmetic: true }
+    const off = { blocking: false }
     const soft = { av1: false, vp9: false }
     expect(youtubeConfig(DEFAULT_SETTINGS, off, soft)?.codec).toBe('h264')
     expect(youtubeConfig(DEFAULT_SETTINGS, off, { av1: true, vp9: true })).toBeNull()
@@ -330,7 +328,6 @@ describe('youtubeConfig', () => {
 describe('youtubeCss', () => {
   test('empty when nothing is hidden', () => {
     expect(youtubeCss(YOUTUBE_OFF)).toBe('')
-    expect(youtubeCss({ ...YOUTUBE_OFF, ads: true })).toBe('')
   })
 
   test('hides only what is asked for', () => {

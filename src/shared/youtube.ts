@@ -129,10 +129,13 @@ export function sanitizeYouTube(patch: Partial<Settings>): Partial<YouTubeSettin
 
 /** What a YouTube frame should do; sent at document start and again whenever a setting changes. */
 export interface YouTubeConfig {
-  /** Take ads out of the player's data and skip any that still start (the blocker is on for this page). */
+  /**
+   * Take ads out of the player's data, skip any that still start, and hide YouTube's ad slots, banners and upsells
+   * (the blocker is on for this page). The hiding is YouTube's own ad list, not the lists' element hiding: a site
+   * set to keep its own elements still has its ads hidden. Tied to that switch before, YouTube showed every ad card
+   * and the ad video itself to anyone who had turned element hiding off there.
+   */
   ads: boolean
-  /** Hide ad slots, banners and upsells (off when the site is set to keep its own elements). */
-  cosmetic: boolean
   hideShorts: boolean
   hideEndCards: boolean
   hideComments: boolean
@@ -146,7 +149,6 @@ export interface YouTubeConfig {
 /** What a page is told when the blocker and every option are off (also how a live page is switched off). */
 export const YOUTUBE_OFF: YouTubeConfig = {
   ads: false,
-  cosmetic: false,
   hideShorts: false,
   hideEndCards: false,
   hideComments: false,
@@ -164,12 +166,11 @@ export const YOUTUBE_OFF: YouTubeConfig = {
  */
 export function youtubeConfig(
   s: Settings,
-  site: { blocking: boolean; cosmetic: boolean },
+  site: { blocking: boolean },
   hw: HwDecode = ALL_HARDWARE
 ): YouTubeConfig | null {
   const cfg: YouTubeConfig = {
     ads: site.blocking,
-    cosmetic: site.blocking && site.cosmetic,
     hideShorts: s.youtubeHideShorts,
     hideEndCards: s.youtubeHideEndCards,
     hideComments: s.youtubeHideComments,
@@ -265,7 +266,7 @@ const COMMENTS_CSS = ['ytd-comments#comments', 'ytm-comment-section-renderer']
 /** The style sheet for a config (empty when nothing is hidden); every rule is `!important` so it wins. */
 export function youtubeCss(cfg: YouTubeConfig): string {
   const hide = [
-    ...(cfg.cosmetic ? AD_CSS : []),
+    ...(cfg.ads ? AD_CSS : []),
     ...(cfg.hideShorts ? SHORTS_CSS : []),
     ...(cfg.hideEndCards ? END_CARDS_CSS : []),
     ...(cfg.hideComments ? COMMENTS_CSS : [])
