@@ -48,6 +48,7 @@ import { YouTube } from './youtube'
 import { applyPerformance, offscreenTest, runningMode } from './performance'
 import { registerUiFx } from './uiFx'
 import { PowerWatch } from './power'
+import { uiEffects } from '@shared/power'
 import { registerSitePrefs } from './sitePrefs'
 import { FindFloat } from './findFloat'
 import { loadAi } from './ai/sdk'
@@ -331,9 +332,12 @@ function createWindow(): void {
   settings.onChange(() => power.recheck())
   // efficient mode and frosted glass, on every one of Panes' own pages (uiFx.ts); saving power lightens them too
   const uiFx = registerUiFx(() => ({
-    fx: runningMode() === 'efficient' || power.plan().lightFx ? 'low' : 'full',
+    ...uiEffects({
+      efficient: runningMode() === 'efficient',
+      lightFx: power.plan().lightFx,
+      glass: settings.get().frostedGlass
+    }),
     gpu: power.plan().gpu,
-    glass: settings.get().frostedGlass,
     tips: settings.get().tooltips,
     keys: settings.get().menuShortcuts,
     // efficient mode turns Panes' own animations off, as it does frosted glass

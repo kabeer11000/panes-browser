@@ -325,7 +325,7 @@ export function Settings(): React.JSX.Element {
             </Row>
             <Row
               label="Frosted glass"
-              hint="Bars, menus and popovers in every window become translucent, blurred behind. Off in efficient mode."
+              hint="Bars, menus and popovers become translucent, blurred behind, also on battery. Menus that open over a website stay solid, as a website cannot be blurred through. Off in efficient mode."
             >
               <Toggle
                 label="Frosted glass"

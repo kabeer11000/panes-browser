@@ -1,5 +1,30 @@
 import { describe, expect, test } from 'bun:test'
-import { integratedGpu, powerPlan, type PowerFacts } from './power'
+import { integratedGpu, powerPlan, uiEffects, type PowerFacts } from './power'
+
+describe('uiEffects (the frosted glass setting is kept)', () => {
+  test('frosted glass on shows on battery and on integrated graphics (the power watch does not override it)', () => {
+    expect(uiEffects({ efficient: false, lightFx: true, glass: true })).toEqual({
+      fx: 'full',
+      glass: true
+    })
+  })
+  test('only efficient mode turns it off', () => {
+    expect(uiEffects({ efficient: true, lightFx: false, glass: true })).toEqual({
+      fx: 'low',
+      glass: false
+    })
+  })
+  test('glass off: the power watch lightens the effects as before', () => {
+    expect(uiEffects({ efficient: false, lightFx: true, glass: false })).toEqual({
+      fx: 'low',
+      glass: false
+    })
+    expect(uiEffects({ efficient: false, lightFx: false, glass: false })).toEqual({
+      fx: 'full',
+      glass: false
+    })
+  })
+})
 
 const plugged: PowerFacts = {
   onBattery: false,

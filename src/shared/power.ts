@@ -38,6 +38,20 @@ export function powerPlan(f: PowerFacts): PowerPlan {
   }
 }
 
+/**
+ * How Panes' own pages look (main/uiFx.ts): `fx` low drops blur and other effects, `glass` is frosted glass. A setting
+ * the person chose wins over what the power watch decided by itself: frosted glass turned on shows, on battery and on
+ * integrated graphics alike, and only efficient mode (a mode chosen, which Settings names) turns it off. Before, the
+ * power watch quietly overrode it, so the toggle worked on some days and not on others.
+ */
+export function uiEffects(o: { efficient: boolean; lightFx: boolean; glass: boolean }): {
+  fx: 'low' | 'full'
+  glass: boolean
+} {
+  const glass = o.glass && !o.efficient
+  return { fx: o.efficient || (o.lightFx && !glass) ? 'low' : 'full', glass }
+}
+
 /** PCI vendor ids. */
 const INTEL = 0x8086
 const AMD = 0x1002
