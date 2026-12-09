@@ -1042,3 +1042,13 @@
 .cv-guides .gap.even text {
   stroke: var(--accent);
 }
+/* closing: the toolbar and the top bar come back as the card flies home, not once it has landed (they came a beat
+   after, a moment of bare board). Still not clickable until it has (data-closing stays only for the flight's own
+   frames while .reading is on). */
+.cv.reading[data-closing] .cv-bar {
+  opacity: 1;
+  translate: -50% 0;
+}
+.cv[data-closing] .cv-top.under {
+  opacity: 1;
+}
