@@ -437,7 +437,8 @@ export const Sidebar = memo(function Sidebar({
               title="Open web links and files in Panes"
             >
               <i />
-              <span>Make Panes your default browser</span>
+              {/* short enough for the narrowest sidebar: the long form was cut to "default bro..." */}
+              <span>Set as default browser</span>
             </button>
             <button
               type="button"
