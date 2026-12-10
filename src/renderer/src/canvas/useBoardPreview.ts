@@ -123,7 +123,15 @@ export function useBoardPreview({
   const named = (id: number): boolean => pageIds.has(id) && cardIds.has(id)
   // One row for the board and the preview that holds still (shared/ai/previewBar.ts stableRow): switching never
   // reorders it, a page opened from another sits right after it, the tab used longest ago makes room.
-  const row = stableRow(boardSeats, tabs, expanded?.id ?? null, named)
+  // the split counts as one seat and keeps all its tabs in the row (never one of them alone)
+  const row = stableRow(
+    boardSeats,
+    tabs,
+    expanded?.id ?? null,
+    named,
+    RECENT_ON_BOARD,
+    layout ? leaves(layout) : []
+  )
   if (row.join(',') !== boardSeats.join(',')) setBoardSeats(row)
   // the board shows no private or Tor tab in its row (the preview, open on one, does)
   const boardWant = row.filter((id) => {

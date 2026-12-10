@@ -176,6 +176,24 @@ describe('stableRow (one row for the board and the preview, holding still)', () 
     expect(stableRow([], base, 3, all)).toEqual([3, 1, 2, 4, 5])
     expect(stableRow([], base, null, all)).toEqual([1, 2, 3, 4, 5])
   })
+  test('a split takes one seat and never loses one of its tabs', () => {
+    // 6 and 5 are the oldest; split, they rank as 5 (the more recent) and leave or stay together
+    expect(stableRow([], base, null, all, 5, [6, 5])).toEqual([1, 2, 3, 4, 6, 5])
+    let row = stableRow([], base, null, all, 5, [6, 5])
+    // using others pushes the split out as one, not one of its tabs
+    const t2 = base
+      .map((t) => (t.id === 4 ? { ...t, usedAt: 1 } : t))
+      .concat({ id: 7, usedAt: 100, openedAt: 100 })
+    row = stableRow(row, t2, 7, all, 5, [6, 5])
+    expect(row.includes(6)).toBe(row.includes(5))
+    // a split used just now stays whole while the row fills past it
+    const t3 = base.map((t) => (t.id === 6 ? { ...t, usedAt: 200 } : t))
+    row = stableRow([1, 2, 3, 4, 5], t3, 6, all, 5, [6, 5])
+    expect(row.filter((id) => id === 6 || id === 5)).toEqual([6, 5])
+    expect(row.length).toBe(6)
+    // a split with one tab not on the board is just that tab
+    expect(stableRow([], base, null, (id) => id !== 6, 5, [6, 5])).toEqual([1, 2, 3, 4, 5])
+  })
   test('pinned tabs come first, in tab order, and the rest share the seats left', () => {
     const tabs = base.map((t) => (t.id === 5 || t.id === 6 ? { ...t, pinned: true } : t))
     expect(stableRow([], tabs, 3, all)).toEqual([5, 6, 3, 1, 2])

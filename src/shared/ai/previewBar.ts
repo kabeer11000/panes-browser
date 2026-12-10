@@ -132,19 +132,52 @@ export interface RowTab extends RecentTab {
  * - Past `n`, the tab used longest ago leaves; never the open one, nor one placed just now.
  * - A seat freed (a tab closed) goes to the next most recent tab, at the end.
  * - Pinned tabs come first, in the tabs' order, and stay; the rest share the seats left (the open tab always has one).
+ * - A split (`split`, its panes in order) takes one seat, as recent as its most recent tab, and comes back as all its
+ *   tabs together: the row may run past `n` by the split's extra tabs, but never keeps one of its tabs without the
+ *   others (counted one by one, the split's older tab was the one to leave, and its partner stayed alone).
  */
 export function stableRow(
   prev: readonly number[],
   tabs: readonly RowTab[],
   open: number | null,
   onBoard: (id: number) => boolean,
-  n = RECENT_ON_BOARD
+  n = RECENT_ON_BOARD,
+  split: readonly number[] = []
+): number[] {
+  const members = split.filter((id) => onBoard(id) && tabs.some((t) => t.id === id))
+  if (members.length < 2) return seatRow(prev, tabs, open, onBoard, n)
+  const head = members[0]
+  const folded = new Set(members.slice(1))
+  const mine = tabs.filter((t) => members.includes(t.id))
+  const seat: RowTab = {
+    ...tabs.find((t) => t.id === head)!,
+    usedAt: Math.max(...mine.map((t) => t.usedAt)),
+    openedAt: Math.max(...mine.map((t) => t.openedAt ?? 0)),
+    pinned: mine.some((t) => t.pinned)
+  }
+  const fold = (id: number): number => (folded.has(id) ? head : id)
+  const row = seatRow(
+    [...new Set(prev.map(fold))],
+    tabs.filter((t) => !folded.has(t.id)).map((t) => (t.id === head ? seat : t)),
+    open === null ? null : fold(open),
+    onBoard,
+    n
+  )
+  return row.flatMap((id) => (id === head ? members : [id]))
+}
+
+function seatRow(
+  prev: readonly number[],
+  tabs: readonly RowTab[],
+  open: number | null,
+  onBoard: (id: number) => boolean,
+  n: number
 ): number[] {
   const pins = tabs.filter((t) => t.pinned && onBoard(t.id)).map((t) => t.id)
   if (pins.length > 0) {
     const pinned = new Set(pins)
     const openRest = open !== null && !pinned.has(open) ? open : null
-    const rest = stableRow(
+    const rest = seatRow(
       prev.filter((id) => !pinned.has(id)),
       tabs.filter((t) => !t.pinned),
       openRest,
