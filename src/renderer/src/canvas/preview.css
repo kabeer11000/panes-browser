@@ -130,28 +130,29 @@
   }
 }
 
-/* A tab just opened behind the page (a link opened in the background): it eases into the row, a soft accent wash
-   lights it and fades, and a small accent dot under it stays a moment longer (as the Dock marks an app that just
-   opened), so a tab opened out of sight is not missed. Opacity and transform only, all of it drawn once and faded:
-   nothing is painted again per frame, and the pill measures the slots by offsetLeft, which a transform leaves alone. */
+/* A tab just opened behind the page (a link opened in the background): it eases into the row under a soft accent wash
+   that fades. Its accent dot (unseen, below) pops in with it and stays until the tab is opened, as an unread mark: a
+   tab opened out of sight is not missed, without anything flashing. Opacity and transform only, drawn once: nothing
+   is painted again per frame, and the pill measures the slots by offsetLeft, which a transform leaves alone. */
 .cv-expand .cv-recent button.arrived {
   animation: cv-recent-arrive 0.55s var(--apple) backwards;
 }
-.cv-expand .cv-recent button.arrived::after,
-.cv-expand .cv-recent button.arrived::before {
+.cv-expand .cv-recent button.arrived::after {
   content: '';
   position: absolute;
   pointer-events: none;
   opacity: 0;
-}
-.cv-expand .cv-recent button.arrived::after {
   inset: 0;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 60%, transparent);
   animation: cv-recent-wash 1.5s var(--apple) 0.15s;
 }
-.cv-expand .cv-recent button.arrived::before {
+/* never opened yet (board and preview rows alike): the dot stays until the tab is first shown */
+.cv-recent button.unseen::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
   left: 50%;
   bottom: -3px;
   width: 4px;
@@ -159,7 +160,9 @@
   margin-left: -2px;
   border-radius: 50%;
   background: var(--accent);
-  animation: cv-recent-dot 1.75s var(--apple) 0.15s;
+}
+.cv-recent button.arrived.unseen::before {
+  animation: cv-recent-dot 0.4s var(--apple) 0.15s backwards;
 }
 @keyframes cv-recent-arrive {
   from {
@@ -176,22 +179,13 @@
   }
 }
 @keyframes cv-recent-dot {
-  12%,
-  75% {
-    opacity: 0.9;
-    transform: none;
-  }
-  0% {
+  from {
     transform: scale(0);
-  }
-  100% {
-    opacity: 0;
-    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .cv-expand .cv-recent button.arrived,
-  .cv-expand .cv-recent button.arrived::before {
+  .cv-recent button.arrived.unseen::before {
     animation: none;
   }
   .cv-expand .cv-recent button.arrived::after {

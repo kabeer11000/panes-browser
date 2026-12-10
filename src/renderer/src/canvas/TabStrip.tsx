@@ -50,7 +50,7 @@ export function StripTab({
   on: boolean
   /** The tab just left for the open one: a brief highlight as the preview comes, so you see where it went. */
   came?: boolean
-  /** Just opened behind the page (a link opened in the background): it pops in and pings, so it is not missed. */
+  /** Just opened behind the page (a link opened in the background): it eases in under a brief accent wash. */
   arrived?: boolean
   peek?: string
   onPick: (id: number) => void
@@ -65,13 +65,16 @@ export function StripTab({
     (m.attnNew ? `${name}, ${m.attnCount || 'something'} new` : name) +
     doing.map((d) => `, ${d}`).join('')
   const shareMenu = useShareMenu()
+  // opened this run and never on screen yet (a link opened in the background): a dot stays under it until it is opened
+  const unseen = !on && !!tab && tab.openedAt > 0 && tab.usedAt === 0
+  const state = on ? 'on' : arrived ? 'arrived' : came ? 'came' : ''
   return (
     <button
       type="button"
       role="tab"
       data-rid={m.id}
       aria-selected={on}
-      className={on ? 'on' : arrived ? 'arrived' : came ? 'came' : undefined}
+      className={[state, unseen ? 'unseen' : ''].filter(Boolean).join(' ') || undefined}
       title={onHover ? undefined : peek ? `${name}: ${peek}` : name}
       aria-label={said}
       onPointerEnter={onHover ? () => onHover(m) : undefined}
