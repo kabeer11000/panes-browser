@@ -903,7 +903,6 @@ export abstract class TabsEvents extends TabsLayout {
       else if (k === 'pagedown') this.moveActive(1)
       else if (k === 'pageup') this.moveActive(-1)
       else if (k === 'tab') this.send('ui:stack-wheel', -STACK_STEP)
-      else if (k === 'a') this.command('toggle-taskview')
       else if (k === 'p') this.onPrint?.(true)
       else if (k === 'e') this.runAction('reader')
       else if (k === 'y') this.runAction('ask-selection')

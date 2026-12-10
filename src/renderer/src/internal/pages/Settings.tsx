@@ -932,7 +932,6 @@ export function Settings(): React.JSX.Element {
               ['Ctrl+L', 'Address bar'],
               ['Ctrl+\\', 'Split view'],
               ['Alt+Shift+Arrows', 'Move focused pane'],
-              ['Ctrl+Shift+A', 'All tabs'],
               ['Ctrl+Shift+Space', 'Panes view (stays open)'],
               ['Ctrl+Shift+N', 'New private tab'],
               ['Ctrl+Shift+D', 'Save all tabs as a session'],

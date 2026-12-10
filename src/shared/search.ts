@@ -234,12 +234,6 @@ export const ACTIONS: SearchAction[] = [
     shortcut: 'Ctrl+Shift+Delete'
   },
   {
-    id: 'grid',
-    title: 'Tab overview',
-    keywords: 'tab overview grid task view all tabs',
-    shortcut: 'Ctrl+Shift+A'
-  },
-  {
     id: 'stack',
     title: 'Tab stack',
     keywords: 'tab stack switch recent tabs flip',
