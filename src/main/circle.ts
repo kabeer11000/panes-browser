@@ -101,6 +101,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden;cursor:crosshair;user-select:none;
   font:13px/1.35 var(--font);letter-spacing:-.011em;color:var(--fg);-webkit-font-smoothing:antialiased}
 #shot{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+/* no picture yet (a right-button loop brings the overlay up before one is taken): nothing, not a broken-image icon */
+img:not([src]){visibility:hidden}
 /* the page stays itself while drawing: a faint shade only, never a dark wash */
 #dim{position:absolute;inset:0;background:rgb(0 0 0/.06);transition:background .25s var(--smooth)}
 body.picked #dim,body.boxing #dim{background:transparent}
