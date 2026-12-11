@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import './glow.css'
+import '@shared/glow.css'
 
 /**
  * The shortest time the light is up once it comes on: its arrival (~0.7 s, glow.css) and a beat after. Work that ends
