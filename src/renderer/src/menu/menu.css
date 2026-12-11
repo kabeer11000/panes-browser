@@ -11,3 +11,8 @@ body,
   border-radius: 0;
   background: transparent;
 }
+/* the board's top fade and dim layer belong to the board, not to a menu drawn over a page */
+.cv.menu-host::before,
+.cv.menu-host::after {
+  display: none;
+}
