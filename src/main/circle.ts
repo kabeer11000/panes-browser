@@ -9,6 +9,8 @@ import {
   type WebContents
 } from 'electron'
 import { randomBytes } from 'crypto'
+import { writeFile } from 'fs/promises'
+import { basename } from 'path'
 import {
   boxOf,
   boxPolygon,
@@ -53,10 +55,14 @@ interface Deps {
   ask: (text: string) => void
   /** AI is on (else the bar has no Ask). */
   aiOn: () => boolean
+  /** A free path for a new file of this name in the download folder. */
+  savePath: (name: string) => string
 }
 
-type Action = 'copy' | 'search' | 'lens' | 'ask' | 'hide'
-type Offer = { action: Action; q?: string } | { pts: Pt[] } | null
+type Action = 'copy' | 'shot' | 'save' | 'search' | 'lens' | 'ask' | 'hide'
+/** `box`: drawn as a rectangle in Box mode, kept exactly as drawn (a screenshot), not snapped to what it caught. */
+type Picked = { pts: Pt[]; box?: boolean }
+type Offer = { action: Action; q?: string } | Picked | null
 
 // The overlay: a page of its own (no bundle, no preload), driven from here with executeJavaScript. Each call that
 // waits for the person returns a promise that settles when they act; Esc settles it with null.
@@ -65,15 +71,19 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden;cursor:crosshair;user-select:none;
   font:13px/1.35 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
 #shot{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
-#dim{position:absolute;inset:0;background:rgb(8 8 14/.38);transition:background .25s}
+#dim{position:absolute;inset:0;background:rgb(8 8 14/.16);transition:background .25s}
 body.picked #dim{background:transparent}
-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-#veil{fill:rgb(8 8 14/.5);opacity:0;transition:opacity .25s}
-body.picked #veil{opacity:1}
+#ink{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#veil{fill:rgb(8 8 14/.42);opacity:0;transition:opacity .25s}
+body.picked #veil,body.boxing #veil{opacity:1}
+body.boxing #dim{background:transparent}
+/* Box mode is a screenshot: square-ish corners, kept as drawn */
+body.box #lift{border-radius:4px}
+body.box #ring{border-radius:5px}
 #stroke,#glow{fill:none;stroke:url(#g);stroke-linecap:round;stroke-linejoin:round;transition:opacity .2s}
 #stroke{stroke-width:3.5}
 /* the glow: a wide faint stroke under the ink, not a filter (a filter re-rasterised the whole stroke every frame) */
-#glow{stroke-width:16;stroke-opacity:.22}
+#glow{stroke-width:9;stroke-opacity:.16}
 body.picked #stroke{fill:rgb(255 255 255/.04)}
 body.lifted #stroke,body.lifted #glow{opacity:0}
 /* what was caught: a ring that springs from the loop onto it, and the page under it lifted a little */
@@ -91,12 +101,13 @@ body.on #glowedge{opacity:1}
 body.inking #glowedge{opacity:.7}
 body.picked #glowedge{opacity:.28}
 .e{position:absolute;overflow:hidden}
-.e.t,.e.b{left:0;right:0;height:64px}
-.e.l,.e.r{top:0;bottom:0;width:64px}
-.e.t{top:0;-webkit-mask:linear-gradient(#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
-.e.b{bottom:0;-webkit-mask:linear-gradient(to top,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
-.e.l{left:0;-webkit-mask:linear-gradient(to right,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
-.e.r{right:0;-webkit-mask:linear-gradient(to left,#000 0 2px,rgb(0 0 0/.5) 4px,transparent)}
+/* a 2px line of colour with a short soft fade inward: wide bands met in the corners as blotches */
+.e.t,.e.b{left:0;right:0;height:22px}
+.e.l,.e.r{top:0;bottom:0;width:22px}
+.e.t{top:0;-webkit-mask:linear-gradient(#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
+.e.b{bottom:0;-webkit-mask:linear-gradient(to top,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
+.e.l{left:0;-webkit-mask:linear-gradient(to right,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
+.e.r{right:0;-webkit-mask:linear-gradient(to left,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
 .e i{position:absolute;will-change:transform}
 .e.t i,.e.b i{top:0;bottom:0;left:0;width:200%;
   background:linear-gradient(90deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff)}
@@ -112,15 +123,22 @@ body.on .e.l i{animation:flowy 7s linear infinite reverse}
 .mat{background:rgb(28 28 34/.9);
   box-shadow:0 24px 64px rgb(0 0 0/.5),0 4px 14px rgb(0 0 0/.28),inset 0 0 0 .5px rgb(255 255 255/.18),
     inset 0 1px 0 rgb(255 255 255/.07)}
-#hint{position:absolute;left:50%;top:18px;translate:-50% 0;display:flex;align-items:center;gap:9px;
-  padding:7px 7px 7px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;font-weight:500}
+#hint{position:absolute;left:50%;top:16px;translate:-50% 0;display:flex;align-items:center;gap:8px;
+  padding:5px 5px 5px 12px;border-radius:999px;white-space:nowrap;font-weight:500;cursor:default;transition:opacity .15s}
+#hint{box-shadow:0 6px 20px rgb(0 0 0/.3),inset 0 0 0 .5px rgb(255 255 255/.18),inset 0 1px 0 rgb(255 255 255/.07)}
+#hint>span{color:rgb(255 255 255/.86)}
+#modes{display:flex;padding:2px;border-radius:999px;background:rgb(255 255 255/.07);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.1)}
+#modes button{padding:5px 10px;border-radius:999px;font-size:12.5px;color:rgb(255 255 255/.66)}
+#modes button[aria-pressed=true]{background:rgb(255 255 255/.14);color:#fff}
+#rect{position:absolute;display:none;pointer-events:none;border-radius:2px;box-shadow:0 0 0 1.5px #fff,0 0 0 3px rgb(122 162 255/.55)}
+#rect b{position:absolute;right:0;top:calc(100% + 6px);font:500 11px/1 inherit;padding:4px 6px;border-radius:6px;background:rgb(20 20 26/.88);color:rgb(255 255 255/.85)}
 #hint kbd{font:inherit;font-size:11.5px;color:rgb(255 255 255/.7);padding:2px 7px;border-radius:999px;
   background:rgb(255 255 255/.08);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.14)}
 .spark{width:16px;height:16px;flex:none}
 body.on #hint{animation:drop .5s cubic-bezier(.2,1.15,.3,1) both}
-body.inking #hint{opacity:0;transition:opacity .15s}
-body.inking:not(.picked) #dim{background:rgb(8 8 14/.14)}
-body.picked #hint{opacity:0;transition:opacity .2s}
+body.inking #hint,body.drawing #hint{opacity:0;pointer-events:none}
+body.inking:not(.picked) #dim{background:rgb(8 8 14/.08)}
+body.picked #hint{opacity:0;pointer-events:none}
 @keyframes drop{from{opacity:0;translate:-50% -14px;scale:.92}}
 /* reading what was caught: a colour wash passing over it */
 #scan{position:absolute;pointer-events:none;border-radius:12px;overflow:hidden;display:none}
@@ -128,7 +146,7 @@ body.picked #hint{opacity:0;transition:opacity .2s}
   background:linear-gradient(100deg,transparent 35%,rgb(122 162 255/.22) 44%,rgb(255 126 182/.26) 50%,rgb(255 179 107/.2) 56%,transparent 65%);
   animation:sweep 1.1s cubic-bezier(.45,0,.55,1) infinite}
 @keyframes sweep{from{transform:translateX(-66%)}to{transform:none}}
-#bar{position:absolute;display:none;width:min(460px,calc(100% - 24px));padding:6px;border-radius:22px;cursor:default}
+#bar{position:absolute;display:none;width:max-content;min-width:min(340px,calc(100% - 24px));max-width:min(640px,calc(100% - 24px));box-sizing:border-box;padding:6px;border-radius:22px;cursor:default}
 /* a hairline of the same colours round it */
 #bar::before{content:'';position:absolute;inset:-1px;border-radius:23px;padding:1px;pointer-events:none;opacity:.55;
   background:linear-gradient(120deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b);
@@ -146,8 +164,8 @@ body.picked #hint{opacity:0;transition:opacity .2s}
   background:linear-gradient(135deg,#7aa2ff,#c77dff 55%,#ff7eb6);
   transition:opacity .18s,scale .3s cubic-bezier(.2,1.15,.3,1)}
 #q.typed #go{opacity:1;scale:1;pointer-events:auto}
-#acts{display:flex;gap:2px;flex-wrap:wrap;padding:6px 2px 2px}
-button{font:inherit;color:rgb(255 255 255/.92);border:0;border-radius:12px;padding:8px 11px;cursor:pointer;
+#acts{display:flex;gap:0;flex-wrap:wrap;padding:6px 2px 2px}
+button{font:inherit;color:rgb(255 255 255/.92);border:0;border-radius:12px;padding:8px 10px;cursor:pointer;
   display:inline-flex;align-items:center;gap:7px;background:transparent;transition:background .12s,scale .2s cubic-bezier(.2,1.15,.3,1)}
 button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
 button:hover{background:rgb(255 255 255/.08)}
@@ -162,22 +180,22 @@ button[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <img id="shot" alt=""><div id="dim"></div>
-<svg><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<svg id="ink"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
 <stop offset="0" stop-color="#7aa2ff"/><stop offset=".35" stop-color="#c77dff"/><stop offset=".7" stop-color="#ff7eb6"/><stop offset="1" stop-color="#ffd166"/>
 <animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="3s" repeatCount="indefinite"/>
 </linearGradient><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
 <rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="glow"/><path id="stroke"/></svg>
 <div id="lift"><img alt=""></div><div id="ring"></div>
 <div id="glowedge"><div class="e t"><i></i></div><div class="e r"><i></i></div><div class="e b"><i></i></div><div class="e l"><i></i></div></div>
-<div id="hint" class="mat"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg>Circle or tap anything<kbd>Esc</kbd></div>
+<div id="hint" class="mat"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg><span id="hl">Circle or tap anything</span><div id="modes" role="group" aria-label="Selection"><button data-m="loop" aria-pressed="true">Circle</button><button data-m="box" aria-pressed="false">Box</button></div><kbd>Esc</kbd></div><div id="rect"><b></b></div>
 <div id="scan"></div>
 <div id="bar" class="mat" role="dialog" aria-label="Circle to interact"><div id="text"></div>
 <div id="q"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg><input id="qi" placeholder="Ask about this..." aria-label="Ask about this" spellcheck="false"><button id="go" aria-label="Ask"><svg viewBox="0 0 16 16" style="opacity:1"><path d="M8 12.5v-9M4 7l4-4 4 4"/></svg></button></div>
-<div id="acts"><button class="main" data-a="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>Search</button><button data-a="lens"><svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2"/><circle cx="8" cy="8" r="2.2"/></svg>Search image</button><button data-a="copy"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></svg>Copy</button><button data-a="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/><path d="m2.5 13.5 11-11"/></svg>Hide</button><button data-a="ask"><svg viewBox="0 0 16 16"><path d="M8 2c.3 2.6 1.6 4 4.2 4.3v.4C9.6 7 8.3 8.4 8 11h-.4C7.3 8.4 6 7 3.4 6.7v-.4C6 6 7.3 4.6 7.6 2zM12.3 10.5c.1 1 .6 1.6 1.7 1.7-1.1.2-1.6.7-1.7 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.1 1.6-.7 1.8-1.7z"/></svg>Ask AI</button><button id="x" data-a="close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div></div>
+<div id="acts"><button class="main" data-a="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>Search</button><button data-a="lens"><svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2"/><circle cx="8" cy="8" r="2.2"/></svg>Search image</button><button data-a="copy"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></svg>Copy text</button><button data-a="shot"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="6" cy="6.5" r="1.2"/><path d="m3 12 3.5-3.5 2.5 2.5 1.5-1.5L13.5 12"/></svg>Copy image</button><button data-a="save"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 12.5h10"/></svg>Save image</button><button data-a="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/><path d="m2.5 13.5 11-11"/></svg>Hide</button><button data-a="ask"><svg viewBox="0 0 16 16"><path d="M8 2c.3 2.6 1.6 4 4.2 4.3v.4C9.6 7 8.3 8.4 8 11h-.4C7.3 8.4 6 7 3.4 6.7v-.4C6 6 7.3 4.6 7.6 2zM12.3 10.5c.1 1 .6 1.6 1.7 1.7-1.1.2-1.6.7-1.7 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.1 1.6-.7 1.8-1.7z"/></svg>Ask AI</button><button id="x" data-a="close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div></div>
 <div id="toast" class="mat"><svg viewBox="0 0 16 16" style="width:16px;height:16px;fill:none;stroke:#9be29b;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="m3.5 8.5 3 3 6-7"/></svg><span id="tt"></span></div>
 <script>
 const $=(id)=>document.getElementById(id)
-let pts=[],drawing=false,waiter=null,pd='',loopBox=null
+let pts=[],drawing=false,waiter=null,pd='',loopBox=null,boxMode=false,o0=null
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 const SPRING='cubic-bezier(.2,1.15,.3,1)'
 const f=(q)=>q.x.toFixed(1)+' '+q.y.toFixed(1)
@@ -194,20 +212,38 @@ const drawInk=(close)=>{const v=close&&pts.length?pd+'L'+f(pts[pts.length-1])+'Z
 const unlift=()=>{document.body.classList.remove('lifted');for(const id of['lift','ring']){const el=$(id);el.style.display='none';for(const an of el.getAnimations())an.cancel()}}
 const settle=(v)=>{const w=waiter;waiter=null;if(w)w(v)}
 window.setShot=(url)=>{$('shot').src=url;$('lift').firstChild.src=url}
+// Circle (a loop, snapped to what it caught) or Box (an exact rectangle: a screenshot of just that)
+const setMode=(b)=>{boxMode=b;document.body.classList.toggle('box',b)
+  for(const el of document.querySelectorAll('#modes button'))el.setAttribute('aria-pressed',String((el.dataset.m==='box')===b))
+  $('hl').textContent=b?'Drag over an area':'Circle or tap anything'}
+$('modes').addEventListener('click',(e)=>{const m=e.target.closest('button')?.dataset.m;if(m)setMode(m==='box')})
+const rectOf=(a,b)=>({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),width:Math.abs(a.x-b.x),height:Math.abs(a.y-b.y)})
+const drawRect=(r)=>{at($('rect'),r);$('rect').firstChild.textContent=Math.round(r.width*devicePixelRatio)+' × '+Math.round(r.height*devicePixelRatio)}
 addEventListener('pointerdown',(e)=>{
-  if(e.button!==0||e.target.closest('#bar'))return
-  drawing=true;pts=[];loopBox=null;inkTo({x:e.clientX,y:e.clientY})
-  document.body.classList.remove('picked');unlift();$('bar').style.display='none';$('scan').style.display='none'
-  drawInk(false);document.body.setPointerCapture?.(e.pointerId)
+  if(e.button!==0||e.target.closest('#bar,#hint'))return
+  drawing=true;pts=[];loopBox=null
+  document.body.classList.remove('picked');document.body.classList.add('drawing');unlift();$('bar').style.display='none';$('scan').style.display='none'
+  $('rect').style.display='none';$('hole').setAttribute('d','')
+  if(boxMode){o0={x:e.clientX,y:e.clientY};pd='';drawInk(false)}else{inkTo({x:e.clientX,y:e.clientY});drawInk(false)}
+  document.body.setPointerCapture?.(e.pointerId)
 })
 addEventListener('pointermove',(e)=>{
   if(!drawing)return
+  if(boxMode){const r=rectOf(o0,{x:e.clientX,y:e.clientY});drawRect(r);$('hole').setAttribute('d',rr(r,2));document.body.classList.add('boxing');return}
   for(const c of e.getCoalescedEvents?.()??[e])inkTo({x:c.clientX,y:c.clientY})
   drawInk(false)
 })
-addEventListener('pointerup',()=>{
+addEventListener('pointerup',(e)=>{
   if(!drawing)return
-  drawing=false
+  drawing=false;document.body.classList.remove('drawing','boxing')
+  if(boxMode){
+    const r=rectOf(o0,{x:e.clientX,y:e.clientY})
+    // a click in Box mode picks the thing under it, as a tap does
+    if(r.width<6&&r.height<6){$('rect').style.display='none';settle({pts:[o0]});return}
+    pts=[{x:r.x,y:r.y},{x:r.x+r.width,y:r.y},{x:r.x+r.width,y:r.y+r.height},{x:r.x,y:r.y+r.height}]
+    $('hole').setAttribute('d',rr(r,2));document.body.classList.add('picked')
+    settle({pts,box:true});return
+  }
   drawInk(true);$('hole').setAttribute('d',d(pts,true))
   document.body.classList.add('picked')
   settle({pts})
@@ -217,11 +253,13 @@ const ask=()=>{const q=$('qi').value.trim();settle(q?{action:'ask',q}:{action:'s
 addEventListener('keydown',(e)=>{
   const open=$('bar').style.display==='block',inBox=e.target===$('qi')
   if(e.key==='Escape'){e.preventDefault();settle(null)}
+  else if((e.ctrlKey||e.metaKey)&&e.key==='s')e.preventDefault()
   else if(!open)return
   else if(e.key==='Enter'&&inBox){e.preventDefault();ask()}
   else if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();settle({action:'search'})}
   else if(inBox)return
-  else if((e.ctrlKey||e.metaKey)&&e.key==='c'){e.preventDefault();settle({action:'copy'})}
+  else if((e.ctrlKey||e.metaKey)&&e.key==='c'){e.preventDefault();settle({action:document.querySelector('[data-a=copy]').hidden?'shot':'copy'})}
+  else if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();settle({action:'save'})}
   else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();settle({action:'hide'})}
   // a letter typed anywhere in the bar goes to the box
   else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('q').hidden)$('qi').focus()
@@ -239,7 +277,7 @@ window.inkClose=()=>{drawInk(true);$('hole').setAttribute('d',d(pts,true));docum
 // shown again: its entrance plays anew
 window.show=()=>{document.body.classList.remove('on');void document.body.offsetWidth;document.body.classList.add('on')}
 // put away: nothing of this use is left for the next, and whatever waited on the person hears no
-window.reset=()=>{settle(null);pts=[];pd='';loopBox=null;drawing=false;unlift();document.body.className=''
+window.reset=()=>{settle(null);pts=[];pd='';loopBox=null;drawing=false;unlift();document.body.className='';setMode(boxMode);$('rect').style.display='none'
   $('shot').removeAttribute('src');$('lift').firstChild.removeAttribute('src')
   for(const id of['stroke','glow','hole'])$(id).setAttribute('d','');for(const id of['bar','scan','toast'])$(id).style.display='none'}
 // under the selection if it fits, else above it; says which, for the side it grows from
@@ -258,9 +296,10 @@ const rr=(b,r)=>{const x=b.x,y=b.y,w=b.width,h=b.height;r=Math.min(r,w/2,h/2)
   return'M'+(x+r)+' '+y+'H'+(x+w-r)+'A'+r+' '+r+' 0 0 1 '+(x+w)+' '+(y+r)+'V'+(y+h-r)+'A'+r+' '+r+' 0 0 1 '+(x+w-r)+' '+(y+h)
     +'H'+(x+r)+'A'+r+' '+r+' 0 0 1 '+x+' '+(y+h-r)+'V'+(y+r)+'A'+r+' '+r+' 0 0 1 '+(x+r)+' '+y+'Z'}
 // what was caught: the ink gives way to a ring that springs from the loop onto it, and that part of the page lifts
-window.outline=(b)=>{
-  const pad=4,o={x:b.x-pad,y:b.y-pad,width:b.width+pad*2,height:b.height+pad*2}
-  $('hole').setAttribute('d',rr(o,12))
+window.outline=(b,pad=4)=>{
+  $('rect').style.display='none'
+  const o={x:b.x-pad,y:b.y-pad,width:b.width+pad*2,height:b.height+pad*2}
+  $('hole').setAttribute('d',rr(o,pad?12:2))
   const lift=$('lift'),img=lift.firstChild
   at(lift,o);Object.assign(img.style,{left:-o.x+'px',top:-o.y+'px',width:innerWidth+'px',height:innerHeight+'px'})
   const ring=$('ring');at(ring,{x:o.x-2,y:o.y-2,width:o.width+4,height:o.height+4})
@@ -273,14 +312,15 @@ window.outline=(b)=>{
   lift.animate([{transform:'scale(1)'},{transform:'scale(1.015)'}],{duration:380,easing:SPRING,fill:'forwards'})
 }
 window.scan=(b)=>{loopBox=b;at($('scan'),b)}
-window.offer=(b,text,canAsk,canSearch,lensFirst)=>{
+window.offer=(b,text,canAsk,canSearch,lensFirst,boxed)=>{
   $('scan').style.display='none'
   $('text').textContent=text
   $('q').hidden=!canAsk||!text;$('qi').value='';$('q').classList.remove('typed')
   document.querySelector('[data-a=ask]').hidden=!canAsk||!text
   document.querySelector('[data-a=search]').hidden=!canSearch||!text
-  document.querySelector('[data-a=lens]').classList.toggle('main',lensFirst)
-  document.querySelector('[data-a=search]').classList.toggle('main',!lensFirst)
+  document.querySelector('[data-a=copy]').hidden=!text
+  const first=boxed?'shot':lensFirst?'lens':'search'
+  for(const el of $('acts').querySelectorAll('button[data-a]'))el.classList.toggle('main',el.dataset.a===first)
   const bar=$('bar');bar.style.display='block'
   const p=place(bar,b,bar.offsetWidth,bar.offsetHeight)
   // grows out of the selection's edge, from the point nearest it
@@ -526,7 +566,7 @@ export class CircleSearch {
     const js = <T>(code: string): Promise<T> => this.js<T>(code)
     const zoom = t.wc.getZoomFactor() || 1
     const canAsk = t.kind === 'normal' && this.d.aiOn()
-    let picked = await js<{ pts: Pt[] } | null>(inked ? 'inkClose()' : 'lasso()')
+    let picked = await js<Picked | null>(inked ? 'inkClose()' : 'lasso()')
     // the page is caught as it is once something is picked: what was circled holds still from here (the same pixels
     // as the live page under it, so nothing visibly changes)
     let shot: NativeImage | null = null
@@ -540,8 +580,9 @@ export class CircleSearch {
       }
       const pts = picked.pts
       const tap = isTap(pts)
+      const boxed = !!picked.box && !tap
       let box = boxOf(pts)
-      if (!tap) await js(`scan(${JSON.stringify(box)})`)
+      if (!tap && !boxed) await js(`scan(${JSON.stringify(box)})`)
       const poly = scalePts(tap ? boxPolygon(box) : pts, 1 / zoom)
       const at = tap
         ? { x: (box.x + box.width / 2) / zoom, y: (box.y + box.height / 2) / zoom }
@@ -554,7 +595,8 @@ export class CircleSearch {
         )
         .catch(() => ({ text: '', box: null }) as ReturnType<typeof regionTextInPage>)
       if (!live()) return
-      if (found.box) {
+      if (boxed) await js(`outline(${JSON.stringify(box)}, 0)`)
+      else if (found.box) {
         box = {
           x: (found.box.x + where.dx) * zoom,
           y: (found.box.y + where.dy) * zoom,
@@ -565,7 +607,7 @@ export class CircleSearch {
       }
       const text = found.text.trim()
       const offer = await js<Offer>(
-        `offer(${JSON.stringify(box)}, ${JSON.stringify(text.slice(0, 600))}, ${canAsk}, true, ${!!found.media || !text})`
+        `offer(${JSON.stringify(box)}, ${JSON.stringify(text.slice(0, 600))}, ${canAsk}, true, ${!!found.media || !text}, ${boxed})`
       )
       if (!offer || !live()) return
       if ('pts' in offer) {
@@ -596,16 +638,27 @@ export class CircleSearch {
           `(${hideInPage.toString()})(${JSON.stringify(where.poly)}, ${JSON.stringify(where.at)}, ${UNDO_MS})`
         )
         .catch(() => 0)
-    } else if (action === 'copy') {
-      if (text) await clipboard.writeText(text)
+    } else if (action === 'copy' || action === 'shot') {
+      const asText = action === 'copy' && !!text
+      if (asText) await clipboard.writeText(text)
       else
         await clipboard.write([
           new ClipboardItem({
             'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
           })
         ])
-      await js(`toast(${JSON.stringify(text ? 'Text copied' : 'Picture copied')})`)
+      await js(`toast(${JSON.stringify(asText ? 'Text copied' : 'Image copied')})`)
       await new Promise((r) => setTimeout(r, 650))
+    } else if (action === 'save') {
+      const path = this.d.savePath(shotName(new Date()))
+      const ok = await writeFile(path, image.toPNG()).then(
+        () => true,
+        () => false
+      )
+      await js(
+        `toast(${JSON.stringify(ok ? `Saved ${basename(path)}` : 'Could not save the image')})`
+      )
+      await new Promise((r) => setTimeout(r, 900))
     } else if (action === 'search') {
       this.close()
       // a Tor page's search stays in Tor, a private page's in a private tab
@@ -662,6 +715,12 @@ async function framed(wc: WebContents, poly: Pt[], at: Pt | null): Promise<Frame
     dx: f.x,
     dy: f.y
   }
+}
+
+/** "Screenshot 2026-12-12 at 01.03.27.png": sorts by time, no characters a file name cannot hold. */
+export function shotName(d: Date): string {
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `Screenshot ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}.png`
 }
 
 /** The part of the page picture inside `box` (window pixels of the view), at the picture's own resolution. */

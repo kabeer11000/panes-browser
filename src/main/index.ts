@@ -1195,7 +1195,8 @@ function createWindow(): void {
     target: () => tabs.circleTarget(),
     open: (input, kind) => tabs.openAs(input, kind),
     ask: (text) => tabs.askAi(text),
-    aiOn: () => settings.get().ai.enabled
+    aiOn: () => settings.get().ai.enabled,
+    savePath: (name) => downloads.pathFor(name)
   })
   tabs.onCircle = () => void circle.start()
   // a loop drawn with the right button over the page on screen, seen before the page has the mouse; circle acts only
