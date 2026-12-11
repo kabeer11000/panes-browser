@@ -18,7 +18,7 @@ const metadataFor = (chromeUa: string): UaMetadata | null =>
   chromeMetadata(chromeUa, process.platform, release(), process.arch, process.versions.chrome)
 
 /**
- * Two identities. By default Panes is what it is, Chromium with an Electron token: Cloudflare's bot checks
+ * Two identities. By default Panes is Chromium (no Electron token, which Snapchat and others refuse): Cloudflare's bot checks
  * pass it, and fail anything that claims to be Chrome without being it. A few sites (Google's sign-in)
  * refuse anything but Chrome, so those, and only those, get a full Chrome identity.
  *

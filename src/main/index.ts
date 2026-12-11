@@ -170,12 +170,10 @@ function requestDefaultBrowser(): void {
 }
 registerInternalScheme()
 
-/** The browser identity pages see, without the Electron and app-name tokens that make Google refuse sign-in. */
-/** What the session says by default: the browser as it is, minus the app's own name (Cloudflare and others read that as noise). */
-function plainUserAgent(): string {
-  return app.userAgentFallback.replace(new RegExp(`\\s${app.getName()}\\/\\S+`, 'i'), '')
-}
-
+/**
+ * The user agent every page sees: Chromium's own, without the Electron and app-name tokens (Snapchat, Google sign-in
+ * and others refuse a browser that names Electron), with only the major version, as Chrome reduces it.
+ */
 function chromeUserAgent(): string {
   return (
     app.userAgentFallback
@@ -257,9 +255,11 @@ function createWindow(): void {
   loadUi(uiDebug)
   mark('page-requested')
 
+  // every other session and worker too: nothing Panes loads names Electron
+  app.userAgentFallback = chromeUserAgent()
   const tabSession = session.fromPartition('persist:panes')
   // languages only: Chromium adds the q-values itself (given them too, the header read "en;q=0.9;q=0.9")
-  tabSession.setUserAgent(plainUserAgent(), 'en-US,en')
+  tabSession.setUserAgent(chromeUserAgent(), 'en-US,en')
   rewriteClientHints(tabSession, chromeUserAgent(), () => settings.get().privacySignal)
   serveInternalPages(tabSession)
   // Spell check follows the system language; if that is not one it has a dictionary for, use English.
@@ -268,7 +268,7 @@ function createWindow(): void {
 
   // Private tabs: an in-memory session (no `persist:` prefix), set up like the main one but never saving anything.
   const privateSession = session.fromPartition('private')
-  privateSession.setUserAgent(plainUserAgent(), 'en-US,en')
+  privateSession.setUserAgent(chromeUserAgent(), 'en-US,en')
   rewriteClientHints(privateSession, chromeUserAgent(), () => settings.get().privacySignal)
   serveInternalPages(privateSession)
   guardPrivateSession(privateSession, 'private')
