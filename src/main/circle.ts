@@ -27,6 +27,7 @@ import {
   type Pt
 } from '@shared/circle'
 import { raiseViews } from './chromeTheme'
+import GLOW_CSS from '@shared/glow.css?raw'
 import { hideInPage, UNDO_MS } from '@shared/circleHide'
 import type { TabKind } from '@shared/tabkind'
 
@@ -125,12 +126,15 @@ body.lifted #stroke,body.lifted #glow{opacity:0}
 /* Box mode is a screenshot: square corners, kept exactly as drawn */
 body.box #lift{border-radius:3px}
 body.box #ring{border-radius:5px}
-/* the window says what mode it is in: a thin accent rim round the page, fading in */
-#glowedge{position:absolute;inset:0;pointer-events:none;opacity:0;border-radius:inherit;
-  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 75%,transparent),inset 0 0 36px color-mix(in srgb,var(--accent) 16%,transparent);
-  transition:opacity .4s var(--smooth)}
-body.on #glowedge{opacity:1}
-body.picked #glowedge{opacity:.35}
+/* the window says what mode it is in: the board's AI light round the page (shared/glow.css, the same as Tidy's),
+   gliding in from beyond the edge; quieter once something is being drawn or was caught. Under the bars. */
+${GLOW_CSS}
+#glowedge{z-index:0;--radius-m:12px}
+body:not(.on) #glowedge{display:none}
+/* over the shaded page the wide haze turned milky: caught, only the line and a soft glow stay */
+body.picked #glowedge>i:nth-child(3){opacity:0}
+body.picked #glowedge>i:nth-child(2){opacity:.3}
+#hint,#bar,#toast,#rect,#scan,#lift,#ring{z-index:1}
 /* the material: Panes' frosted island, one hairline edge, one soft shadow */
 .mat{background:color-mix(in srgb,var(--popover-bg) var(--glass-alpha),transparent);backdrop-filter:var(--glass-blur);box-shadow:var(--float-shadow)}
 .ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -194,12 +198,14 @@ button[hidden]{display:none}
 #toast .ico{color:var(--accent);stroke-width:1.8}
 @keyframes rise{from{opacity:0;translate:-50% 10px;scale:.96}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Panes' own animations setting off: the same */
+[data-motion=off] *{animation:none!important;transition:none!important}
 </style>
 <img id="shot" alt=""><div id="dim"></div>
 <svg id="ink"><defs><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
 <rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="glow"/><path id="stroke"/></svg>
 <div id="lift"><img alt=""></div><div id="ring"></div>
-<div id="glowedge"></div>
+<div id="glowedge" class="cv-glow" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
 <div id="hint" class="mat"><svg class="ico" viewBox="0 0 16 16"><path d="M8 3c3.3 0 5.5 1.6 5.5 3.6S11.3 10.2 8 10.2 2.5 8.6 2.5 6.6 4.7 3 8 3z"/><path d="M5.4 9.8c-.6.9-.5 2 .3 2.6.9.6 1.4 1.4 1.1 2.1"/></svg><span id="hl">Circle or tap anything</span><div id="modes" role="group" aria-label="Selection"><button data-m="loop" aria-pressed="true">Circle</button><button data-m="box" aria-pressed="false">Box</button></div><kbd>Esc</kbd></div><div id="rect"><b></b></div>
 <div id="scan"></div>
 <div id="bar" class="mat" role="dialog" aria-label="Circle to interact"><div id="text"></div>
@@ -209,7 +215,8 @@ button[hidden]{display:none}
 <script>
 const $=(id)=>document.getElementById(id)
 let pts=[],drawing=false,waiter=null,pd='',loopBox=null,boxMode=false,o0=null
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+const osReduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+let reduce=osReduce
 const SPRING='cubic-bezier(.2,1.15,.3,1)'
 const f=(q)=>q.x.toFixed(1)+' '+q.y.toFixed(1)
 const d=(p,close)=>p.length?'M'+p.map(f).join('L')+(close?'Z':''):''
@@ -225,7 +232,9 @@ const drawInk=(close)=>{const v=close&&pts.length?pd+'L'+f(pts[pts.length-1])+'Z
 const unlift=()=>{document.body.classList.remove('lifted');for(const id of['lift','ring']){const el=$(id);el.style.display='none';for(const an of el.getAnimations())an.cancel()}}
 const settle=(v)=>{const w=waiter;waiter=null;if(w)w(v)}
 // the Panes window's own tokens (CircleSearch.theme): the space's colour, light or dark, glass on or off
-window.theme=(v,scheme)=>{const r=document.documentElement.style;for(const k in v)if(v[k])r.setProperty(k,v[k]);r.colorScheme=scheme}
+window.theme=(v,scheme,fx,motion)=>{document.documentElement.dataset.fx=fx;document.documentElement.dataset.motion=motion;reduce=osReduce||motion==='off';const r=document.documentElement.style;for(const k in v)if(v[k])r.setProperty(k,v[k]);r.colorScheme=scheme;document.documentElement.dataset.scheme=scheme}
+// drawing or caught: the light calms (glow.css's .calm)
+new MutationObserver(()=>$('glowedge').classList.toggle('calm',/inking|drawing|picked/.test(document.body.className))).observe(document.body,{attributes:true,attributeFilter:['class']})
 window.setShot=(url)=>{$('shot').src=url;$('lift').firstChild.src=url}
 // Circle (a loop, snapped to what it caught) or Box (an exact rectangle: a screenshot of just that)
 const setMode=(b)=>{boxMode=b;document.body.classList.toggle('box',b)
@@ -365,6 +374,8 @@ export class CircleSearch {
   /** Each use's number: a use that was closed (or replaced) does nothing more, nor closes the next one. */
   private gen = 0
   private running = false
+  /** The page the overlay is up over, as it was placed (follow). */
+  private over: Target | null = null
   /** A loop being drawn with the right button over the page (watch). */
   private ink: {
     gen: number
@@ -463,18 +474,24 @@ export class CircleSearch {
   }
 
   /**
-   * The window's design tokens as they are now (the space's colour, light or dark, glass on or off), read from its
+   * The window's design tokens as they are now (the space's colour, light or dark, glass on or off, efficient mode), read from its
    * interface so the overlay is drawn in the same material as Panes' menus and popovers; null if it cannot say.
    */
-  private async theme(): Promise<{ vars: Record<string, string>; scheme: string } | null> {
+  private async theme(): Promise<{
+    vars: Record<string, string>
+    scheme: string
+    fx: string
+    motion: string
+  } | null> {
     const ui = this.d.win.webContents
     if (ui.isDestroyed()) return null
     return (
       ui.executeJavaScript(
         `(() => { const s = getComputedStyle(document.body), vars = {}
           for (const k of ${JSON.stringify(THEME_VARS)}) vars[k] = s.getPropertyValue(k).trim()
-          return { vars, scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark' } })()`
-      ) as Promise<{ vars: Record<string, string>; scheme: string }>
+          const d = document.documentElement.dataset
+          return { vars, scheme: d.scheme === 'light' ? 'light' : 'dark', fx: d.fx === 'low' ? 'low' : '', motion: d.motion === 'off' ? 'off' : 'on' } })()`
+      ) as Promise<{ vars: Record<string, string>; scheme: string; fx: string; motion: string }>
     ).catch(() => null)
   }
 
@@ -485,8 +502,11 @@ export class CircleSearch {
     if (gen !== this.gen || this.d.win.isDestroyed()) return false
     view.setBounds(t.bounds)
     raiseViews(this.d.win, view)
+    this.over = t
     if (theme)
-      await this.js(`theme(${JSON.stringify(theme.vars)}, ${JSON.stringify(theme.scheme)})`)
+      await this.js(
+        `theme(${JSON.stringify(theme.vars)}, ${JSON.stringify(theme.scheme)}, ${JSON.stringify(theme.fx)}, ${JSON.stringify(theme.motion)})`
+      )
     await this.js('show()')
     if (gen !== this.gen) return false
     view.setVisible(true)
@@ -583,10 +603,34 @@ export class CircleSearch {
     }
   }
 
+  /**
+   * After every change of what the window shows (TabManager.onRefresh): the page the overlay is over went away, moved
+   * or changed size (the board's preview closed, another tab or a split came up, the sidebar slid), so the overlay,
+   * placed and pictured for it, is put away rather than left over whatever is there now.
+   */
+  follow(): void {
+    const was = this.over
+    if (!was || !this.running) return
+    const t = this.d.target()
+    const a = t?.bounds
+    const b = was.bounds
+    if (
+      !t ||
+      !a ||
+      t.wc !== was.wc ||
+      a.x !== b.x ||
+      a.y !== b.y ||
+      a.width !== b.width ||
+      a.height !== b.height
+    )
+      this.close()
+  }
+
   close(): void {
     this.gen++
     this.running = false
     this.ink = null
+    this.over = null
     const view = this.ov?.view
     if (!view || view.webContents.isDestroyed() || !view.getVisible()) return
     view.setVisible(false)

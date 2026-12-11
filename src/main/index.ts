@@ -1261,6 +1261,7 @@ function createWindow(): void {
     askSelection.sync() // the offer follows the page it was made for
     permissionManager.sync() // the same, and a question waiting for its tab shows once the tab is on screen
     sitePanel.refresh() // the open panel follows the tab as it navigates, loads, or starts capturing
+    circle.follow() // put away if the page it was over left the screen, moved or resized
   }
   // Answers changed or a page was told something: the open panel and any panes://settings page re-read them.
   permissionManager.onChange(() => {

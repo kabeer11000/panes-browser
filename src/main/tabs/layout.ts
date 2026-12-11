@@ -416,10 +416,13 @@ export abstract class TabsLayout extends TabsNavigation {
     if (open && !this.previewOpen) this.onScreen?.('preview')
     // another card (or none): the keyboard is back on the card's own page until a pane is clicked
     if (!open || tab !== this.previewTab) this.previewFocus = null
+    const changed = open !== this.previewOpen || (open ? tab : null) !== this.previewTab
     this.previewOpen = open
     this.previewTab = open ? tab : null
     // the preview opened on (or left) a private or Tor page: the window's colours change now, not with a later push
     if (this.boardKind() !== this.shownKind) this.refresh()
+    // the page on screen changed without a push: what follows it (circle to interact's overlay) hears now
+    else if (changed) this.onRefresh?.()
   }
 
   /**
