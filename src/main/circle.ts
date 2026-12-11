@@ -59,6 +59,27 @@ interface Deps {
   savePath: (name: string) => string
 }
 
+/** The interface's tokens the overlay is drawn with (shell.css), read live as it opens. */
+const THEME_VARS = [
+  '--popover-bg',
+  '--fg',
+  '--fg-dim',
+  '--fg-faint',
+  '--accent',
+  '--accent-fg',
+  '--field',
+  '--field-hover',
+  '--surface-hover',
+  '--surface-active',
+  '--float-shadow',
+  '--shadow-3',
+  '--glass-alpha',
+  '--glass-blur',
+  '--tip-bg',
+  '--tip-fg',
+  '--font'
+]
+
 type Action = 'copy' | 'shot' | 'save' | 'search' | 'lens' | 'ask' | 'hide'
 /** `box`: drawn as a rectangle in Box mode, kept exactly as drawn (a screenshot), not snapped to what it caught. */
 type Picked = { pts: Pt[]; box?: boolean }
@@ -67,132 +88,122 @@ type Offer = { action: Action; q?: string } | Picked | null
 // The overlay: a page of its own (no bundle, no preload), driven from here with executeJavaScript. Each call that
 // waits for the person returns a promise that settles when they act; Esc settles it with null.
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
-:root{color-scheme:dark;--a:#7aa2ff;--b:#c77dff;--c:#ff7eb6;--d:#ffd166}
+/* Panes' own design tokens (shell.css), dark by default; theme() puts the window's live values over these (the space's
+   colour, light or dark, frosted glass on or off), so the overlay is the same material as every menu and popover */
+:root{color-scheme:dark;--popover-bg:rgb(30 30 38);--fg:#f2f2f4;--fg-dim:rgb(242 242 244/.64);--fg-faint:rgb(242 242 244/.4);
+  --accent:#8b8bff;--accent-fg:#fff;--field:rgb(255 255 255/.06);--field-hover:rgb(255 255 255/.09);
+  --surface-hover:rgb(255 255 255/.085);--surface-active:rgb(255 255 255/.12);
+  --float-shadow:0 0 0 1px rgb(255 255 255/.1),0 1px 2px rgb(0 0 0/.2),0 3px 10px -2px rgb(0 0 0/.32);
+  --shadow-3:0 4px 14px rgb(0 0 0/.26),0 30px 80px -16px rgb(0 0 0/.66);
+  --glass-alpha:100%;--glass-blur:none;--tip-bg:rgb(52 52 58/.96);--tip-fg:#f5f5f7;
+  --font:Inter,'Inter Variable','Segoe UI Variable Text','SF Pro Text',system-ui,sans-serif;
+  --spring:cubic-bezier(.3,1.3,.5,1);--smooth:cubic-bezier(.22,1,.36,1)}
 html,body{margin:0;height:100%;overflow:hidden;cursor:crosshair;user-select:none;
-  font:13px/1.35 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+  font:13px/1.35 var(--font);letter-spacing:-.011em;color:var(--fg);-webkit-font-smoothing:antialiased}
 #shot{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
-#dim{position:absolute;inset:0;background:rgb(8 8 14/.16);transition:background .25s}
-body.picked #dim{background:transparent}
+/* the page stays itself while drawing: a faint shade only, never a dark wash */
+#dim{position:absolute;inset:0;background:rgb(0 0 0/.06);transition:background .25s var(--smooth)}
+body.picked #dim,body.boxing #dim{background:transparent}
 #ink{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-#veil{fill:rgb(8 8 14/.42);opacity:0;transition:opacity .25s}
+/* round what was caught, the rest of the page steps back */
+#veil{fill:rgb(0 0 0/.34);opacity:0;transition:opacity .25s var(--smooth)}
 body.picked #veil,body.boxing #veil{opacity:1}
-body.boxing #dim{background:transparent}
-/* Box mode is a screenshot: square-ish corners, kept as drawn */
-body.box #lift{border-radius:4px}
-body.box #ring{border-radius:5px}
-#stroke,#glow{fill:none;stroke:url(#g);stroke-linecap:round;stroke-linejoin:round;transition:opacity .2s}
-#stroke{stroke-width:3.5}
-/* the glow: a wide faint stroke under the ink, not a filter (a filter re-rasterised the whole stroke every frame) */
-#glow{stroke-width:9;stroke-opacity:.16}
-body.picked #stroke{fill:rgb(255 255 255/.04)}
+/* the ink: the accent, on a thin light halo so it reads over any page; a stroke, never a filter (re-rasterised the
+   whole stroke every frame) */
+#stroke,#glow{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .2s}
+#stroke{stroke:var(--accent);stroke-width:3}
+#glow{stroke:#fff;stroke-width:6;stroke-opacity:.85}
+body.picked #stroke{fill:color-mix(in srgb,var(--accent) 8%,transparent)}
 body.lifted #stroke,body.lifted #glow{opacity:0}
-/* what was caught: a ring that springs from the loop onto it, and the page under it lifted a little */
-#lift{position:absolute;display:none;overflow:hidden;border-radius:12px;pointer-events:none;
-  box-shadow:0 18px 50px rgb(0 0 0/.45),0 2px 8px rgb(0 0 0/.3)}
+/* what was caught: lifted a little off the page, an accent rim springing from the loop onto it */
+#lift{position:absolute;display:none;overflow:hidden;border-radius:12px;pointer-events:none;box-shadow:var(--shadow-3)}
 #lift img{position:absolute;left:0;top:0}
-#ring{position:absolute;display:none;pointer-events:none;border-radius:13px;padding:2px;
-  background:linear-gradient(120deg,var(--a),var(--b),var(--c),var(--d));
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
-  filter:drop-shadow(0 0 10px rgb(199 125 255/.55))}
-/* an edge glow: colour flowing round the window's edges, strongest at the edge and fading in. Only transforms and
-   opacity move (the compositor's work): the ring it replaces painted the whole window again every frame */
-#glowedge{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .6s cubic-bezier(.2,.8,.2,1)}
+#ring{position:absolute;display:none;pointer-events:none;border-radius:14px;
+  box-shadow:inset 0 0 0 2px var(--accent),0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+/* Box mode is a screenshot: square corners, kept exactly as drawn */
+body.box #lift{border-radius:3px}
+body.box #ring{border-radius:5px}
+/* the window says what mode it is in: a thin accent rim round the page, fading in */
+#glowedge{position:absolute;inset:0;pointer-events:none;opacity:0;border-radius:inherit;
+  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 75%,transparent),inset 0 0 36px color-mix(in srgb,var(--accent) 16%,transparent);
+  transition:opacity .4s var(--smooth)}
 body.on #glowedge{opacity:1}
-body.inking #glowedge{opacity:.7}
-body.picked #glowedge{opacity:.28}
-.e{position:absolute;overflow:hidden}
-/* a 2px line of colour with a short soft fade inward: wide bands met in the corners as blotches */
-.e.t,.e.b{left:0;right:0;height:22px}
-.e.l,.e.r{top:0;bottom:0;width:22px}
-.e.t{top:0;-webkit-mask:linear-gradient(#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
-.e.b{bottom:0;-webkit-mask:linear-gradient(to top,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
-.e.l{left:0;-webkit-mask:linear-gradient(to right,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
-.e.r{right:0;-webkit-mask:linear-gradient(to left,#000 0 2px,rgb(0 0 0/.22) 3px,transparent)}
-.e i{position:absolute;will-change:transform}
-.e.t i,.e.b i{top:0;bottom:0;left:0;width:200%;
-  background:linear-gradient(90deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff,#b98cff,#ff7eb6,#ffb36b,#7aa2ff)}
-.e.l i,.e.r i{left:0;right:0;top:0;height:200%;
-  background:linear-gradient(180deg,#ffb36b,#ff7eb6,#b98cff,#7aa2ff,#ffb36b,#ff7eb6,#b98cff,#7aa2ff,#ffb36b)}
-body.on .e.t i{animation:flowx 7s linear infinite}
-body.on .e.b i{animation:flowx 7s linear infinite reverse}
-body.on .e.r i{animation:flowy 7s linear infinite}
-body.on .e.l i{animation:flowy 7s linear infinite reverse}
-@keyframes flowx{from{transform:translateX(-50%)}to{transform:none}}
-@keyframes flowy{from{transform:translateY(-50%)}to{transform:none}}
-/* the material: dark glass, a hairline edge, a lit top edge, a deep soft shadow */
-.mat{background:rgb(28 28 34/.9);
-  box-shadow:0 24px 64px rgb(0 0 0/.5),0 4px 14px rgb(0 0 0/.28),inset 0 0 0 .5px rgb(255 255 255/.18),
-    inset 0 1px 0 rgb(255 255 255/.07)}
-#hint{position:absolute;left:50%;top:16px;translate:-50% 0;display:flex;align-items:center;gap:8px;
-  padding:5px 5px 5px 12px;border-radius:999px;white-space:nowrap;font-weight:500;cursor:default;transition:opacity .15s}
-#hint{box-shadow:0 6px 20px rgb(0 0 0/.3),inset 0 0 0 .5px rgb(255 255 255/.18),inset 0 1px 0 rgb(255 255 255/.07)}
-#hint>span{color:rgb(255 255 255/.86)}
-#modes{display:flex;padding:2px;border-radius:999px;background:rgb(255 255 255/.07);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.1)}
-#modes button{padding:5px 10px;border-radius:999px;font-size:12.5px;color:rgb(255 255 255/.66)}
-#modes button[aria-pressed=true]{background:rgb(255 255 255/.14);color:#fff}
-#rect{position:absolute;display:none;pointer-events:none;border-radius:2px;box-shadow:0 0 0 1.5px #fff,0 0 0 3px rgb(122 162 255/.55)}
-#rect b{position:absolute;right:0;top:calc(100% + 6px);font:500 11px/1 inherit;padding:4px 6px;border-radius:6px;background:rgb(20 20 26/.88);color:rgb(255 255 255/.85)}
-#hint kbd{font:inherit;font-size:11.5px;color:rgb(255 255 255/.7);padding:2px 7px;border-radius:999px;
-  background:rgb(255 255 255/.08);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.14)}
-.spark{width:16px;height:16px;flex:none}
-body.on #hint{animation:drop .5s cubic-bezier(.2,1.15,.3,1) both}
-body.inking #hint,body.drawing #hint{opacity:0;pointer-events:none}
-body.inking:not(.picked) #dim{background:rgb(8 8 14/.08)}
-body.picked #hint{opacity:0;pointer-events:none}
-@keyframes drop{from{opacity:0;translate:-50% -14px;scale:.92}}
-/* reading what was caught: a colour wash passing over it */
+body.picked #glowedge{opacity:.35}
+/* the material: Panes' frosted island, one hairline edge, one soft shadow */
+.mat{background:color-mix(in srgb,var(--popover-bg) var(--glass-alpha),transparent);backdrop-filter:var(--glass-blur);box-shadow:var(--float-shadow)}
+.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#hint{position:absolute;left:50%;top:14px;translate:-50% 0;display:flex;align-items:center;gap:10px;
+  padding:4px 4px 4px 12px;border-radius:999px;white-space:nowrap;cursor:default;transition:opacity .15s}
+#hint>.ico{color:var(--accent)}
+#hl{font-weight:500;color:var(--fg)}
+#modes{display:flex;padding:2px;border-radius:999px;background:var(--field)}
+#modes button{padding:4px 11px;border-radius:999px;font-size:12px;font-weight:500;color:var(--fg-dim)}
+#modes button:hover{background:transparent;color:var(--fg)}
+#modes button[aria-pressed=true]{background:var(--surface-active);color:var(--fg);box-shadow:0 1px 2px rgb(0 0 0/.18)}
+#hint kbd{font:500 11px/1 var(--font);color:var(--fg-faint);padding:5px 8px;margin-right:2px;border-radius:999px;background:var(--field)}
+body.on #hint{animation:drop .42s var(--spring) both}
+body.inking #hint,body.drawing #hint,body.picked #hint{opacity:0;pointer-events:none}
+@keyframes drop{from{opacity:0;translate:-50% -8px;scale:.96}}
+#rect{position:absolute;display:none;pointer-events:none;border-radius:3px;
+  box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 1px rgb(255 255 255/.5)}
+#rect b{position:absolute;right:0;top:calc(100% + 8px);font:500 11px/1 var(--font);font-variant-numeric:tabular-nums;
+  padding:5px 7px;border-radius:6px;background:var(--tip-bg);color:var(--tip-fg);white-space:nowrap}
+/* reading what was caught: a soft sheen of the accent passing over it */
 #scan{position:absolute;pointer-events:none;border-radius:12px;overflow:hidden;display:none}
 #scan::after{content:'';position:absolute;top:0;bottom:0;left:0;width:300%;will-change:transform;
-  background:linear-gradient(100deg,transparent 35%,rgb(122 162 255/.22) 44%,rgb(255 126 182/.26) 50%,rgb(255 179 107/.2) 56%,transparent 65%);
+  background:linear-gradient(100deg,transparent 38%,color-mix(in srgb,var(--accent) 22%,transparent) 50%,transparent 62%);
   animation:sweep 1.1s cubic-bezier(.45,0,.55,1) infinite}
 @keyframes sweep{from{transform:translateX(-66%)}to{transform:none}}
-#bar{position:absolute;display:none;width:max-content;min-width:min(340px,calc(100% - 24px));max-width:min(640px,calc(100% - 24px));box-sizing:border-box;padding:6px;border-radius:22px;cursor:default}
-/* a hairline of the same colours round it */
-#bar::before{content:'';position:absolute;inset:-1px;border-radius:23px;padding:1px;pointer-events:none;opacity:.55;
-  background:linear-gradient(120deg,#7aa2ff,#b98cff,#ff7eb6,#ffb36b);
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-#text{max-height:2.8em;overflow:hidden;color:rgb(255 255 255/.56);margin:6px 12px 8px;white-space:pre-wrap;font-size:12.5px;
+#bar{position:absolute;display:none;width:max-content;min-width:min(320px,calc(100% - 24px));max-width:min(620px,calc(100% - 24px));
+  box-sizing:border-box;padding:6px;border-radius:16px;cursor:default}
+#text{max-height:2.8em;overflow:hidden;color:var(--fg-dim);margin:6px 10px 8px;white-space:pre-wrap;font-size:12px;line-height:1.4;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #text:empty{display:none}
-#q{display:flex;align-items:center;gap:10px;padding:0 6px 0 12px;height:42px;border-radius:16px;
-  background:rgb(255 255 255/.06);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.1);transition:background .15s,box-shadow .15s}
-#q:focus-within{background:rgb(255 255 255/.09);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.22)}
+#q{display:flex;align-items:center;gap:9px;padding:0 4px 0 11px;height:36px;margin-bottom:4px;border-radius:10px;
+  background:var(--field);transition:background .15s,box-shadow .15s}
+#q:hover{background:var(--field-hover)}
+#q:focus-within{background:var(--field-hover);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 65%,transparent)}
 #q[hidden]{display:none}
-#q input{flex:1;min-width:0;background:none;border:0;outline:none;color:#fff;font:inherit;font-size:14px;caret-color:#c9a7ff}
-#q input::placeholder{color:rgb(255 255 255/.42)}
-#go{width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;opacity:0;scale:.6;pointer-events:none;
-  background:linear-gradient(135deg,#7aa2ff,#c77dff 55%,#ff7eb6);
-  transition:opacity .18s,scale .3s cubic-bezier(.2,1.15,.3,1)}
-#q.typed #go{opacity:1;scale:1;pointer-events:auto}
-#acts{display:flex;gap:0;flex-wrap:wrap;padding:6px 2px 2px}
-button{font:inherit;color:rgb(255 255 255/.92);border:0;border-radius:12px;padding:8px 10px;cursor:pointer;
-  display:inline-flex;align-items:center;gap:7px;background:transparent;transition:background .12s,scale .2s cubic-bezier(.2,1.15,.3,1)}
-button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
-button:hover{background:rgb(255 255 255/.08)}
+#q>.ico{color:var(--accent)}
+#q input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--fg);font:inherit;font-size:13px;caret-color:var(--accent)}
+#q input::placeholder{color:var(--fg-faint)}
+/* empty, it asks about what was caught; with a question, it fills with the accent */
+#go{width:28px;height:28px;padding:0;border-radius:8px;justify-content:center;color:var(--fg-dim);background:var(--field-hover);
+  transition:background .15s,color .15s,scale .2s var(--spring)}
+#go:hover{background:var(--surface-active);color:var(--fg)}
+#q.typed #go,#q.typed #go:hover{background:var(--accent);color:var(--accent-fg)}
+#acts{display:flex;gap:2px;flex-wrap:wrap;align-items:center}
+button{font:inherit;color:var(--fg);border:0;border-radius:8px;padding:7px 10px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:7px;background:transparent;transition:background .12s,scale .2s var(--spring)}
+button .ico{color:var(--fg-dim)}
+button:hover{background:var(--surface-hover)}
+button:hover .ico{color:var(--fg)}
 button:active{scale:.96}
-button:focus-visible{outline:none;background:rgb(255 255 255/.1);box-shadow:inset 0 0 0 1px rgb(201 167 255/.6)}
-button.main{background:rgb(255 255 255/.1)}
+button:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 80%,transparent)}
+button.main:focus-visible{box-shadow:none}
+/* the likely next step: the accent, quietly */
+button.main{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+button.main:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+button.main .ico{color:var(--accent)}
 button[hidden]{display:none}
-#x{margin-left:auto;width:34px;padding:0;justify-content:center;color:rgb(255 255 255/.55)}
+#x{margin-left:auto;width:30px;height:30px;padding:0;justify-content:center}
 #toast{position:absolute;left:50%;bottom:28px;translate:-50% 0;display:none;align-items:center;gap:8px;
-  padding:10px 16px 10px 12px;border-radius:999px;font-weight:500;animation:rise .4s cubic-bezier(.2,1.15,.3,1) both}
-@keyframes rise{from{opacity:0;translate:-50% 12px;scale:.94}}
+  padding:9px 14px 9px 11px;border-radius:999px;font-weight:500;animation:rise .36s var(--spring) both}
+#toast .ico{color:var(--accent);stroke-width:1.8}
+@keyframes rise{from{opacity:0;translate:-50% 10px;scale:.96}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <img id="shot" alt=""><div id="dim"></div>
-<svg id="ink"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-<stop offset="0" stop-color="#7aa2ff"/><stop offset=".35" stop-color="#c77dff"/><stop offset=".7" stop-color="#ff7eb6"/><stop offset="1" stop-color="#ffd166"/>
-<animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="3s" repeatCount="indefinite"/>
-</linearGradient><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
+<svg id="ink"><defs><mask id="m"><rect width="100%" height="100%" fill="#fff"/><path id="hole" fill="#000"/></mask></defs>
 <rect id="veil" width="100%" height="100%" mask="url(#m)"/><path id="glow"/><path id="stroke"/></svg>
 <div id="lift"><img alt=""></div><div id="ring"></div>
-<div id="glowedge"><div class="e t"><i></i></div><div class="e r"><i></i></div><div class="e b"><i></i></div><div class="e l"><i></i></div></div>
-<div id="hint" class="mat"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg><span id="hl">Circle or tap anything</span><div id="modes" role="group" aria-label="Selection"><button data-m="loop" aria-pressed="true">Circle</button><button data-m="box" aria-pressed="false">Box</button></div><kbd>Esc</kbd></div><div id="rect"><b></b></div>
+<div id="glowedge"></div>
+<div id="hint" class="mat"><svg class="ico" viewBox="0 0 16 16"><path d="M8 3c3.3 0 5.5 1.6 5.5 3.6S11.3 10.2 8 10.2 2.5 8.6 2.5 6.6 4.7 3 8 3z"/><path d="M5.4 9.8c-.6.9-.5 2 .3 2.6.9.6 1.4 1.4 1.1 2.1"/></svg><span id="hl">Circle or tap anything</span><div id="modes" role="group" aria-label="Selection"><button data-m="loop" aria-pressed="true">Circle</button><button data-m="box" aria-pressed="false">Box</button></div><kbd>Esc</kbd></div><div id="rect"><b></b></div>
 <div id="scan"></div>
 <div id="bar" class="mat" role="dialog" aria-label="Circle to interact"><div id="text"></div>
-<div id="q"><svg class="spark" viewBox="0 0 16 16"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#c77dff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs><path fill="url(#sg)" d="M8 .8c.5 3.6 2.6 5.8 6.2 6.4v.6C10.6 8.4 8.5 10.6 8 14.2h-.6C6.9 10.6 4.8 8.4 1.2 7.8v-.6C4.8 6.6 6.9 4.4 7.4.8z"/></svg><input id="qi" placeholder="Ask about this..." aria-label="Ask about this" spellcheck="false"><button id="go" aria-label="Ask"><svg viewBox="0 0 16 16" style="opacity:1"><path d="M8 12.5v-9M4 7l4-4 4 4"/></svg></button></div>
-<div id="acts"><button class="main" data-a="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>Search</button><button data-a="lens"><svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2"/><circle cx="8" cy="8" r="2.2"/></svg>Search image</button><button data-a="copy"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></svg>Copy text</button><button data-a="shot"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="6" cy="6.5" r="1.2"/><path d="m3 12 3.5-3.5 2.5 2.5 1.5-1.5L13.5 12"/></svg>Copy image</button><button data-a="save"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 12.5h10"/></svg>Save image</button><button data-a="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/><path d="m2.5 13.5 11-11"/></svg>Hide</button><button data-a="ask"><svg viewBox="0 0 16 16"><path d="M8 2c.3 2.6 1.6 4 4.2 4.3v.4C9.6 7 8.3 8.4 8 11h-.4C7.3 8.4 6 7 3.4 6.7v-.4C6 6 7.3 4.6 7.6 2zM12.3 10.5c.1 1 .6 1.6 1.7 1.7-1.1.2-1.6.7-1.7 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.1 1.6-.7 1.8-1.7z"/></svg>Ask AI</button><button id="x" data-a="close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div></div>
-<div id="toast" class="mat"><svg viewBox="0 0 16 16" style="width:16px;height:16px;fill:none;stroke:#9be29b;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="m3.5 8.5 3 3 6-7"/></svg><span id="tt"></span></div>
+<div id="q"><svg class="ico" viewBox="0 0 16 16"><path d="M8 2c.3 2.6 1.6 4 4.2 4.3v.4C9.6 7 8.3 8.4 8 11h-.4C7.3 8.4 6 7 3.4 6.7v-.4C6 6 7.3 4.6 7.6 2zM12.3 10.5c.1 1 .6 1.6 1.7 1.7-1.1.2-1.6.7-1.7 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.1 1.6-.7 1.8-1.7z"/></svg><input id="qi" placeholder="Ask about this…" aria-label="Ask about this" spellcheck="false"><button id="go" aria-label="Ask"><svg class="ico" viewBox="0 0 16 16" style="color:inherit"><path d="M8 12.5v-9M4 7l4-4 4 4"/></svg></button></div>
+<div id="acts"><button class="main" data-a="search"><svg class="ico" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>Search</button><button data-a="lens"><svg class="ico" viewBox="0 0 16 16"><path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2"/><circle cx="8" cy="8" r="2.2"/></svg>Search image</button><button data-a="copy"><svg class="ico" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7"/></svg>Copy text</button><button data-a="shot"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="6" cy="6.5" r="1.2"/><path d="m3 12 3.5-3.5 2.5 2.5 1.5-1.5L13.5 12"/></svg>Copy image</button><button data-a="save"><svg class="ico" viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 12.5h10"/></svg>Save</button><button data-a="hide"><svg class="ico" viewBox="0 0 16 16"><path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/><path d="m2.5 13.5 11-11"/></svg>Hide</button><button id="x" data-a="close" aria-label="Close"><svg class="ico" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></div></div>
+<div id="toast" class="mat"><svg class="ico" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg><span id="tt"></span></div>
 <script>
 const $=(id)=>document.getElementById(id)
 let pts=[],drawing=false,waiter=null,pd='',loopBox=null,boxMode=false,o0=null
@@ -211,6 +222,8 @@ const inkTo=(q)=>{
 const drawInk=(close)=>{const v=close&&pts.length?pd+'L'+f(pts[pts.length-1])+'Z':pd;$('stroke').setAttribute('d',v);$('glow').setAttribute('d',v)}
 const unlift=()=>{document.body.classList.remove('lifted');for(const id of['lift','ring']){const el=$(id);el.style.display='none';for(const an of el.getAnimations())an.cancel()}}
 const settle=(v)=>{const w=waiter;waiter=null;if(w)w(v)}
+// the Panes window's own tokens (CircleSearch.theme): the space's colour, light or dark, glass on or off
+window.theme=(v,scheme)=>{const r=document.documentElement.style;for(const k in v)if(v[k])r.setProperty(k,v[k]);r.colorScheme=scheme}
 window.setShot=(url)=>{$('shot').src=url;$('lift').firstChild.src=url}
 // Circle (a loop, snapped to what it caught) or Box (an exact rectangle: a screenshot of just that)
 const setMode=(b)=>{boxMode=b;document.body.classList.toggle('box',b)
@@ -265,7 +278,8 @@ addEventListener('keydown',(e)=>{
   else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('q').hidden)$('qi').focus()
 })
 $('qi').addEventListener('input',()=>$('q').classList.toggle('typed',!!$('qi').value.trim()))
-$('go').addEventListener('click',ask)
+// the arrow asks, with the question if one was typed, else about what was caught
+$('go').addEventListener('click',()=>{const q=$('qi').value.trim();settle(q?{action:'ask',q}:{action:'ask'})})
 $('acts').addEventListener('click',(e)=>{
   const a=e.target.closest('button')?.dataset.a;if(!a)return
   settle(a==='close'?null:{action:a})
@@ -316,7 +330,6 @@ window.offer=(b,text,canAsk,canSearch,lensFirst,boxed)=>{
   $('scan').style.display='none'
   $('text').textContent=text
   $('q').hidden=!canAsk||!text;$('qi').value='';$('q').classList.remove('typed')
-  document.querySelector('[data-a=ask]').hidden=!canAsk||!text
   document.querySelector('[data-a=search]').hidden=!canSearch||!text
   document.querySelector('[data-a=copy]').hidden=!text
   const first=boxed?'shot':lensFirst?'lens':'search'
@@ -447,13 +460,31 @@ export class CircleSearch {
     return v.webContents.executeJavaScript(code) as Promise<T>
   }
 
+  /**
+   * The window's design tokens as they are now (the space's colour, light or dark, glass on or off), read from its
+   * interface so the overlay is drawn in the same material as Panes' menus and popovers; null if it cannot say.
+   */
+  private async theme(): Promise<{ vars: Record<string, string>; scheme: string } | null> {
+    const ui = this.d.win.webContents
+    if (ui.isDestroyed()) return null
+    return (
+      ui.executeJavaScript(
+        `(() => { const s = getComputedStyle(document.body), vars = {}
+          for (const k of ${JSON.stringify(THEME_VARS)}) vars[k] = s.getPropertyValue(k).trim()
+          return { vars, scheme: document.documentElement.dataset.scheme === 'light' ? 'light' : 'dark' } })()`
+      ) as Promise<{ vars: Record<string, string>; scheme: string }>
+    ).catch(() => null)
+  }
+
   /** The overlay over the page, transparent, the live page under it; false if this use ended meanwhile. */
   private async showOver(t: Target, gen: number): Promise<boolean> {
     const { view, ready } = this.overlay()
-    await ready
+    const [, theme] = await Promise.all([ready, this.theme()])
     if (gen !== this.gen || this.d.win.isDestroyed()) return false
     view.setBounds(t.bounds)
     raiseViews(this.d.win, view)
+    if (theme)
+      await this.js(`theme(${JSON.stringify(theme.vars)}, ${JSON.stringify(theme.scheme)})`)
     await this.js('show()')
     if (gen !== this.gen) return false
     view.setVisible(true)
