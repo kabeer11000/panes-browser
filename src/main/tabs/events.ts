@@ -1,14 +1,17 @@
 import { tabPicWidth } from '@shared/tabPictures'
 import {
   dialog,
+  nativeImage,
   shell,
   webFrameMain,
   WebContentsView,
   type Event,
   type Input,
   type MouseWheelInputEvent,
+  type NativeImage,
   type WebContents
 } from 'electron'
+import { joinDocked, type Bitmap } from '@shared/dockedShot'
 import { pageScheme } from '@shared/pageScheme'
 import { stageBackground } from '@shared/color'
 import { siteKey } from '@shared/sitetheme'
@@ -490,6 +493,9 @@ export abstract class TabsEvents extends TabsLayout {
     })
     // a link DevTools opens (a source file, a request's address, "Open in new tab"): a tab of Panes', in the page's
     // space, instead of nothing at all
+    // DevTools docked or put away change what the tab looks like: its picture is taken again (withDockedDevTools)
+    wc.on('devtools-opened', () => (tab.dirty = true))
+    wc.on('devtools-closed', () => (tab.dirty = true))
     wc.on('devtools-open-url', (_e, url) => {
       if (/^https?:\/\//i.test(url))
         this.create(url, true, tab.spaceId, undefined, tab.private, tab.tor)
@@ -975,7 +981,7 @@ export abstract class TabsEvents extends TabsLayout {
       // the shape it is taken at, read now: not the one it has once encoded, nor none once an overlay parked it (a
       // divider drag's picture lands after the pages stepped aside, see setOverlay)
       const at = this.shownRect(id)
-      const img = await tab.view.webContents.capturePage()
+      const img = await withDockedDevTools(tab.view, await tab.view.webContents.capturePage())
       if (img.isEmpty()) tab.dirty = true // nothing taken: the page still differs from its picture
       // a newer picture landed while this one was taken (the preview's, a load's): it is kept
       if (img.isEmpty() || !this.tabs.has(id) || tab.thumbAt > startedAt) return
@@ -995,4 +1001,36 @@ export abstract class TabsEvents extends TabsLayout {
       tab.dirty = true // tab closed or view torn down mid-capture
     }
   }
+}
+
+/**
+ * The view's picture as it is on screen: with DevTools docked in it, the page's own capture leaves them out (and,
+ * drawn over the whole view, stretched the page across where they were), so their picture is joined beside it.
+ */
+export async function withDockedDevTools(view: TabView, page: NativeImage): Promise<NativeImage> {
+  const wc = view.webContents
+  const tools = wc.isDevToolsOpened() ? wc.devToolsWebContents : null
+  if (!tools || tools.isDestroyed() || page.isEmpty() || isOffscreen(view)) return page
+  const b = view.getBounds()
+  const shot = await tools.capturePage().catch(() => null)
+  if (!shot || shot.isEmpty() || b.height === 0) return page
+  const sf = page.getScaleFactors()[0] ?? 1
+  const ps = page.getSize(sf)
+  const ts = shot.getSize(sf)
+  // docked, DevTools take the whole view (the view's shape) and the page less of it; undocked (a window of its
+  // own), they do not, and the page's picture is the view's
+  const docked =
+    Math.abs(ts.width / ts.height - b.width / b.height) < 0.02 &&
+    (ps.width < ts.width - 2 || ps.height < ts.height - 2)
+  if (!docked) return page
+  const bits = (img: NativeImage, size: { width: number; height: number }): Bitmap => ({
+    ...size,
+    data: new Uint8Array(img.toBitmap({ scaleFactor: sf }))
+  })
+  const joined = joinDocked(bits(page, ps), bits(shot, ts))
+  return nativeImage.createFromBitmap(Buffer.from(joined.data.buffer), {
+    width: joined.width,
+    height: joined.height,
+    scaleFactor: sf
+  })
 }

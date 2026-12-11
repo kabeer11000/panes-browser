@@ -581,6 +581,10 @@ export abstract class TabsLayout extends TabsNavigation {
       (id === this.liveId && this.liveAside) ||
       (this.overlay && this.overlayLive && this.visibleIds().includes(id))
     if (!wc || (!this.streaming.has(id) && !this.liveShared.has(id) && !aside)) return null
+    // a page with DevTools docked: the stream is the page alone, stretched over where DevTools were; its picture
+    // (withDockedDevTools) shows the two as they are
+    if (aside && !this.streaming.has(id) && !this.liveShared.has(id) && wc.isDevToolsOpened())
+      return null
     try {
       return wc.getMediaSourceId(this.win.webContents)
     } catch {
